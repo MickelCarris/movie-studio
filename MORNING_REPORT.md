@@ -10,7 +10,7 @@ simulated AI, and the Kaggle GPU render was never run.
 | Task | Status |
 |---|---|
 | Backups before and after | Done, every file SHA-256 verified (section 6) |
-| Git repo + commit per stage | Done: 8 commits, history starts from the untouched original |
+| Git repo + commit per stage | Done: 10 commits, history starts from the untouched original |
 | Movie Brain steps 1–6 (Ollama default, Gemini optional) | Done, tested with simulated AI |
 | New actions: split_clip, add_music, add_title, set_volume, generate_shotlist | All understood. Split and shot list work; music, title and volume say "not available yet" and change nothing |
 | Android connection (Wi-Fi IP, 0.0.0.0, http in debug only) | Done; phone steps in section 4 |
