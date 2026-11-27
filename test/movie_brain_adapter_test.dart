@@ -192,11 +192,6 @@ void main() {
         startExport: () async {},
       );
 
-      final step = const BrainExportStep(
-        id: 's1',
-        description: 'Export',
-      );
-
       // Temporarily change module to test wrong module handling
       // EditorAdapter.execute checks step type, not module
       final wrongStep = BrainStoryStep(

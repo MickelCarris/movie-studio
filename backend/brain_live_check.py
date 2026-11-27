@@ -1,0 +1,95 @@
+"""Try Movie Brain's real AI on plain sentences and show what it understood.
+
+Needs Ollama running with the model pulled (see MORNING_REPORT.md). Run from
+the project folder:
+
+    python backend\\brain_live_check.py
+    python backend\\brain_live_check.py --provider gemini   (optional, online)
+
+Nothing is edited: this only asks the AI to interpret and prints the checked
+actions and how long each sentence took.
+"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from backend import brain  # noqa: E402
+
+SENTENCES = [
+    "write a story about a robot who learns to paint",
+    "Please write a story about a lost dog",
+    "Can you make me a short horror film about a haunted house?",
+    "I want a character called Maya, a brave pilot",
+    "Write a sci-fi story about a robot, create a character for it, then make a 30-second cinematic edit",
+    "cut the first clip down to 5 seconds",
+    "make the second clip shorter",
+    "remove the last clip",
+    "put clip 2 before clip 1",
+    "save my movie as a video file",
+    "add some background music",
+    "split the first clip at 4 seconds and put a title that says The End at the end",
+]
+
+CONTEXT = brain.BrainContext.model_validate(
+    {
+        "assets": [
+            {"filename": "beach.mp4", "duration_seconds": 12},
+            {"filename": "city.mov", "duration_seconds": 8},
+            {"filename": "forest.mp4", "duration_seconds": 20},
+        ],
+        "timeline": [
+            {"position": 1, "filename": "beach.mp4", "start_seconds": 0, "end_seconds": 12, "source_duration_seconds": 12},
+            {"position": 2, "filename": "city.mov", "start_seconds": 0, "end_seconds": 8, "source_duration_seconds": 8},
+            {"position": 3, "filename": "forest.mp4", "start_seconds": 0, "end_seconds": 20, "source_duration_seconds": 20},
+        ],
+        "characters": [],
+        "has_story": False,
+    }
+)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--provider", choices=["ollama", "gemini"], default="ollama")
+    args = parser.parse_args()
+
+    gemini_call = None
+    if args.provider == "gemini":
+        from backend import main as backend_main
+
+        gemini_call = backend_main._brain_gemini_call()
+    else:
+        status = brain.ollama_status()
+        print(f"Ollama: running={status['running']} model={status['model']} installed={status['model_installed']}")
+        if not status["model_installed"]:
+            print(status["message"])
+            return 1
+
+    total = 0.0
+    for sentence in SENTENCES:
+        started = time.perf_counter()
+        try:
+            result = brain.interpret(
+                brain.InterpretRequest(text=sentence, context=CONTEXT, provider=args.provider),
+                gemini_call=gemini_call,
+            )
+            actions = result["actions"]
+        except brain.BrainAIError as error:
+            actions = [{"error": error.message}]
+        seconds = time.perf_counter() - started
+        total += seconds
+        print(f"\n[{seconds:5.1f}s] {sentence}")
+        for action in actions:
+            print(f"         -> {action}")
+    print(f"\nTotal {total:.0f}s, average {total / len(SENTENCES):.1f}s per sentence.")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

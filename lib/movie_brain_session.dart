@@ -46,7 +46,7 @@ class MovieBrainProjectFileStore implements MovieBrainProjectStore {
 
   Future<Directory> get _root async {
     if (_rootOverridePath != null) {
-      return Directory(_rootOverridePath!);
+      return Directory(_rootOverridePath);
     }
     final appSupport = await getApplicationSupportDirectory();
     return Directory('${appSupport.path}/movie_studio');

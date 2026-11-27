@@ -57,12 +57,7 @@ void main() {
       WidgetTester tester,
       String instruction,
     ) async {
-      final brainInput = find.byWidgetPredicate(
-        (widget) => widget is TextField &&
-            widget.decoration is InputDecoration &&
-            (widget.decoration as InputDecoration).hintText ==
-                'e.g. "Trim my first clip to 5 seconds" or "Export the video"',
-      );
+      final brainInput = find.byKey(const Key('movieBrainInput'));
       await tester.ensureVisible(brainInput);
       await tester.enterText(brainInput, instruction);
     }

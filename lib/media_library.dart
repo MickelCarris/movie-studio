@@ -20,6 +20,11 @@ import 'movie_brain/editor_adapter.dart';
 import 'movie_brain/export_adapter.dart';
 import 'movie_brain/story_adapter.dart';
 import 'movie_brain/character_adapter.dart';
+import 'movie_brain/auto_edit_adapter.dart';
+import 'movie_brain/brain_ai_client.dart';
+import 'movie_brain/shotlist_adapter.dart';
+import 'movie_brain/timeline_adapter.dart';
+import 'movie_brain_session.dart';
 
 class MediaLibraryScreen extends StatefulWidget {
   const MediaLibraryScreen({super.key, this.client});
@@ -57,6 +62,20 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen> {
   MovieBrainOrchestrator? _orchestrator;
   MovieBrainProjectContext _projectContext = const MovieBrainProjectContext();
 
+  // Movie Brain AI state. The local AI (Ollama) is the default; Gemini is
+  // used only when the user picks it.
+  late final BrainAiClient _brainAi = BrainAiClient(_client);
+  BrainProvider _brainProvider = BrainProvider.ollama;
+  BrainAiStatus? _brainAiStatus;
+  bool _movieBrainIsThinking = false;
+  String? _movieBrainNotice;
+  List<BrainShot> _shotList = const [];
+
+  /// Timeline clip ids in order at the moment the pending plan was made.
+  /// Plan steps refer to positions in this snapshot, so earlier steps that
+  /// remove or split clips can't make later steps hit the wrong clip.
+  List<int> _planTimelineSnapshot = const [];
+
   late final CharacterRepository _characterRepository = CharacterRepository();
 
   // Automatic Cinematic Editing V1 state.
@@ -77,6 +96,34 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen> {
     unawaited(_loadAssets());
     unawaited(_loadExports());
     unawaited(_loadCharacterRepositoryCharacters());
+    unawaited(_refreshBrainAiStatus());
+    unawaited(_loadSavedProjectContext());
+  }
+
+  Future<void> _refreshBrainAiStatus() async {
+    final status = await _brainAi.status();
+    if (mounted) setState(() => _brainAiStatus = status);
+  }
+
+  Future<void> _loadSavedProjectContext() async {
+    try {
+      final saved = await movieBrainProjectStore().load();
+      if (!mounted) return;
+      setState(() {
+        _projectContext = saved;
+        _shotList = saved.shotList.map(BrainShot.fromJson).toList();
+      });
+    } on Object {
+      // No saved project yet, or storage unavailable (e.g. in tests).
+    }
+  }
+
+  Future<void> _saveProjectContext() async {
+    try {
+      await movieBrainProjectStore().save(_projectContext);
+    } on Object {
+      // Saving is best effort; the in-memory project still works.
+    }
   }
 
   @override
@@ -386,7 +433,12 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen> {
   }
 
   /// Set trim values on a timeline clip by its 0-based index.
-  void setTimelineClipTrim(int index, double startSeconds, double endSeconds) {
+  void setTimelineClipTrim(
+    int planIndex,
+    double startSeconds,
+    double endSeconds,
+  ) {
+    final index = _currentIndexForPlanIndex(planIndex);
     if (index < 0 || index >= _timeline.length) return;
     final clip = _timeline[index];
     clip.startController.text = startSeconds.toStringAsFixed(2);
@@ -422,6 +474,8 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen> {
       ..registerAdapter(StoryAdapter(
         client: _client,
         onStoryGenerated: _onStoryGenerated,
+        timeoutSeconds: ApiConfig.storyWriterTimeout.inSeconds,
+        provider: () => _brainProvider.wireName,
       ))
       ..registerAdapter(CharacterAdapter(
         repository: _characterRepository,
@@ -431,11 +485,129 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen> {
         client: _client,
         startExport: performExport,
         isTimelineEmpty: () => _timeline.isEmpty,
+      ))
+      ..registerAdapter(TimelineAdapter(
+        timelineLength: () => _planTimelineSnapshot.isEmpty
+            ? _timeline.length
+            : _planTimelineSnapshot.length,
+        removeClip: _brainRemoveClip,
+        moveClip: _brainMoveClip,
+        splitClip: _brainSplitClip,
+      ))
+      ..registerAdapter(AutoEditAdapter(run: _brainRunAutoEdit))
+      ..registerAdapter(ShotlistAdapter(
+        ai: _brainAi,
+        provider: () => _brainProvider,
+        onShotList: _onShotList,
       ));
   }
 
+  /// Current timeline index of the clip that was at [planIndex] when the
+  /// plan was made, or -1 if that clip is gone.
+  int _currentIndexForPlanIndex(int planIndex) {
+    if (_planTimelineSnapshot.isEmpty) {
+      return planIndex >= 0 && planIndex < _timeline.length ? planIndex : -1;
+    }
+    if (planIndex < 0 || planIndex >= _planTimelineSnapshot.length) return -1;
+    final id = _planTimelineSnapshot[planIndex];
+    return _timeline.indexWhere((clip) => clip.id == id);
+  }
+
+  String? _brainRemoveClip(int planIndex) {
+    final index = _currentIndexForPlanIndex(planIndex);
+    if (index < 0) return 'That clip is no longer in the sequence.';
+    _removeFromTimeline(_timeline[index]);
+    return null;
+  }
+
+  String? _brainMoveClip(int planIndex, int toIndex) {
+    final index = _currentIndexForPlanIndex(planIndex);
+    if (index < 0) return 'That clip is no longer in the sequence.';
+    final target = toIndex.clamp(0, _timeline.length - 1);
+    _reorderTimeline(index, target);
+    return null;
+  }
+
+  String? _brainSplitClip(int planIndex, double atSeconds) {
+    final index = _currentIndexForPlanIndex(planIndex);
+    if (index < 0) return 'That clip is no longer in the sequence.';
+    final clip = _timeline[index];
+    final start = double.tryParse(clip.startController.text) ?? 0;
+    final end =
+        double.tryParse(clip.endController.text) ?? clip.asset.durationSeconds;
+    if (atSeconds <= start || atSeconds >= end) {
+      return 'Split time must be between ${start.toStringAsFixed(2)} and '
+          '${end.toStringAsFixed(2)} seconds.';
+    }
+    setState(() {
+      clip.endController.text = atSeconds.toStringAsFixed(2);
+      final second = _TimelineClip(id: _nextTimelineId++, asset: clip.asset)
+        ..startController.text = atSeconds.toStringAsFixed(2)
+        ..endController.text = end.toStringAsFixed(2);
+      _timeline.insert(index + 1, second);
+    });
+    return null;
+  }
+
+  Future<String?> _brainRunAutoEdit(
+    double targetSeconds,
+    EditingStyle style,
+  ) async {
+    if (_assets.isEmpty) return 'Import some clips before an automatic edit.';
+    setState(() {
+      _autoEditSelectedIds
+        ..clear()
+        ..addAll(_assets.map((a) => a.id));
+      _autoEditStyle = style;
+      _autoEditTargetDurationController.text = targetSeconds.toStringAsFixed(0);
+    });
+    await _generateAutoEditPlan();
+    if (_autoEditStatusIsError || _autoEditProposedPlan == null) {
+      return _autoEditStatus.isNotEmpty
+          ? _autoEditStatus
+          : 'The automatic edit could not be planned.';
+    }
+    return null;
+  }
+
+  void _onShotList(List<BrainShot> shots) {
+    setState(() {
+      _shotList = shots;
+      _projectContext = _projectContext.copyWith(
+        shotList: shots.map((s) => s.toJson()).toList(),
+      );
+    });
+    unawaited(_saveProjectContext());
+  }
+
+  /// Project state sent to the AI so it can refer to real files and clips.
+  Map<String, dynamic> _buildAiContext() {
+    return {
+      'assets': _assets
+          .map((a) => {
+                'filename': a.filename,
+                'duration_seconds': a.durationSeconds,
+              })
+          .toList(),
+      'timeline': [
+        for (var i = 0; i < _timeline.length; i++)
+          {
+            'position': i + 1,
+            'filename': _timeline[i].asset.filename,
+            'start_seconds':
+                double.tryParse(_timeline[i].startController.text) ?? 0,
+            'end_seconds': double.tryParse(_timeline[i].endController.text) ??
+                _timeline[i].asset.durationSeconds,
+            'source_duration_seconds': _timeline[i].asset.durationSeconds,
+          },
+      ],
+      'characters': _characterRepositoryCharacters.map((c) => c.name).toList(),
+      'has_story': (_projectContext.currentStory ?? '').trim().isNotEmpty,
+    };
+  }
+
   MovieBrainProjectContext _buildProjectContext() {
-    return MovieBrainProjectContext(
+    return _projectContext.copyWith(
       assetIds: _assets.map((a) => a.id).toList(),
       timelineClipIds: _timeline.map((c) => c.id).toList(),
       characters: _charactersForContext,
@@ -476,6 +648,7 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen> {
       _movieBrainStatus = 'Story created and saved to project context.';
       _movieBrainStatusIsError = false;
     });
+    unawaited(_saveProjectContext());
   }
 
   void _onCharacterCreated(CharacterProfile profile) {
@@ -496,7 +669,7 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen> {
     });
   }
 
-  void _runMovieBrain() {
+  Future<void> _runMovieBrain() async {
     final input = _movieBrainController.text.trim();
     if (input.isEmpty) {
       _showMovieBrainStatus('Please type an editing instruction.', isError: true);
@@ -505,19 +678,55 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen> {
 
     _ensureOrchestrator();
     final context = _buildProjectContext();
+    final aiContext = _buildAiContext();
+    final snapshot = _timeline.map((c) => c.id).toList();
 
     setState(() {
       _pendingPlan = null;
       _movieBrainStatus = '';
       _movieBrainStatusIsError = false;
+      _movieBrainNotice = null;
+      _movieBrainIsThinking = true;
     });
 
-    final parseResult = _orchestrator!.parse(input, context: context);
+    final MovieBrainParseResult parseResult;
+    try {
+      parseResult = await _orchestrator!.interpret(
+        input,
+        context: context,
+        interpreter: (text) async => stepsFromAiActions(
+          await _brainAi.interpret(
+            text,
+            context: aiContext,
+            provider: _brainProvider,
+          ),
+          context: context,
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _movieBrainIsThinking = false);
+    }
+    if (!mounted) return;
     final plan = parseResult.plan;
+    setState(() {
+      _movieBrainNotice = parseResult.notice;
+      _planTimelineSnapshot = snapshot;
+    });
+    if (parseResult.notice != null) unawaited(_refreshBrainAiStatus());
 
     if (parseResult.stepResults.isNotEmpty) {
       // Immediate error from parsing (e.g. empty input).
       _showMovieBrainStatus(parseResult.stepResults.first.message, isError: true);
+      return;
+    }
+
+    // If the AI needs more information, ask instead of running anything.
+    final questions = plan.steps.whereType<BrainClarificationStep>().toList();
+    if (parseResult.usedAi && questions.isNotEmpty) {
+      _showMovieBrainStatus(
+        questions.map((q) => q.question).join(' '),
+        isError: false,
+      );
       return;
     }
 
@@ -530,15 +739,24 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen> {
         isError: false,
       );
     } else {
-      // No approval needed — execute immediately.
+      // No approval needed: execute immediately.
       unawaited(_executePlan(plan));
     }
   }
 
+  void _cancelMovieBrainPlan() {
+    setState(() {
+      _pendingPlan = null;
+      _planTimelineSnapshot = const [];
+      _movieBrainStatus = 'Plan cancelled. Nothing was changed.';
+      _movieBrainStatusIsError = false;
+    });
+  }
+
   void _confirmMovieBrainPlan() {
     final plan = _pendingPlan;
-    _pendingPlan = null;
     if (plan == null) return;
+    setState(() => _pendingPlan = null);
     unawaited(_executePlan(plan));
   }
 
@@ -550,33 +768,41 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen> {
     });
 
     try {
-      final context = _buildProjectContext();
-      String? lastMessage;
+      final messages = <String>[];
+      var anyBlocked = false;
+      final multiStep = plan.steps.length > 1;
       for (final step in plan.steps) {
         if (step.status == ExecutionStatus.completed) continue;
         if (step is BrainClarificationStep) {
-          lastMessage = step.question;
+          messages.add(step.question);
           continue;
         }
+        // Rebuild context each step so it sees results of earlier steps.
         final result = await _orchestrator!.executeStep(
           step,
-          context: context,
+          context: _buildProjectContext(),
         );
+        if (!mounted) return;
         if (result.status == ExecutionStatus.failed) {
+          final done = messages.isEmpty ? '' : '${messages.join(' ')} ';
           setState(() {
-            _movieBrainStatus = result.message;
+            _movieBrainStatus = multiStep
+                ? '${done}Stopped: ${result.message}'
+                : result.message;
             _movieBrainStatusIsError = true;
             _movieBrainIsExecuting = false;
           });
           return;
         }
-        lastMessage = result.message;
+        if (result.status == ExecutionStatus.blocked) anyBlocked = true;
+        messages.add(result.message);
       }
 
       setState(() {
         _movieBrainIsExecuting = false;
-        _movieBrainStatus = lastMessage ?? 'Plan executed successfully.';
-        _movieBrainStatusIsError = false;
+        _movieBrainStatus =
+            messages.isEmpty ? 'Plan executed successfully.' : messages.join(' ');
+        _movieBrainStatusIsError = anyBlocked;
       });
     } finally {
       if (mounted) {
@@ -612,6 +838,7 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen> {
   Widget _buildMovieBrainPanel() {
     final colorScheme = Theme.of(context).colorScheme;
     final isExecuting = _movieBrainIsExecuting;
+    final isThinking = _movieBrainIsThinking;
     final pending = _pendingPlan != null;
 
     return Card(
@@ -640,15 +867,19 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen> {
             ),
             const SizedBox(height: 6),
             Text(
-              'Type a natural-language editing instruction.',
+              'Tell Movie Brain what to do in your own words. You approve '
+              'every change before it happens.',
               style: TextStyle(color: Colors.white60, fontSize: 12),
             ),
+            const SizedBox(height: 8),
+            _buildBrainAiRow(colorScheme),
             const SizedBox(height: 10),
             TextField(
+              key: const Key('movieBrainInput'),
               controller: _movieBrainController,
               decoration: InputDecoration(
-                hintText:
-                    'e.g. "Trim my first clip to 5 seconds" or "Export the video"',
+                hintText: 'e.g. "Remove the last clip and save my movie" or '
+                    '"Split clip 2 at 4 seconds"',
                 isDense: true,
               ),
               onSubmitted: (_) => _runMovieBrain(),
@@ -657,15 +888,22 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen> {
             Row(
               children: [
                 FilledButton.icon(
-                  onPressed: isExecuting || pending ? null : _runMovieBrain,
-                  icon: isExecuting
+                  onPressed:
+                      isExecuting || isThinking || pending ? null : _runMovieBrain,
+                  icon: isExecuting || isThinking
                       ? const SizedBox(
                           height: 18,
                           width: 18,
                           child: CircularProgressIndicator(strokeWidth: 2),
                         )
                       : const Icon(Icons.play_arrow),
-                  label: Text(isExecuting ? 'Executing...' : 'Execute'),
+                  label: Text(
+                    isThinking
+                        ? 'Thinking...'
+                        : isExecuting
+                        ? 'Executing...'
+                        : 'Execute',
+                  ),
                   style: FilledButton.styleFrom(
                     backgroundColor: colorScheme.primary,
                     foregroundColor: const Color(0xFF101014),
@@ -673,11 +911,16 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen> {
                   ),
                 ),
                 const SizedBox(width: 10),
-                if (pending)
+                if (pending) ...[
                   TextButton(
                     onPressed: () => _confirmMovieBrainPlan(),
                     child: const Text('Confirm'),
                   ),
+                  TextButton(
+                    onPressed: _cancelMovieBrainPlan,
+                    child: const Text('Cancel'),
+                  ),
+                ],
               ],
             ),
             if (pending && _pendingPlan != null) ...[
@@ -699,6 +942,24 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen> {
                 );
               }),
             ],
+            if (isThinking) ...[
+              const SizedBox(height: 10),
+              Text(
+                _brainProvider == BrainProvider.ollama
+                    ? 'The local AI is reading your request. On this laptop '
+                        'that can take up to a minute.'
+                    : 'Gemini is reading your request...',
+                style: const TextStyle(fontSize: 11, color: Colors.white60),
+              ),
+            ],
+            if (_movieBrainNotice != null) ...[
+              const SizedBox(height: 10),
+              _StatusMessage(
+                message: _movieBrainNotice!,
+                color: Colors.orange.shade300,
+                icon: Icons.info_outline,
+              ),
+            ],
             if (_movieBrainStatus.isNotEmpty) ...[
               const SizedBox(height: 10),
               _StatusMessage(
@@ -711,8 +972,99 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen> {
                     : Icons.check_circle_outline,
               ),
             ],
+            if (_shotList.isNotEmpty) _buildShotList(),
           ],
         ),
+      ),
+    );
+  }
+
+  /// AI picker plus a one-line status, e.g. "Ollama isn't running".
+  Widget _buildBrainAiRow(ColorScheme colorScheme) {
+    final status = _brainAiStatus;
+    String statusText;
+    Color statusColor;
+    if (status == null) {
+      statusText = 'Checking AI...';
+      statusColor = Colors.white54;
+    } else if (!status.backendReachable) {
+      statusText = status.message;
+      statusColor = colorScheme.error;
+    } else if (_brainProvider == BrainProvider.gemini) {
+      statusText = status.geminiConfigured
+          ? 'Gemini selected (needs internet).'
+          : 'Gemini is not set up (no GEMINI_API_KEY). Basic keyword '
+              'commands will be used.';
+      statusColor = status.geminiConfigured
+          ? Colors.green.shade300
+          : Colors.orange.shade300;
+    } else if (status.localReady) {
+      statusText = 'Local AI ready (${status.model}). Works offline.';
+      statusColor = Colors.green.shade300;
+    } else {
+      statusText = '${status.message} Until then, basic keyword commands work.';
+      statusColor = Colors.orange.shade300;
+    }
+
+    return Wrap(
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: 10,
+      runSpacing: 4,
+      children: [
+        DropdownButton<BrainProvider>(
+          value: _brainProvider,
+          isDense: true,
+          onChanged: _movieBrainIsThinking || _movieBrainIsExecuting
+              ? null
+              : (value) {
+                  if (value == null) return;
+                  setState(() => _brainProvider = value);
+                },
+          items: [
+            for (final provider in BrainProvider.values)
+              DropdownMenuItem(value: provider, child: Text(provider.label)),
+          ],
+        ),
+        IconButton(
+          tooltip: 'Check AI status',
+          icon: const Icon(Icons.refresh, size: 18),
+          onPressed: _refreshBrainAiStatus,
+        ),
+        Text(statusText, style: TextStyle(fontSize: 11, color: statusColor)),
+      ],
+    );
+  }
+
+  Widget _buildShotList() {
+    final total = _shotList.fold<double>(0, (sum, s) => sum + s.durationSeconds);
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: ExpansionTile(
+        tilePadding: EdgeInsets.zero,
+        title: Text(
+          'Shot list: ${_shotList.length} shots, about ${total.round()} seconds',
+          style: const TextStyle(fontSize: 12),
+        ),
+        children: [
+          for (final shot in _shotList)
+            ListTile(
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+              title: Text(
+                '${shot.number}. ${shot.description}',
+                style: const TextStyle(fontSize: 11),
+              ),
+              subtitle: Text(
+                [
+                  if (shot.scene.isNotEmpty) shot.scene,
+                  if (shot.camera.isNotEmpty) shot.camera,
+                  '${shot.durationSeconds.toStringAsFixed(0)}s',
+                  if (shot.characters.isNotEmpty) shot.characters.join(', '),
+                ].join(' | '),
+                style: const TextStyle(fontSize: 10, color: Colors.white54),
+              ),
+            ),
+        ],
       ),
     );
   }

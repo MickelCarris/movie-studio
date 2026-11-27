@@ -46,7 +46,7 @@ void main() {
       expect(step, isA<BrainEditorStep>());
       expect((step as BrainEditorStep).commandType,
           MovieBrainCommandType.addClip);
-      expect((step as BrainEditorStep).assetReference, 'first.mp4');
+      expect(step.assetReference, 'first.mp4');
       expect(step.requiresApproval, isFalse);
     });
 
@@ -92,7 +92,7 @@ void main() {
       final step = result.plan.steps.first;
       expect(step, isA<BrainAutoEditStep>());
       expect((step as BrainAutoEditStep).targetDuration, 30.0);
-      expect((step as BrainAutoEditStep).style, EditingStyle.cinematic);
+      expect(step.style, EditingStyle.cinematic);
       expect(step.requiresApproval, isTrue);
     });
 

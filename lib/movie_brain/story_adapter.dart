@@ -20,7 +20,12 @@ class StoryAdapter extends BrainCapabilityAdapter {
     required this.client,
     required this.onStoryGenerated,
     this.timeoutSeconds = 180,
+    this.provider,
   });
+
+  /// Which AI writes the story ('ollama' or 'gemini'). Null lets the backend
+  /// use its default, which is the local AI.
+  final String? Function()? provider;
 
   final http.Client client;
   final StoryReceiver onStoryGenerated;
@@ -60,6 +65,7 @@ class StoryAdapter extends BrainCapabilityAdapter {
               'genre': step.genre ?? context.genre ?? 'Action',
               'duration': step.duration ?? context.targetDuration ?? '5 minutes',
               'idea': step.idea,
+              'provider': ?provider?.call(),
             }),
           )
           .timeout(Duration(seconds: timeoutSeconds));
