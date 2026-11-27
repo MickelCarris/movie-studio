@@ -952,6 +952,7 @@ def _run_export_job(
                         height,
                         font_name,
                         subtitle_filter,
+                        width,
                     ),
                     "-map",
                     "[vout]",

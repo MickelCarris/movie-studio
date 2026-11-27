@@ -88,8 +88,20 @@ class TitleAndMusicTests(unittest.TestCase):
         self.assertNotIn("50%", graph)
         self.assertIn("fontcolor=0xFF0000", graph)
         self.assertIn("fontsize=72", graph)
+        self.assertIn("text_align=C", graph)
         self.assertIn("y=h*0.88-text_h", graph)
         self.assertIn("between(t,1.000,4.000)", graph)
+
+    def test_title_fits_portrait_and_long_text(self):
+        large = studio.ExportTitle(text="The Lost Dog", size="large")
+        # 9:16 Shorts at 1080x1920: the 12-character title must fit 90% of 1080 px.
+        size = studio.title_font_size(large, 1080, 1920)
+        self.assertLessEqual(size * studio.CHAR_WIDTH * 12, 1080 * 0.9)
+        self.assertGreater(size, 100)
+        # Landscape keeps the familiar size; long text shrinks.
+        self.assertEqual(studio.title_font_size(large, 1280, 720), 72)
+        long = studio.ExportTitle(text="A" * 60, size="large")
+        self.assertLessEqual(studio.title_font_size(long, 1280, 720) * studio.CHAR_WIDTH * 60, 1280 * 0.9)
 
     def test_credits_scroll(self):
         title = studio.ExportTitle(text="Directed by Maya", kind="credits", start_seconds=10, duration_seconds=5)

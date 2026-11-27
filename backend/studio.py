@@ -251,17 +251,38 @@ def _alpha_expression(start: float, end: float, fade: float) -> str:
     )
 
 
-def title_filter(title: ExportTitle, index: int, frame_height: int, font_file: str | None) -> str:
+# Average width of a bold Arial character as a share of the font size.
+CHAR_WIDTH = 0.6
+
+
+def title_font_size(title: ExportTitle, frame_width: int, frame_height: int) -> int:
+    """Size from the frame's short side (so 9:16 Shorts are not oversized),
+    shrunk until the longest line fits in 90% of the width."""
+    short_side = min(frame_width, frame_height)
+    share = CREDITS_SIZE if title.kind == "credits" else TITLE_SIZE[title.size]
+    size = short_side * share * (1.4 if frame_height > frame_width else 1.0)
+    longest = max((len(line) for line in title.text.splitlines()), default=1)
+    fit = frame_width * 0.9 / (max(longest, 1) * CHAR_WIDTH)
+    return max(12, int(min(size, fit)))
+
+
+def title_filter(
+    title: ExportTitle,
+    index: int,
+    frame_height: int,
+    font_file: str | None,
+    frame_width: int | None = None,
+) -> str:
     """drawtext for one title. The text is read from title_<index>.txt in the
     work folder, so no user text ever has to be escaped into the filter."""
     start = title.start_seconds
     end = start + title.duration_seconds
     if title.kind == "credits":
-        size = max(12, int(frame_height * CREDITS_SIZE))
+        size = title_font_size(title, frame_width or frame_height * 16 // 9, frame_height)
         # Scroll from below the frame to above it over the duration.
         y = f"h-(t-{start:.3f})/{title.duration_seconds:.3f}*(h+text_h)"
     else:
-        size = max(12, int(frame_height * TITLE_SIZE[title.size]))
+        size = title_font_size(title, frame_width or frame_height * 16 // 9, frame_height)
         y = {
             "top": "h*0.08",
             "center": "(h-text_h)/2",
@@ -273,6 +294,7 @@ def title_filter(title: ExportTitle, index: int, frame_height: int, font_file: s
         f"fontsize={size}",
         f"fontcolor=0x{title.color[1:]}",
         "line_spacing=8",
+        "text_align=C",
         "x=(w-text_w)/2",
         f"y={y}",
         "shadowcolor=black@0.7",
@@ -321,10 +343,11 @@ def final_pass_filter(
     frame_height: int,
     font_file: str | None,
     subtitle_filter: str | None = None,
+    frame_width: int | None = None,
 ) -> str:
     parts = []
     video_chain = ([subtitle_filter] if subtitle_filter else []) + [
-        title_filter(t, i, frame_height, font_file) for i, t in enumerate(titles)
+        title_filter(t, i, frame_height, font_file, frame_width) for i, t in enumerate(titles)
     ]
     parts.append(f"[0:v]{','.join(video_chain) if video_chain else 'null'}[vout]")
     if music is not None:
