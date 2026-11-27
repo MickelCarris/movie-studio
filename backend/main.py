@@ -23,15 +23,19 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from google import genai
 
-# Load the private API key from .env
+try:
+    from . import brain
+except ImportError:  # Started as `uvicorn main:app` from inside backend/.
+    import brain
+
+# Load optional settings (including the optional Gemini key) from .env.
 load_dotenv()
 
-api_key = os.getenv("GEMINI_API_KEY")
+api_key = os.getenv("GEMINI_API_KEY", "").strip()
 
-if not api_key:
-    raise RuntimeError("GEMINI_API_KEY is missing from the .env file")
-
-client = genai.Client(api_key=api_key)
+# Gemini is optional. Without a key the backend still starts, and everything
+# except Gemini (media, editing, export, local Ollama AI) keeps working.
+client = genai.Client(api_key=api_key) if api_key else None
 
 DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
 MAX_TOTAL_ATTEMPTS = 3
@@ -151,6 +155,8 @@ class StoryRequest(BaseModel):
     title: str = "Untitled Movie"
     genre: str = "Action"
     duration: str = "5 minutes"
+    # None means "use the backend default", which is the local Ollama AI.
+    provider: Literal["ollama", "gemini"] | None = None
 
 
 class MediaAsset(BaseModel):
@@ -190,6 +196,16 @@ class ExportJob(BaseModel):
 
 class StoryGenerationUnavailable(Exception):
     """Raised when configured model attempts cannot generate a story."""
+
+
+class GeminiNotConfigured(StoryGenerationUnavailable):
+    """Raised when Gemini is chosen but no GEMINI_API_KEY is set."""
+
+
+GEMINI_NOT_CONFIGURED_MESSAGE = (
+    "Gemini is optional and is not set up. Add GEMINI_API_KEY to backend/.env "
+    "and restart the backend, or switch back to the local AI (Ollama)."
+)
 
 
 class MediaEngineUnavailable(Exception):
@@ -861,6 +877,8 @@ def _is_unsupported_model(error: Exception) -> bool:
 
 
 def generate_story_text(prompt: str) -> str:
+    if client is None:
+        raise GeminiNotConfigured
     primary_model = os.getenv("GEMINI_MODEL", DEFAULT_GEMINI_MODEL).strip()
     fallback_model = os.getenv("GEMINI_FALLBACK_MODEL", "").strip()
     models = [primary_model or DEFAULT_GEMINI_MODEL]
@@ -944,13 +962,61 @@ def generate_story(request: StoryRequest):
     Make the story cinematic, original and emotionally engaging.
     """
 
+    provider = request.provider or brain.default_provider()
+    if provider == "ollama":
+        try:
+            return {"story": brain.ollama_generate_text(prompt)}
+        except brain.BrainAIError as error:
+            raise HTTPException(
+                status_code=error.http_status,
+                detail=error.message,
+            ) from None
+
     try:
         return {"story": generate_story_text(prompt)}
+    except GeminiNotConfigured:
+        raise HTTPException(
+            status_code=503,
+            detail=GEMINI_NOT_CONFIGURED_MESSAGE,
+        ) from None
     except StoryGenerationUnavailable:
         raise HTTPException(
             status_code=503,
             detail=UNAVAILABLE_MESSAGE,
         ) from None
+
+
+def _brain_gemini_call():
+    model = os.getenv("GEMINI_MODEL", DEFAULT_GEMINI_MODEL).strip() or DEFAULT_GEMINI_MODEL
+    return brain.gemini_json_caller(client, model)
+
+
+@app.get("/brain/status")
+def brain_status():
+    """Tell the app which AI is the default and whether Ollama is ready."""
+    return {
+        "default_provider": brain.default_provider(),
+        "ollama": brain.ollama_status(),
+        "gemini": {"configured": client is not None},
+    }
+
+
+@app.post("/brain/interpret")
+def brain_interpret(request: brain.InterpretRequest):
+    """Turn a sentence into checked actions. Nothing is executed here."""
+    try:
+        return brain.interpret(request, gemini_call=_brain_gemini_call())
+    except brain.BrainAIError as error:
+        raise HTTPException(status_code=error.http_status, detail=error.as_detail()) from None
+
+
+@app.post("/brain/shotlist")
+def brain_shotlist(request: brain.ShotlistRequest):
+    """Break a story into a numbered shot list (input for Cloud Render)."""
+    try:
+        return brain.shotlist(request, gemini_call=_brain_gemini_call())
+    except brain.BrainAIError as error:
+        raise HTTPException(status_code=error.http_status, detail=error.as_detail()) from None
 
 
 @app.post("/media", response_model=MediaAsset, status_code=201)

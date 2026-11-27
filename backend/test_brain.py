@@ -1,0 +1,298 @@
+"""Tests for Movie Brain AI with a simulated Ollama and Gemini (no network)."""
+
+import json
+import os
+import subprocess
+import sys
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
+
+import httpx
+from fastapi.testclient import TestClient
+
+os.environ.setdefault("GEMINI_API_KEY", "unit-test-key")
+
+from backend import brain, main  # noqa: E402
+
+CONTEXT = {
+    "assets": [
+        {"filename": "beach.mp4", "duration_seconds": 12},
+        {"filename": "city.mov", "duration_seconds": 8},
+    ],
+    "timeline": [
+        {"position": 1, "filename": "beach.mp4", "start_seconds": 0, "end_seconds": 12, "source_duration_seconds": 12},
+        {"position": 2, "filename": "city.mov", "start_seconds": 0, "end_seconds": 8, "source_duration_seconds": 8},
+        {"position": 3, "filename": "beach.mp4", "start_seconds": 2, "end_seconds": 6, "source_duration_seconds": 12},
+    ],
+    "characters": ["Maya"],
+    "has_story": True,
+}
+
+
+def ollama_reply(actions):
+    """A fake httpx response shaped like Ollama's /api/chat reply."""
+    return httpx.Response(
+        200,
+        json={"message": {"role": "assistant", "content": json.dumps({"actions": actions})}},
+        request=httpx.Request("POST", "http://127.0.0.1:11434/api/chat"),
+    )
+
+
+def ctx():
+    return brain.BrainContext.model_validate(CONTEXT)
+
+
+class ValidationTests(unittest.TestCase):
+    def check(self, **fields):
+        return brain.validate_action(brain.BrainAction(**fields), ctx())
+
+    def test_valid_actions_pass_through(self):
+        cases = [
+            dict(action="remove_clip", clip=3),
+            dict(action="trim_clip", clip=1, start=0, end=5),
+            dict(action="split_clip", clip=1, at=4),
+            dict(action="reorder_clip", clip=2, to_position=1),
+            dict(action="set_volume", volume_percent=50),
+            dict(action="set_volume", clip=2, volume_percent=0),
+            dict(action="add_music", music="calm piano", volume_percent=30),
+            dict(action="add_title", text="The End", at=10, duration_seconds=3),
+            dict(action="export"),
+            dict(action="write_story", idea="a lost dog", genre="Drama"),
+            dict(action="create_character", name="Leo", role="hero"),
+            dict(action="generate_shotlist", max_shots=6),
+        ]
+        for fields in cases:
+            with self.subTest(fields=fields):
+                self.assertEqual(self.check(**fields).action, fields["action"])
+
+    def test_problems_become_clarify_questions(self):
+        cases = [
+            (dict(action="remove_clip", clip=9), "no clip 9"),
+            (dict(action="remove_clip"), "which clip"),
+            (dict(action="trim_clip", clip=2, start=0, end=20), "only 8.0 seconds"),
+            (dict(action="trim_clip", clip=1, start=5, end=2), "before the end"),
+            (dict(action="split_clip", clip=3, at=8), "between 2.0 and 6.0"),
+            (dict(action="reorder_clip", clip=1, to_position=7), "which position"),
+            (dict(action="set_volume", volume_percent=500), "volume"),
+            (dict(action="add_title", text="  "), "title say"),
+            (dict(action="add_clip", asset="missing.mp4"), "can't find"),
+            (dict(action="create_character"), "called"),
+            (dict(action="write_story"), "about"),
+        ]
+        for fields, expected in cases:
+            with self.subTest(fields=fields):
+                result = self.check(**fields)
+                self.assertEqual(result.action, "clarify")
+                self.assertIn(expected, result.question.lower())
+
+    def test_add_clip_resolves_partial_name_to_real_file(self):
+        self.assertEqual(self.check(action="add_clip", asset="city").asset, "city.mov")
+
+    def test_shotlist_without_story_or_idea_asks(self):
+        empty = brain.BrainContext()
+        result = brain.validate_action(brain.BrainAction(action="generate_shotlist"), empty)
+        self.assertEqual(result.action, "clarify")
+
+    def test_empty_sequence_asks_to_add_clip_first(self):
+        result = brain.validate_action(
+            brain.BrainAction(action="remove_clip", clip=1), brain.BrainContext()
+        )
+        self.assertIn("empty", result.question.lower())
+
+
+class ParseTests(unittest.TestCase):
+    def test_accepts_code_fence_single_object_and_unknown_action(self):
+        self.assertEqual(brain._parse_actions('```json\n{"actions":[{"action":"export"}]}\n```')[0].action, "export")
+        self.assertEqual(brain._parse_actions('{"action":"export"}')[0].action, "export")
+        unknown = brain._parse_actions('{"actions":[{"action":"fly_drone"}]}')[0]
+        self.assertEqual(unknown.action, "clarify")
+        self.assertIn("fly_drone", unknown.question)
+
+    def test_invalid_json_raises_friendly_error(self):
+        with self.assertRaises(brain.BrainAIError) as raised:
+            brain._parse_actions("not json at all")
+        self.assertEqual(raised.exception.code, "ai_bad_output")
+
+    def test_caps_number_of_actions(self):
+        raw = json.dumps({"actions": [{"action": "export"}] * 20})
+        self.assertEqual(len(brain._parse_actions(raw)), brain.MAX_ACTIONS)
+
+
+class OllamaTests(unittest.TestCase):
+    def setUp(self):
+        patcher = patch.dict(os.environ, {"MOVIE_BRAIN_PROVIDER": "", "MOVIE_BRAIN_MODEL": ""})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    @patch("backend.brain.httpx.post")
+    def test_multi_step_sentence_becomes_checked_actions(self, post):
+        post.return_value = ollama_reply(
+            [
+                {"action": "remove_clip", "clip": 3},
+                {"action": "trim_clip", "clip": 1, "start": 0, "end": 5},
+                {"action": "export"},
+            ]
+        )
+        request = brain.InterpretRequest(
+            text="remove the last clip, cut the first one to 5 seconds and save it",
+            context=ctx(),
+        )
+        result = brain.interpret(request)
+        self.assertEqual(result["provider"], "ollama")
+        self.assertEqual([a["action"] for a in result["actions"]], ["remove_clip", "trim_clip", "export"])
+
+        payload = post.call_args.kwargs["json"]
+        self.assertEqual(payload["model"], brain.DEFAULT_OLLAMA_MODEL)
+        self.assertFalse(payload["stream"])
+        self.assertFalse(payload["think"])
+        self.assertEqual(payload["format"]["type"], "object")
+        self.assertIn("beach.mp4", payload["messages"][1]["content"])
+        self.assertTrue(post.call_args.args[0].endswith("/api/chat"))
+
+    @patch("backend.brain.httpx.post", side_effect=httpx.ConnectError("refused"))
+    def test_ollama_not_running_message(self, _post):
+        with self.assertRaises(brain.BrainAIError) as raised:
+            brain.interpret(brain.InterpretRequest(text="export"))
+        self.assertEqual(raised.exception.code, "ollama_not_running")
+        self.assertIn("Start menu", raised.exception.message)
+
+    @patch("backend.brain.httpx.post")
+    def test_missing_model_tells_exact_pull_command(self, post):
+        post.return_value = httpx.Response(
+            404, text='{"error":"model \\"x\\" not found, try pulling it first"}',
+            request=httpx.Request("POST", "http://x"),
+        )
+        with self.assertRaises(brain.BrainAIError) as raised:
+            brain.interpret(brain.InterpretRequest(text="export"))
+        self.assertEqual(raised.exception.code, "ollama_model_missing")
+        self.assertIn(f"ollama pull {brain.DEFAULT_OLLAMA_MODEL}", raised.exception.message)
+
+    @patch("backend.brain.httpx.post", side_effect=httpx.ReadTimeout("slow"))
+    def test_timeout_message(self, _post):
+        with self.assertRaises(brain.BrainAIError) as raised:
+            brain.interpret(brain.InterpretRequest(text="export"))
+        self.assertEqual(raised.exception.code, "ai_timeout")
+
+    @patch("backend.brain.httpx.get")
+    def test_status_reports_running_and_installed(self, get):
+        get.return_value = httpx.Response(
+            200,
+            json={"models": [{"name": brain.DEFAULT_OLLAMA_MODEL}]},
+            request=httpx.Request("GET", "http://x"),
+        )
+        status = brain.ollama_status()
+        self.assertTrue(status["running"])
+        self.assertTrue(status["model_installed"])
+
+    @patch("backend.brain.httpx.get", side_effect=httpx.ConnectError("refused"))
+    def test_status_reports_not_running(self, _get):
+        status = brain.ollama_status()
+        self.assertFalse(status["running"])
+        self.assertIn("isn't running", status["message"])
+
+
+class GeminiTests(unittest.TestCase):
+    def test_gemini_used_only_when_chosen(self):
+        fake = Mock()
+        fake.models.generate_content.return_value = SimpleNamespace(
+            text=json.dumps({"actions": [{"action": "export"}]})
+        )
+        call = brain.gemini_json_caller(fake, "gemini-test")
+        with patch("backend.brain.httpx.post") as post:
+            result = brain.interpret(
+                brain.InterpretRequest(text="export", provider="gemini"), gemini_call=call
+            )
+        post.assert_not_called()
+        self.assertEqual(result["actions"], [{"action": "export"}])
+
+    def test_gemini_without_key_explains_it_is_optional(self):
+        with self.assertRaises(brain.BrainAIError) as raised:
+            brain.interpret(brain.InterpretRequest(text="export", provider="gemini"), gemini_call=None)
+        self.assertEqual(raised.exception.code, "gemini_not_configured")
+
+    def test_gemini_errors_are_generic(self):
+        fake = Mock()
+        fake.models.generate_content.side_effect = RuntimeError("secret account detail")
+        call = brain.gemini_json_caller(fake, "gemini-test")
+        with self.assertRaises(brain.BrainAIError) as raised:
+            call("prompt")
+        self.assertNotIn("secret", raised.exception.message)
+
+
+class ShotlistTests(unittest.TestCase):
+    @patch("backend.brain.httpx.post")
+    def test_shotlist_is_numbered_and_clamped(self, post):
+        shots = [
+            {"number": 7, "scene": "Beach", "description": "Wide shot of waves", "camera": "wide", "duration_seconds": 99},
+            {"number": 2, "scene": "Beach", "description": "Maya looks up", "camera": "close-up", "duration_seconds": 3, "characters": ["Maya"]},
+            {"number": 3, "description": "   "},
+        ]
+        post.return_value = httpx.Response(
+            200,
+            json={"message": {"content": json.dumps({"shots": shots})}},
+            request=httpx.Request("POST", "http://x"),
+        )
+        result = brain.shotlist(brain.ShotlistRequest(story="Maya at the beach."))
+        self.assertEqual([s["number"] for s in result["shots"]], [1, 2])
+        self.assertEqual(result["shots"][0]["duration_seconds"], 30)
+        self.assertEqual(result["total_seconds"], 33)
+
+    def test_shotlist_needs_story_or_idea(self):
+        with self.assertRaises(brain.BrainAIError) as raised:
+            brain.shotlist(brain.ShotlistRequest())
+        self.assertEqual(raised.exception.code, "no_story")
+
+
+class EndpointTests(unittest.TestCase):
+    def setUp(self):
+        self.client = TestClient(main.app)
+
+    @patch("backend.brain.httpx.post", side_effect=httpx.ConnectError("refused"))
+    def test_interpret_endpoint_returns_structured_error(self, _post):
+        response = self.client.post("/brain/interpret", json={"text": "export"})
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(response.json()["detail"]["code"], "ollama_not_running")
+
+    @patch("backend.brain.httpx.post")
+    def test_interpret_endpoint_success(self, post):
+        post.return_value = ollama_reply([{"action": "split_clip", "clip": 1, "at": 4}])
+        response = self.client.post("/brain/interpret", json={"text": "split the first clip at 4 seconds", "context": CONTEXT})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["actions"][0]["action"], "split_clip")
+
+    @patch("backend.brain.httpx.get", side_effect=httpx.ConnectError("refused"))
+    def test_status_endpoint(self, _get):
+        body = self.client.get("/brain/status").json()
+        self.assertEqual(body["default_provider"], "ollama")
+        self.assertFalse(body["ollama"]["running"])
+
+    @patch("backend.brain.httpx.post")
+    def test_story_defaults_to_local_ai(self, post):
+        post.return_value = httpx.Response(
+            200, json={"message": {"content": "A local story"}}, request=httpx.Request("POST", "http://x")
+        )
+        response = self.client.post("/generate-story", json={"idea": "a robot"})
+        self.assertEqual(response.json(), {"story": "A local story"})
+
+
+class NoKeyStartupTest(unittest.TestCase):
+    def test_backend_starts_without_gemini_key(self):
+        root = Path(__file__).resolve().parent.parent
+        env = {k: v for k, v in os.environ.items() if k != "GEMINI_API_KEY"}
+        code = (
+            "import dotenv; dotenv.load_dotenv = lambda *a, **k: False\n"
+            "from backend import main\n"
+            "assert main.client is None\n"
+            "print('started')\n"
+        )
+        result = subprocess.run(
+            [sys.executable, "-c", code], cwd=root, env=env, capture_output=True, text=True, timeout=120
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("started", result.stdout)
+
+
+if __name__ == "__main__":
+    unittest.main()

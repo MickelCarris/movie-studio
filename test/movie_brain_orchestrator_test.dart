@@ -69,7 +69,7 @@ void main() {
       );
       final step = result.plan.steps.first;
       expect(step, isA<BrainStoryStep>());
-      expect((step as BrainStoryStep).idea, 'about a robot');
+      expect((step as BrainStoryStep).idea, 'a robot');
       expect(step.requiresApproval, isTrue);
     });
 
@@ -80,7 +80,7 @@ void main() {
       );
       final step = result.plan.steps.first;
       expect(step, isA<BrainCharacterStep>());
-      expect((step as BrainCharacterStep).name, 'john');
+      expect((step as BrainCharacterStep).name, 'John');
       expect(step.requiresApproval, isTrue);
     });
 

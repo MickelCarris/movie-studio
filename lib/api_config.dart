@@ -11,15 +11,17 @@ abstract final class ApiConfig {
   );
 
   /// Override with `--dart-define=STORY_WRITER_TIMEOUT_SECONDS=<seconds>`.
+  /// The default allows for the local AI (Ollama), which writes a full story
+  /// in several minutes on a CPU-only laptop.
   static const int _configuredStoryWriterTimeoutSeconds = int.fromEnvironment(
     'STORY_WRITER_TIMEOUT_SECONDS',
-    defaultValue: 180,
+    defaultValue: 600,
   );
 
   static Duration get storyWriterTimeout => Duration(
     seconds: _configuredStoryWriterTimeoutSeconds > 0
         ? _configuredStoryWriterTimeoutSeconds
-        : 180,
+        : 600,
   );
 
   static String get baseUrl {
@@ -46,6 +48,12 @@ abstract final class ApiConfig {
   }
 
   static Uri get generateStoryUri => Uri.parse('$baseUrl/generate-story');
+
+  static Uri get brainStatusUri => Uri.parse('$baseUrl/brain/status');
+
+  static Uri get brainInterpretUri => Uri.parse('$baseUrl/brain/interpret');
+
+  static Uri get brainShotlistUri => Uri.parse('$baseUrl/brain/shotlist');
 
   static Uri get mediaCollectionUri => Uri.parse('$baseUrl/media');
 

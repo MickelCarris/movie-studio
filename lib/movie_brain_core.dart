@@ -26,7 +26,7 @@ enum ExecutionStatus {
 }
 
 /// Which capability module a step targets.
-enum BrainModule { story, character, editor, autoEdit, export }
+enum BrainModule { story, character, editor, autoEdit, export, timeline, shotlist }
 
 extension BrainModuleName on BrainModule {
   String get label {
@@ -41,6 +41,10 @@ extension BrainModuleName on BrainModule {
         return 'autoEdit';
       case BrainModule.export:
         return 'export';
+      case BrainModule.timeline:
+        return 'timeline';
+      case BrainModule.shotlist:
+        return 'shotlist';
     }
   }
 }
@@ -113,6 +117,9 @@ class MovieBrainProjectContext {
   /// Free-form editing decisions captured across steps.
   final Map<String, dynamic> editingDecisions;
 
+  /// Shot list produced by Movie Brain (input for Cloud Render).
+  final List<Map<String, dynamic>> shotList;
+
   const MovieBrainProjectContext({
     this.projectName,
     this.genre,
@@ -124,6 +131,7 @@ class MovieBrainProjectContext {
     this.assetIds = const [],
     this.timelineClipIds = const [],
     this.editingDecisions = const {},
+    this.shotList = const [],
   });
 
   MovieBrainProjectContext copyWith({
@@ -137,6 +145,7 @@ class MovieBrainProjectContext {
     List<String>? assetIds,
     List<int>? timelineClipIds,
     Map<String, dynamic>? editingDecisions,
+    List<Map<String, dynamic>>? shotList,
     bool clearStory = false,
     bool clearCharacters = false,
   }) {
@@ -153,6 +162,7 @@ class MovieBrainProjectContext {
       assetIds: assetIds ?? this.assetIds,
       timelineClipIds: timelineClipIds ?? this.timelineClipIds,
       editingDecisions: editingDecisions ?? this.editingDecisions,
+      shotList: shotList ?? this.shotList,
     );
   }
 
@@ -168,6 +178,7 @@ class MovieBrainProjectContext {
       'assetIds': assetIds,
       'timelineClipIds': timelineClipIds,
       'editingDecisions': editingDecisions,
+      'shotList': shotList,
     };
   }
 
@@ -195,6 +206,10 @@ class MovieBrainProjectContext {
       editingDecisions: (json['editingDecisions'] as Map<String, dynamic>?)
           ?.map((k, v) => MapEntry(k, v))
           ?? const {},
+      shotList: (json['shotList'] as List?)
+          ?.whereType<Map<String, dynamic>>()
+          .toList()
+          ?? const [],
     );
   }
 }
@@ -412,6 +427,89 @@ class BrainExportStep extends BrainStep {
   }
 }
 
+/// Timeline operations Movie Brain can request beyond add/trim.
+enum TimelineOp { remove, reorder, split, setVolume, addMusic, addTitle }
+
+/// Change the edit sequence (remove, reorder, split) or its sound and titles.
+class BrainTimelineStep extends BrainStep {
+  final TimelineOp op;
+
+  /// 1-based sequence position of the clip, when the operation targets one.
+  final int? clipPosition;
+
+  /// Target 1-based position for [TimelineOp.reorder].
+  final int? toPosition;
+
+  /// Seconds inside the clip for [TimelineOp.split], or seconds into the
+  /// movie for [TimelineOp.addTitle].
+  final double? atSeconds;
+
+  final double? volumePercent;
+  final String? music;
+  final String? text;
+  final double? durationSeconds;
+
+  const BrainTimelineStep({
+    required super.id,
+    required super.description,
+    required this.op,
+    this.clipPosition,
+    this.toPosition,
+    this.atSeconds,
+    this.volumePercent,
+    this.music,
+    this.text,
+    this.durationSeconds,
+    super.requiresApproval = true,
+    super.status,
+  }) : super(module: BrainModule.timeline);
+
+  @override
+  BrainTimelineStep copyWith({ExecutionStatus? status}) {
+    return BrainTimelineStep(
+      id: id,
+      description: description,
+      op: op,
+      clipPosition: clipPosition,
+      toPosition: toPosition,
+      atSeconds: atSeconds,
+      volumePercent: volumePercent,
+      music: music,
+      text: text,
+      durationSeconds: durationSeconds,
+      requiresApproval: requiresApproval,
+      status: status ?? this.status,
+    );
+  }
+}
+
+/// Break the current story (or an idea) into a numbered shot list.
+class BrainShotlistStep extends BrainStep {
+  final String? idea;
+  final int maxShots;
+
+  const BrainShotlistStep({
+    required super.id,
+    required super.description,
+    this.idea,
+    this.maxShots = 8,
+    super.requiresApproval = true,
+    super.status,
+  }) : super(module: BrainModule.shotlist);
+
+  @override
+  BrainShotlistStep copyWith({ExecutionStatus? status}) {
+    return BrainShotlistStep(
+      id: id,
+      description: description,
+      idea: idea,
+      maxShots: maxShots,
+      requiresApproval: requiresApproval,
+      status: status ?? this.status,
+    );
+  }
+}
+
 /// Ask the user for clarification before proceeding.
 class BrainClarificationStep extends BrainStep {
   final String question;
@@ -474,10 +572,31 @@ class MovieBrainParseResult {
   final MovieBrainPlan plan;
   final List<BrainStepResult> stepResults;
 
+  /// True when the plan came from the AI rather than keyword matching.
+  final bool usedAi;
+
+  /// A message to show next to the plan, e.g. why the AI was not used.
+  final String? notice;
+
   const MovieBrainParseResult({
     required this.plan,
     this.stepResults = const [],
+    this.usedAi = false,
+    this.notice,
   });
+}
+
+/// Turns a sentence into steps using an AI. Throws [BrainInterpreterException]
+/// when the AI cannot be reached, so the orchestrator can fall back.
+typedef BrainInterpreter = Future<List<BrainStep>> Function(String instruction);
+
+class BrainInterpreterException implements Exception {
+  const BrainInterpreterException(this.message, {this.code = 'ai_error'});
+  final String code;
+  final String message;
+
+  @override
+  String toString() => message;
 }
 
 /// Registry of capability adapters that Movie Brain dispatches to.
@@ -550,6 +669,39 @@ class MovieBrainOrchestrator {
     return MovieBrainParseResult(plan: plan);
   }
 
+  /// Parse with the AI first, falling back to keyword matching when the AI
+  /// is unavailable. Like [parse], this has no side effects.
+  Future<MovieBrainParseResult> interpret(
+    String instruction, {
+    required MovieBrainProjectContext context,
+    BrainInterpreter? interpreter,
+  }) async {
+    final trimmed = instruction.trim();
+    if (trimmed.isEmpty || interpreter == null) {
+      return parse(instruction, context: context);
+    }
+    try {
+      final steps = await interpreter(trimmed);
+      if (steps.isEmpty) return parse(instruction, context: context);
+      return MovieBrainParseResult(
+        plan: MovieBrainPlan(
+          id: _planId(trimmed),
+          summary: _summarizePlan(steps),
+          steps: steps,
+          needsConfirmation: steps.any((s) => s.requiresApproval),
+        ),
+        usedAi: true,
+      );
+    } on BrainInterpreterException catch (error) {
+      final fallback = parse(instruction, context: context);
+      return MovieBrainParseResult(
+        plan: fallback.plan,
+        stepResults: fallback.stepResults,
+        notice: '${error.message} Using basic keyword commands for now.',
+      );
+    }
+  }
+
   /// Execute an approved step and return a verified result.
   ///
   /// The result status reflects the real outcome of the underlying module
@@ -608,7 +760,7 @@ class MovieBrainOrchestrator {
     if (storyMatch != null) return [storyMatch];
 
     // Character creation request.
-    final charMatch = _tryCharacterInstruction(lower);
+    final charMatch = _tryCharacterInstruction(lower, original: instruction);
     if (charMatch != null) return [charMatch];
 
     // Automatic editing request.
@@ -666,53 +818,96 @@ class MovieBrainOrchestrator {
     ];
   }
 
+  static const _genreKeywords = <String, String>{
+    'sci-fi': 'Sci-Fi',
+    'science fiction': 'Sci-Fi',
+    'horror': 'Horror',
+    'comedy': 'Comedy',
+    'drama': 'Drama',
+    'action': 'Action',
+    'thriller': 'Thriller',
+    'romance': 'Romance',
+    'romantic': 'Romance',
+    'fantasy': 'Fantasy',
+    'documentary': 'Documentary',
+    'mystery': 'Mystery',
+    'adventure': 'Adventure',
+  };
+
+  /// Finds a genre word in [lower], or null when none is mentioned.
+  static String? detectGenre(String lower) {
+    for (final entry in _genreKeywords.entries) {
+      if (RegExp('(^|[^a-z])${RegExp.escape(entry.key)}([^a-z]|\$)')
+          .hasMatch(lower)) {
+        return entry.value;
+      }
+    }
+    return null;
+  }
+
   BrainStep? _tryStoryInstruction(String lower, {required String original}) {
-    final storyVerbs = ['write a story', 'create a story', 'story about',
-        'generate story', 'make a story'];
-    final matched = storyVerbs.firstWhere(
-      (v) => lower.contains(v),
-      orElse: () => '',
+    final storyPattern = RegExp(
+      r'\b(write|create|generate|make)\b[^.]*?\bstory\b|\bstory about\b',
     );
-    if (matched.isEmpty) return null;
+    final match = storyPattern.firstMatch(lower);
+    if (match == null) return null;
 
-    final after = lower.substring(matched.length).trim();
-    final idea = after.isNotEmpty ? after : original;
+    // The idea is what follows "about" when present, otherwise whatever
+    // follows the matched phrase. Slice the original text so case is kept.
+    final aboutIndex = lower.indexOf('about', match.start);
+    final ideaStart = aboutIndex >= 0 ? aboutIndex + 'about'.length : match.end;
+    // Lowercasing can change length for some non-English letters; fall back
+    // to the lowercase text so slicing indexes stay valid.
+    final source = original.length == lower.length ? original : lower;
+    var idea = source.substring(ideaStart).trim();
+    idea = idea.replaceAll(RegExp(r'^[\s,:;-]+|[\s.?!]+$'), '');
+    if (idea.isEmpty) idea = source.trim();
 
-    // Extract optional title/genre/duration hints from context.
-    // Note: context is captured from the enclosing _classifyIntent scope.
     return BrainStoryStep(
       id: 'story-1',
       description: 'Write a story: $idea',
       idea: idea,
+      genre: detectGenre(lower),
       requiresApproval: true,
     );
   }
 
-  BrainStep? _tryCharacterInstruction(String lower) {
-    final charVerbs = ['create a character', 'add a character',
-        'new character', 'character named'];
-    final matched = charVerbs.firstWhere(
-      (v) => lower.contains(v),
-      orElse: () => '',
+  BrainStep? _tryCharacterInstruction(String lower, {required String original}) {
+    final namePattern = RegExp(
+      r'\bcharacter\b[^.]*?\b(?:named|called)\s+([^,.;!?]+)',
     );
-    if (matched.isEmpty) return null;
+    final named = namePattern.firstMatch(lower);
+    final createPattern =
+        RegExp(r'\b(create|add|make|new)\b[^.]*?\bcharacter\b');
+    if (named == null && createPattern.firstMatch(lower) == null) return null;
 
-    final after = lower.substring(matched.length).trim();
-    // Strip leading "named" / "called" if present.
-    String name = after;
-    for (final prefix in ['named ', 'called ']) {
-      if (name.startsWith(prefix)) {
-        name = name.substring(prefix.length).trim();
-        break;
-      }
+    var name = '';
+    if (named != null) {
+      final source = original.length == lower.length ? original : lower;
+      // Group 1 ends the pattern, so it ends where the whole match ends.
+      final groupStart = named.end - named.group(1)!.length;
+      name = source.substring(groupStart, named.end).trim();
+      // Keep at most three words so "Maya who flies planes" becomes "Maya".
+      final words = name.split(RegExp(r'\s+'));
+      final stop = words.indexWhere(
+        (w) => const {'who', 'that', 'with', 'and', 'as', 'for'}
+            .contains(w.toLowerCase()),
+      );
+      name = (stop > 0 ? words.take(stop) : words.take(3)).join(' ');
     }
-    if (name.isEmpty) name = after;
+    if (name.isEmpty) {
+      return const BrainClarificationStep(
+        id: 'clarify-character',
+        question: 'What should the character be called? Say e.g. '
+            '"create a character named Maya".',
+      );
+    }
 
     return BrainCharacterStep(
       id: 'character-1',
       description: 'Create character: $name',
       name: name,
-      fields: {},
+      fields: const {},
       requiresApproval: true,
     );
   }

@@ -136,7 +136,9 @@ class StoryGenerationRetryTests(unittest.TestCase):
             },
         ), patch.object(main.time, "sleep"):
             with self.assertRaises(main.HTTPException) as raised:
-                main.generate_story(main.StoryRequest(idea="A film idea"))
+                main.generate_story(
+                    main.StoryRequest(idea="A film idea", provider="gemini")
+                )
 
         self.assertEqual(raised.exception.status_code, 503)
         self.assertEqual(raised.exception.detail, main.UNAVAILABLE_MESSAGE)
@@ -155,7 +157,9 @@ class StoryGenerationRetryTests(unittest.TestCase):
             text="Generated story"
         )
         with patch.dict(os.environ, {"GEMINI_FALLBACK_MODEL": ""}):
-            response = main.generate_story(main.StoryRequest(idea="A film idea"))
+            response = main.generate_story(
+                    main.StoryRequest(idea="A film idea", provider="gemini")
+                )
 
         self.assertEqual(response, {"story": "Generated story"})
         kwargs = self.client.models.generate_content.call_args.kwargs

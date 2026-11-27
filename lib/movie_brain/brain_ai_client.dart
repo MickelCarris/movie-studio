@@ -1,0 +1,397 @@
+/// Client for the backend's Movie Brain AI (`/brain/*`), plus the mapping from
+/// the AI's checked actions to orchestrator plan steps.
+///
+/// The backend talks to the local AI (Ollama, the default) or to Gemini when
+/// the user chooses it. The backend checks every action against the project
+/// before returning it; this file maps them to steps and never executes them.
+library;
+
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:http/http.dart' as http;
+
+import '../api_config.dart';
+import '../automatic_editing.dart';
+import '../movie_brain.dart';
+import '../movie_brain_core.dart';
+
+/// Which AI interprets instructions.
+enum BrainProvider { ollama, gemini }
+
+extension BrainProviderInfo on BrainProvider {
+  String get wireName => this == BrainProvider.ollama ? 'ollama' : 'gemini';
+  String get label =>
+      this == BrainProvider.ollama ? 'Local AI (Ollama)' : 'Gemini (online)';
+}
+
+/// What `/brain/status` reports.
+class BrainAiStatus {
+  const BrainAiStatus({
+    required this.backendReachable,
+    this.ollamaRunning = false,
+    this.modelInstalled = false,
+    this.model = '',
+    this.geminiConfigured = false,
+    this.message = '',
+  });
+
+  final bool backendReachable;
+  final bool ollamaRunning;
+  final bool modelInstalled;
+  final String model;
+  final bool geminiConfigured;
+  final String message;
+
+  bool get localReady => backendReachable && ollamaRunning && modelInstalled;
+
+  static const unreachable = BrainAiStatus(
+    backendReachable: false,
+    message: 'Movie Brain can\'t reach the backend. Start it with '
+        '"python -m uvicorn main:app" in the backend folder.',
+  );
+}
+
+/// One shot in a shot list.
+class BrainShot {
+  const BrainShot({
+    required this.number,
+    required this.description,
+    this.scene = '',
+    this.camera = '',
+    this.durationSeconds = 4,
+    this.characters = const [],
+  });
+
+  final int number;
+  final String scene;
+  final String description;
+  final String camera;
+  final double durationSeconds;
+  final List<String> characters;
+
+  factory BrainShot.fromJson(Map<String, dynamic> json) => BrainShot(
+        number: (json['number'] as num?)?.toInt() ?? 0,
+        scene: json['scene'] as String? ?? '',
+        description: json['description'] as String? ?? '',
+        camera: json['camera'] as String? ?? '',
+        durationSeconds: (json['duration_seconds'] as num?)?.toDouble() ?? 4,
+        characters: (json['characters'] as List?)?.whereType<String>().toList() ??
+            const [],
+      );
+
+  Map<String, dynamic> toJson() => {
+        'number': number,
+        'scene': scene,
+        'description': description,
+        'camera': camera,
+        'duration_seconds': durationSeconds,
+        'characters': characters,
+      };
+}
+
+class BrainAiClient {
+  BrainAiClient(this.client, {this.timeout = const Duration(seconds: 150)});
+
+  final http.Client client;
+  final Duration timeout;
+
+  Future<BrainAiStatus> status() async {
+    try {
+      final response = await client
+          .get(ApiConfig.brainStatusUri)
+          .timeout(const Duration(seconds: 8));
+      if (response.statusCode != 200) return BrainAiStatus.unreachable;
+      final body = jsonDecode(response.body);
+      if (body is! Map<String, dynamic>) return BrainAiStatus.unreachable;
+      final ollama = body['ollama'] is Map<String, dynamic>
+          ? body['ollama'] as Map<String, dynamic>
+          : const <String, dynamic>{};
+      final gemini = body['gemini'] is Map<String, dynamic>
+          ? body['gemini'] as Map<String, dynamic>
+          : const <String, dynamic>{};
+      return BrainAiStatus(
+        backendReachable: true,
+        ollamaRunning: ollama['running'] == true,
+        modelInstalled: ollama['model_installed'] == true,
+        model: ollama['model'] as String? ?? '',
+        geminiConfigured: gemini['configured'] == true,
+        message: ollama['message'] as String? ?? '',
+      );
+    } on Exception {
+      return BrainAiStatus.unreachable;
+    }
+  }
+
+  /// Ask the AI to interpret [text]. Throws [BrainInterpreterException] with a
+  /// user-facing message when the AI can't be used.
+  Future<List<Map<String, dynamic>>> interpret(
+    String text, {
+    required Map<String, dynamic> context,
+    required BrainProvider provider,
+  }) async {
+    final body = await _post(ApiConfig.brainInterpretUri, {
+      'text': text,
+      'context': context,
+      'provider': provider.wireName,
+    });
+    final actions = body['actions'];
+    if (actions is! List) {
+      throw const BrainInterpreterException(
+        'The AI returned an unreadable plan.',
+        code: 'ai_bad_output',
+      );
+    }
+    return actions.whereType<Map<String, dynamic>>().toList();
+  }
+
+  Future<List<BrainShot>> shotlist({
+    String? story,
+    String? idea,
+    int maxShots = 8,
+    required BrainProvider provider,
+  }) async {
+    final body = await _post(ApiConfig.brainShotlistUri, {
+      if (story != null && story.trim().isNotEmpty) 'story': story,
+      if (idea != null && idea.trim().isNotEmpty) 'idea': idea,
+      'max_shots': maxShots,
+      'provider': provider.wireName,
+    });
+    final shots = body['shots'];
+    if (shots is! List) {
+      throw const BrainInterpreterException(
+        'The AI returned an unreadable shot list.',
+        code: 'ai_bad_output',
+      );
+    }
+    return shots.whereType<Map<String, dynamic>>().map(BrainShot.fromJson).toList();
+  }
+
+  Future<Map<String, dynamic>> _post(Uri uri, Map<String, dynamic> payload) async {
+    final http.Response response;
+    try {
+      response = await client
+          .post(
+            uri,
+            headers: const {'Content-Type': 'application/json'},
+            body: jsonEncode(payload),
+          )
+          .timeout(timeout);
+    } on TimeoutException {
+      throw const BrainInterpreterException(
+        'The AI took too long to answer.',
+        code: 'ai_timeout',
+      );
+    } on Exception {
+      throw const BrainInterpreterException(
+        'Movie Brain can\'t reach the backend.',
+        code: 'backend_unreachable',
+      );
+    }
+
+    Object? decoded;
+    try {
+      decoded = jsonDecode(response.body);
+    } on FormatException {
+      decoded = null;
+    }
+    if (response.statusCode == 200 && decoded is Map<String, dynamic>) {
+      return decoded;
+    }
+    final detail = decoded is Map<String, dynamic> ? decoded['detail'] : null;
+    if (detail is Map<String, dynamic> && detail['message'] is String) {
+      throw BrainInterpreterException(
+        detail['message'] as String,
+        code: detail['code'] as String? ?? 'ai_error',
+      );
+    }
+    if (response.statusCode == 404) {
+      throw const BrainInterpreterException(
+        'This backend has no Movie Brain AI. Restart it with the latest code.',
+        code: 'backend_outdated',
+      );
+    }
+    throw BrainInterpreterException(
+      detail is String ? detail : 'The AI request failed (HTTP ${response.statusCode}).',
+    );
+  }
+}
+
+// ----------------------------------------------------------------------------
+// Mapping checked AI actions to plan steps
+// ----------------------------------------------------------------------------
+
+double? _num(Map<String, dynamic> a, String key) => (a[key] as num?)?.toDouble();
+int? _int(Map<String, dynamic> a, String key) => (a[key] as num?)?.toInt();
+String? _str(Map<String, dynamic> a, String key) {
+  final value = a[key];
+  return value is String && value.trim().isNotEmpty ? value.trim() : null;
+}
+
+String _secs(double value) => value.toStringAsFixed(value % 1 == 0 ? 0 : 1);
+
+EditingStyle _style(String? value) {
+  switch (value) {
+    case 'fast-paced':
+      return EditingStyle.fastPaced;
+    case 'documentary':
+      return EditingStyle.documentary;
+    case 'relaxed':
+      return EditingStyle.relaxed;
+    default:
+      return EditingStyle.cinematic;
+  }
+}
+
+/// Convert the backend's checked actions into orchestrator steps.
+///
+/// Only adding a clip runs without approval (as before). Everything that
+/// changes or removes work, calls the AI, or exports needs approval.
+List<BrainStep> stepsFromAiActions(
+  List<Map<String, dynamic>> actions, {
+  required MovieBrainProjectContext context,
+}) {
+  final steps = <BrainStep>[];
+  for (var i = 0; i < actions.length; i++) {
+    final a = actions[i];
+    final id = '${a['action']}-${i + 1}';
+    final clip = _int(a, 'clip');
+    switch (a['action']) {
+      case 'add_clip':
+        steps.add(BrainEditorStep(
+          id: id,
+          description: "Add '${_str(a, 'asset')}' to the sequence.",
+          commandType: MovieBrainCommandType.addClip,
+          assetReference: _str(a, 'asset'),
+          requiresApproval: false,
+        ));
+      case 'trim_clip':
+        final start = _num(a, 'start') ?? 0;
+        final end = _num(a, 'end') ?? 0;
+        steps.add(BrainEditorStep(
+          id: id,
+          description: 'Trim clip $clip to ${_secs(start)}–${_secs(end)} seconds.',
+          commandType: MovieBrainCommandType.trimClip,
+          clipReference: 'ordinal:$clip',
+          startSeconds: start,
+          endSeconds: end,
+          requiresApproval: true,
+        ));
+      case 'export':
+        steps.add(BrainExportStep(
+          id: id,
+          description: 'Export the current sequence as MP4.',
+        ));
+      case 'remove_clip':
+        steps.add(BrainTimelineStep(
+          id: id,
+          description: 'Remove clip $clip from the sequence.',
+          op: TimelineOp.remove,
+          clipPosition: clip,
+        ));
+      case 'reorder_clip':
+        final to = _int(a, 'to_position');
+        steps.add(BrainTimelineStep(
+          id: id,
+          description: 'Move clip $clip to position $to.',
+          op: TimelineOp.reorder,
+          clipPosition: clip,
+          toPosition: to,
+        ));
+      case 'split_clip':
+        final at = _num(a, 'at') ?? 0;
+        steps.add(BrainTimelineStep(
+          id: id,
+          description: 'Split clip $clip at ${_secs(at)} seconds.',
+          op: TimelineOp.split,
+          clipPosition: clip,
+          atSeconds: at,
+        ));
+      case 'set_volume':
+        final volume = _num(a, 'volume_percent') ?? 100;
+        steps.add(BrainTimelineStep(
+          id: id,
+          description: clip == null
+              ? 'Set the movie volume to ${_secs(volume)}%.'
+              : 'Set clip $clip volume to ${_secs(volume)}%.',
+          op: TimelineOp.setVolume,
+          clipPosition: clip,
+          volumePercent: volume,
+        ));
+      case 'add_music':
+        steps.add(BrainTimelineStep(
+          id: id,
+          description: "Add music: ${_str(a, 'music')}.",
+          op: TimelineOp.addMusic,
+          music: _str(a, 'music'),
+          volumePercent: _num(a, 'volume_percent'),
+        ));
+      case 'add_title':
+        final at = _num(a, 'at') ?? 0;
+        final duration = _num(a, 'duration_seconds') ?? 3;
+        steps.add(BrainTimelineStep(
+          id: id,
+          description: "Add title \"${_str(a, 'text')}\" at ${_secs(at)}s for "
+              '${_secs(duration)}s.',
+          op: TimelineOp.addTitle,
+          text: _str(a, 'text'),
+          atSeconds: at,
+          durationSeconds: duration,
+        ));
+      case 'write_story':
+        final idea = _str(a, 'idea') ?? '';
+        final genre = _str(a, 'genre');
+        steps.add(BrainStoryStep(
+          id: id,
+          description: 'Write a ${genre != null ? '$genre ' : ''}story: $idea',
+          idea: idea,
+          genre: genre,
+          title: _str(a, 'title'),
+        ));
+      case 'create_character':
+        final name = _str(a, 'name') ?? '';
+        final role = _str(a, 'role');
+        steps.add(BrainCharacterStep(
+          id: id,
+          description: 'Create character: $name${role != null ? ' ($role)' : ''}',
+          name: name,
+          fields: {
+            if (role != null) 'storyRole': role,
+            'background': ?_str(a, 'description'),
+          },
+        ));
+      case 'auto_edit':
+        final target = _num(a, 'target_seconds') ??
+            double.tryParse(
+              (context.targetDuration ?? '').replaceAll(RegExp(r'[^0-9.]'), ''),
+            ) ??
+            30;
+        final style = _style(_str(a, 'style'));
+        steps.add(BrainAutoEditStep(
+          id: id,
+          description:
+              'Create automatic first cut (${_secs(target)}s, ${style.label}).',
+          clipIds: context.assetIds,
+          targetDuration: target,
+          style: style,
+        ));
+      case 'generate_shotlist':
+        final idea = _str(a, 'idea');
+        steps.add(BrainShotlistStep(
+          id: id,
+          description: idea == null
+              ? 'Make a shot list from the current story.'
+              : 'Make a shot list for: $idea',
+          idea: idea,
+          maxShots: _int(a, 'max_shots') ?? 8,
+        ));
+      case 'clarify':
+      default:
+        steps.add(BrainClarificationStep(
+          id: id,
+          question: _str(a, 'question') ?? 'Could you say that another way?',
+        ));
+    }
+  }
+  return steps;
+}

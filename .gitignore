@@ -46,3 +46,17 @@ app.*.map.json
 
 # Widget Preview related
 .widget_preview/
+
+# Secrets and local settings (never commit)
+.env
+backend/.env
+*.bak
+
+# Python
+__pycache__/
+.pytest_cache/
+
+# Local tool state
+.kilo/
+/android/.kotlin/
+android/build/

@@ -3,8 +3,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:movie_studio/api_config.dart';
 
 void main() {
-  test('defaults Story Writer requests to a 180-second timeout', () {
-    expect(ApiConfig.storyWriterTimeout, const Duration(seconds: 180));
+  test('defaults Story Writer requests to a 600-second timeout', () {
+    expect(ApiConfig.storyWriterTimeout, const Duration(seconds: 600));
   });
 
   group('ApiConfig.defaultBaseUrl', () {
