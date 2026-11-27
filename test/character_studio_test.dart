@@ -1,0 +1,523 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:movie_studio/character_studio.dart';
+import 'package:movie_studio/character_profile.dart';
+import 'package:movie_studio/character_repository.dart';
+import 'package:movie_studio/character_repository_io.dart' as io_repository;
+
+void main() {
+  late Directory tempDirectory;
+  late CharacterRepository repository;
+
+  setUp(() async {
+    tempDirectory = await Directory.systemTemp.createTemp('movie-studio-cast-');
+    repository = CharacterRepository(rootPath: tempDirectory.path);
+  });
+
+  tearDown(() async {
+    if (await tempDirectory.exists()) {
+      await tempDirectory.delete(recursive: true);
+    }
+  });
+
+  test('creates reusable description and image prompt from profile fields', () {
+    final character = _profile();
+    expect(character.visualDescription, contains('Mara Venn'));
+    expect(character.visualDescription, contains('silver braid'));
+    expect(character.imagePrompt, contains('Cinematic character concept art'));
+    expect(character.imagePrompt, contains('Do not add text or watermarks'));
+  });
+
+  test(
+    'persists profiles, retains stable IDs, and deletes profile photos',
+    () async {
+      final character = _profile();
+      final photo = File('${tempDirectory.path}/reference.jpg');
+      await photo.writeAsBytes([1, 2, 3]);
+      final savedPhoto = await repository.saveReferencePhoto(
+        character.id,
+        photo.path,
+      );
+      final withPhoto = character.copyWith(referencePhotoPath: savedPhoto);
+
+      await repository.save(withPhoto);
+      final loaded = await repository.loadAll();
+
+      expect(loaded.single.id, character.id);
+      expect(loaded.single.name, 'Mara Venn');
+      expect(loaded.single.referencePhotoPath, savedPhoto);
+      expect(await File(savedPhoto).exists(), isTrue);
+
+      await repository.delete(character.id);
+      expect(await repository.loadAll(), isEmpty);
+      expect(
+        await Directory('${tempDirectory.path}/characters/${character.id}')
+            .exists(),
+        isFalse,
+      );
+    },
+  );
+
+  test('preserves the current library when replacement fails', () async {
+    final original = _profile();
+    await repository.save(original);
+    final failingRepository = io_repository.CharacterRepository(
+      rootPath: tempDirectory.path,
+      renameForTesting: (_, destinationPath) async {
+        await File(destinationPath).delete();
+        throw FileSystemException('simulated replacement failure');
+      },
+    );
+
+    await expectLater(
+      failingRepository.save(original.copyWith(name: 'Unsaved update')),
+      throwsA(isA<FileSystemException>()),
+    );
+
+    final loaded = await repository.loadAll();
+    expect(loaded, hasLength(1));
+    expect(loaded.single.id, original.id);
+    expect(loaded.single.name, original.name);
+    expect(
+      await File('${tempDirectory.path}/characters/library.json.bak').exists(),
+      isTrue,
+    );
+
+    await repository.save(original.copyWith(name: 'Recovered update'));
+    expect((await repository.loadAll()).single.name, 'Recovered update');
+    expect(
+      await File('${tempDirectory.path}/characters/library.json.bak').exists(),
+      isFalse,
+    );
+  });
+
+  test('rejects unsupported and oversized reference photos', () async {
+    final wrongType = File('${tempDirectory.path}/notes.txt');
+    await wrongType.writeAsString('not an image');
+    await expectLater(
+      repository.saveReferencePhoto('safe-id', wrongType.path),
+      throwsFormatException,
+    );
+
+    final tooLarge = File('${tempDirectory.path}/large.png');
+    await tooLarge.writeAsBytes(List<int>.filled(10 * 1024 * 1024 + 1, 1));
+    await expectLater(
+      repository.saveReferencePhoto('safe-id', tooLarge.path),
+      throwsFormatException,
+    );
+  });
+
+  test('preserves the saved photo when a profile update fails', () async {
+    final character = _profile();
+    final originalSource = File('${tempDirectory.path}/original.jpg');
+    await originalSource.writeAsBytes([1, 2, 3]);
+    final originalPhotoPath = await repository.saveReferencePhoto(
+      character.id,
+      originalSource.path,
+    );
+    await repository.save(
+      character.copyWith(referencePhotoPath: originalPhotoPath),
+    );
+
+    final replacementSource = File('${tempDirectory.path}/replacement.jpg');
+    await replacementSource.writeAsBytes([4, 5, 6]);
+    final replacementPhotoPath = await repository.saveReferencePhoto(
+      character.id,
+      replacementSource.path,
+    );
+    expect(replacementPhotoPath, isNot(originalPhotoPath));
+
+    final failingRepository = io_repository.CharacterRepository(
+      rootPath: tempDirectory.path,
+      renameForTesting: (_, destinationPath) async {
+        await File(destinationPath).delete();
+        throw FileSystemException('simulated profile save failure');
+      },
+    );
+    await expectLater(
+      failingRepository.save(
+        character.copyWith(
+          name: 'Updated character',
+          referencePhotoPath: replacementPhotoPath,
+        ),
+      ),
+      throwsA(isA<FileSystemException>()),
+    );
+
+    final savedProfile = (await repository.loadAll()).single;
+    expect(savedProfile.name, character.name);
+    expect(savedProfile.referencePhotoPath, originalPhotoPath);
+    expect(await File(originalPhotoPath).readAsBytes(), [1, 2, 3]);
+  });
+
+  testWidgets('validates required fields before saving', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(home: CharacterStudioScreen(repository: repository)),
+    );
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.tap(find.text('New Character'));
+    await tester.pump();
+    await tester.drag(
+      find.byType(SingleChildScrollView),
+      const Offset(0, -5000),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('SAVE CHARACTER PROFILE'));
+    await tester.pump();
+    expect(
+      find.text('Please complete all required fields before saving.'),
+      findsOneWidget,
+    );
+    for (final label in [
+      'Character name',
+      'Age',
+      'Story role',
+      'Personality',
+      'Appearance',
+      'Face details',
+      'Hairstyle',
+      'Clothing',
+      'Voice description',
+      'Background',
+    ]) {
+      expect(find.text('Enter $label.'), findsOneWidget);
+    }
+  });
+
+  testWidgets('saves a complete profile and displays it in the library', (
+    tester,
+  ) async {
+    final memoryRepository = _MemoryRepository();
+    await _openNewProfile(tester, memoryRepository);
+    await _fillRequiredFields(tester);
+
+    await _revealSaveButton(tester);
+    await tester.tap(find.text('SAVE CHARACTER PROFILE'));
+    await _pumpUntilVisible(tester, find.text('CHARACTER LIBRARY'));
+    await tester.pump();
+
+    expect(memoryRepository.saveCalls, 1);
+    final saved = memoryRepository.savedProfiles;
+    expect(saved, hasLength(1));
+    expect(saved.single.name, 'Mara Venn');
+    expect(find.text('CHARACTER LIBRARY'), findsOneWidget);
+    expect(find.text('Mara Venn'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(ListView),
+        matching: find.text('Character saved to your library.'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.text('Please complete all required fields before saving.'),
+      findsNothing,
+    );
+    expect(find.textContaining('Could not save this character.'), findsNothing);
+  });
+
+  testWidgets('edits a saved profile without changing its ID', (tester) async {
+    final original = _profile();
+    final memoryRepository = _MemoryRepository()..savedProfiles.add(original);
+    await tester.pumpWidget(
+      MaterialApp(home: CharacterStudioScreen(repository: memoryRepository)),
+    );
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pump();
+
+    await tester.tap(find.text(original.name));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Edit profile'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey('character-name')),
+      'Mara Venn Updated',
+    );
+    final saveButton = find
+        .ancestor(
+          of: find.text('SAVE CHARACTER PROFILE'),
+          matching: find.byType(FilledButton),
+        )
+        .first;
+    tester.widget<FilledButton>(saveButton).onPressed!.call();
+    await _pumpUntilVisible(tester, find.text('CHARACTER LIBRARY'));
+    await tester.pump();
+
+    expect(find.text('Mara Venn Updated'), findsOneWidget);
+    final saved = memoryRepository.savedProfiles;
+    expect(saved, hasLength(1));
+    expect(saved.single.id, original.id);
+    expect(saved.single.name, 'Mara Venn Updated');
+  });
+
+  testWidgets('shows a saved profile even if a later library read fails', (
+    tester,
+  ) async {
+    final repository = _LoadFailsAfterInitialReadRepository();
+    await _openNewProfile(tester, repository);
+    await _fillRequiredFields(tester);
+
+    await _revealSaveButton(tester);
+    await tester.tap(find.text('SAVE CHARACTER PROFILE'));
+    await _pumpUntilVisible(tester, find.text('CHARACTER LIBRARY'));
+    await tester.pump();
+
+    expect(repository.saveCalls, 1);
+    expect(find.text('Mara Venn'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(ListView),
+        matching: find.text('Character saved to your library.'),
+      ),
+      findsOneWidget,
+    );
+    expect(find.textContaining('Could not save this character.'), findsNothing);
+  });
+
+  testWidgets('ignores repeated taps while a save is pending', (tester) async {
+    final delayedRepository = _DelayedRepository();
+    await _openNewProfile(tester, delayedRepository);
+    await _fillRequiredFields(tester);
+
+    final saveButton = find.text('SAVE CHARACTER PROFILE');
+    await _revealSaveButton(tester);
+    await tester.tap(saveButton);
+    await tester.tap(saveButton, warnIfMissed: false);
+    await tester.pump();
+
+    expect(delayedRepository.saveCalls, 1);
+    delayedRepository.completeSave();
+    await _pumpUntilVisible(tester, find.text('CHARACTER LIBRARY'));
+    await tester.pump();
+    expect(find.text('Mara Venn'), findsOneWidget);
+  });
+
+  testWidgets('locks the editor and saves the snapshot taken at submit time', (
+    tester,
+  ) async {
+    final delayedIdRepository = _DelayedIdRepository();
+    await _openNewProfile(tester, delayedIdRepository);
+    await _fillRequiredFields(tester);
+    await _revealSaveButton(tester);
+
+    await tester.tap(find.text('SAVE CHARACTER PROFILE'));
+    await tester.pump();
+
+    expect(
+      tester
+          .widget<TextFormField>(find.byKey(const ValueKey('character-name')))
+          .enabled,
+      isFalse,
+    );
+    expect(
+      tester
+          .widget<IconButton>(
+            find
+                .ancestor(
+                  of: find.byIcon(Icons.arrow_back),
+                  matching: find.byType(IconButton),
+                )
+                .first,
+          )
+          .onPressed,
+      isNull,
+    );
+    expect(
+      tester.widget<PopScope<Object?>>(find.byType(PopScope)).canPop,
+      isFalse,
+    );
+    expect(
+      tester
+          .widget<DropdownButtonFormField<String>>(
+            find.byType(DropdownButtonFormField<String>),
+          )
+          .onChanged,
+      isNull,
+    );
+    expect(
+      tester.widget<OutlinedButton>(find.byType(OutlinedButton).last).onPressed,
+      isNull,
+    );
+
+    tester
+            .widget<TextFormField>(find.byKey(const ValueKey('character-name')))
+            .controller!
+            .text =
+        'Changed during save';
+    delayedIdRepository.completeId('snapshot-character-id');
+    await _pumpUntilVisible(tester, find.text('CHARACTER LIBRARY'));
+    await tester.pump();
+
+    expect(delayedIdRepository.savedProfiles, hasLength(1));
+    expect(delayedIdRepository.savedProfiles.single.name, 'Mara Venn');
+  });
+
+  testWidgets('shows an error when repository saving fails', (tester) async {
+    final failingRepository = _FailingRepository();
+    await _openNewProfile(tester, failingRepository);
+    await _fillRequiredFields(tester);
+
+    await _revealSaveButton(tester);
+    await tester.tap(find.text('SAVE CHARACTER PROFILE'));
+    await _pumpUntilVisible(
+      tester,
+      find.textContaining('Details: Bad state: storage unavailable'),
+    );
+
+    expect(
+      find.descendant(
+        of: find.byType(SingleChildScrollView),
+        matching: find.text(
+          'Could not save this character. Check available storage and try again. Details: Bad state: storage unavailable',
+        ),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.text(
+        'Could not save this character. Check available storage and try again.',
+      ),
+      findsOneWidget,
+    );
+  });
+}
+
+Future<void> _openNewProfile(
+  WidgetTester tester,
+  CharacterRepository repository,
+) async {
+  await tester.pumpWidget(
+    MaterialApp(home: CharacterStudioScreen(repository: repository)),
+  );
+  await tester.pump(const Duration(milliseconds: 100));
+  await tester.pump();
+  await tester.tap(find.text('New Character'));
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 100));
+}
+
+Future<void> _fillRequiredFields(
+  WidgetTester tester, {
+  String name = 'Mara Venn',
+}) async {
+  const values = <String, String>{
+    'name': 'Mara Venn',
+    'age': '34',
+    'storyRole': 'Reluctant detective',
+    'personality': 'Observant and guarded',
+    'appearance': 'Tall with a silver braid',
+    'faceDetails': 'Strong jaw and green eyes',
+    'hairstyle': 'Long silver braid',
+    'clothing': 'Weathered navy coat',
+    'voiceDescription': 'Low and measured',
+    'background': 'Former city investigator',
+  };
+  for (final entry in values.entries) {
+    final field = find.byKey(ValueKey('character-${entry.key}'));
+    await tester.ensureVisible(field);
+    await tester.enterText(field, entry.key == 'name' ? name : entry.value);
+  }
+}
+
+Future<void> _revealSaveButton(WidgetTester tester) async {
+  final saveButton = find.text('SAVE CHARACTER PROFILE');
+  await tester.dragUntilVisible(
+    saveButton,
+    find.byType(SingleChildScrollView).last,
+    const Offset(0, -250),
+  );
+  await tester.pumpAndSettle();
+}
+
+Future<void> _pumpUntilVisible(WidgetTester tester, Finder finder) async {
+  for (var attempt = 0; attempt < 30; attempt++) {
+    if (finder.evaluate().isNotEmpty) return;
+    await tester.pump(const Duration(milliseconds: 100));
+  }
+}
+
+class _MemoryRepository extends CharacterRepository {
+  final List<CharacterProfile> savedProfiles = [];
+  int saveCalls = 0;
+  int _nextId = 0;
+
+  @override
+  Future<List<CharacterProfile>> loadAll() async => List.of(savedProfiles);
+
+  @override
+  Future<void> save(CharacterProfile profile) async {
+    saveCalls++;
+    _upsert(profile);
+  }
+
+  @override
+  Future<String> createId() async => 'test-character-${++_nextId}';
+
+  void _upsert(CharacterProfile profile) {
+    savedProfiles.removeWhere((item) => item.id == profile.id);
+    savedProfiles.insert(0, profile);
+  }
+}
+
+class _DelayedRepository extends _MemoryRepository {
+  final Completer<void> _saveCompleter = Completer<void>();
+
+  @override
+  Future<void> save(CharacterProfile profile) async {
+    saveCalls++;
+    await _saveCompleter.future;
+    _upsert(profile);
+  }
+
+  void completeSave() => _saveCompleter.complete();
+}
+
+class _DelayedIdRepository extends _MemoryRepository {
+  final Completer<String> _idCompleter = Completer<String>();
+
+  @override
+  Future<String> createId() => _idCompleter.future;
+
+  void completeId(String id) => _idCompleter.complete(id);
+}
+
+class _LoadFailsAfterInitialReadRepository extends _MemoryRepository {
+  var _loadCalls = 0;
+
+  @override
+  Future<List<CharacterProfile>> loadAll() async {
+    _loadCalls++;
+    if (_loadCalls > 1) {
+      throw StateError('library read unavailable');
+    }
+    return super.loadAll();
+  }
+}
+
+class _FailingRepository extends CharacterRepository {
+  @override
+  Future<List<CharacterProfile>> loadAll() async => [];
+
+  @override
+  Future<void> save(CharacterProfile profile) async {
+    throw StateError('storage unavailable');
+  }
+}
+
+CharacterProfile _profile() => const CharacterProfile(
+  id: 'profile-stable-id',
+  name: 'Mara Venn',
+  age: '34',
+  genderPresentation: 'Feminine',
+  storyRole: 'Reluctant detective',
+  personality: 'Observant, guarded',
+  appearance: 'Tall with a silver braid',
+  faceDetails: 'Strong jaw, green eyes',
+  hairstyle: 'Long silver braid',
+  clothing: 'Weathered navy coat',
+  voiceDescription: 'Low, measured voice',
+  background: 'Former city investigator',
+);

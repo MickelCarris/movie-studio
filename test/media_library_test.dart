@@ -1,0 +1,136 @@
+// ignore: deprecated_member_use
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:movie_studio/media_library.dart';
+
+void main() {
+  testWidgets('shows an empty library and an import action', (tester) async {
+    final client = MockClient((_) async => http.Response('[]', 200));
+    addTearDown(client.close);
+
+    await tester.pumpWidget(
+      MaterialApp(home: MediaLibraryScreen(client: client)),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('No videos imported yet'), findsOneWidget);
+    expect(find.text('Import video'), findsOneWidget);
+  });
+
+  testWidgets('shows a useful backend error and keeps refresh available', (
+    tester,
+  ) async {
+    final client = MockClient(
+      (_) async => http.Response(
+        '{"detail":"Media tools are unavailable. Configure FFPROBE_PATH and FFMPEG_PATH."}',
+        503,
+      ),
+    );
+    addTearDown(client.close);
+
+    await tester.pumpWidget(
+      MaterialApp(home: MediaLibraryScreen(client: client)),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text(
+        'Media tools are unavailable. Configure FFPROBE_PATH and FFMPEG_PATH.',
+      ),
+      findsOneWidget,
+    );
+    expect(find.byTooltip('Refresh editor'), findsOneWidget);
+    expect(find.text('Import video'), findsOneWidget);
+  });
+
+  testWidgets('exports selected clips in timeline order with trim values', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1280, 1800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final assets = [
+      _asset('a' * 32, 'first.mp4'),
+      _asset('b' * 32, 'second.mp4'),
+    ];
+    Map<String, dynamic>? submitted;
+    final client = MockClient((request) async {
+      if (request.method == 'GET' && request.url.path == '/media') {
+        return http.Response(jsonEncode(assets), 200);
+      }
+      if (request.method == 'GET' && request.url.path == '/exports') {
+        return http.Response('[]', 200);
+      }
+      if (request.method == 'POST' && request.url.path == '/exports') {
+        submitted = jsonDecode(request.body) as Map<String, dynamic>;
+        return http.Response(_jobJson('queued'), 202);
+      }
+      if (request.method == 'GET' && request.url.path == '/exports/test-job') {
+        return http.Response(_jobJson('completed'), 200);
+      }
+      return http.Response('{"detail":"Unexpected request"}', 404);
+    });
+    addTearDown(client.close);
+
+    await tester.pumpWidget(
+      MaterialApp(home: MediaLibraryScreen(client: client)),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('Add to sequence').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Add to sequence').first);
+    await tester.pumpAndSettle();
+
+    expect(find.text('1. first.mp4'), findsOneWidget);
+    expect(find.text('2. second.mp4'), findsOneWidget);
+
+    final firstTimelineHandle = find.byIcon(Icons.drag_handle).first;
+    await tester.ensureVisible(firstTimelineHandle);
+    await tester.timedDrag(firstTimelineHandle, const Offset(0, 260), const Duration(milliseconds: 200));
+    await tester.pumpAndSettle();
+
+    expect(find.text('1. second.mp4'), findsOneWidget);
+    expect(find.text('2. first.mp4'), findsOneWidget);
+
+    await tester.enterText(find.byKey(const ValueKey('trim-start-1')), '1.0');
+    await tester.enterText(find.byKey(const ValueKey('trim-end-1')), '2.5');
+    await tester.tap(find.text('Export MP4'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('MP4 export is ready to download.'), findsOneWidget);
+    expect(find.text('Download MP4'), findsOneWidget);
+    expect(submitted?['clips'], [
+      {'asset_id': 'b' * 32, 'start_seconds': 1.0, 'end_seconds': 2.5},
+      {'asset_id': 'a' * 32, 'start_seconds': 0.0, 'end_seconds': 5.0},
+    ]);
+  });
+}
+
+Map<String, dynamic> _asset(String id, String filename) => {
+  'id': id,
+  'filename': filename,
+  'file_size_bytes': 1024,
+  'duration_seconds': 5.0,
+  'width': 1280,
+  'height': 720,
+  'frame_rate': 24.0,
+  'video_codec': 'h264',
+  'audio_codec': 'aac',
+  'thumbnail_url': '/media/$id/thumbnail',
+};
+
+String _jobJson(String status) => jsonEncode({
+  'id': 'test-job',
+  'status': status,
+  'progress_percent': status == 'completed' ? 100 : 0,
+  'error_message': null,
+  'download_url': status == 'completed' ? '/exports/test-job/download' : null,
+  'duration_seconds': status == 'completed' ? 6.5 : null,
+});

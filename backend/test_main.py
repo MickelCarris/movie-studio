@@ -1,0 +1,168 @@
+import os
+import unittest
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
+
+os.environ.setdefault("GEMINI_API_KEY", "unit-test-key")
+
+from backend import main
+
+
+class FakeApiError(Exception):
+    def __init__(self, code, message="temporary failure"):
+        super().__init__(message)
+        self.code = code
+        self.message = message
+        self.details = message
+
+
+class StoryGenerationRetryTests(unittest.TestCase):
+    def setUp(self):
+        self.client = Mock()
+        self.client.models.generate_content = Mock()
+        self.client_patch = patch.object(main, "client", self.client)
+        self.client_patch.start()
+        self.addCleanup(self.client_patch.stop)
+
+    def test_retries_429_and_503_with_exponential_backoff(self):
+        self.client.models.generate_content.side_effect = [
+            FakeApiError(503),
+            FakeApiError(429),
+            SimpleNamespace(text="Generated story"),
+        ]
+        with patch.dict(
+            os.environ,
+            {"GEMINI_MODEL": "primary-model", "GEMINI_FALLBACK_MODEL": ""},
+        ), patch.object(main.time, "sleep") as sleep:
+            story = main.generate_story_text("prompt")
+
+        self.assertEqual(story, "Generated story")
+        self.assertEqual(
+            [
+                call.kwargs["model"]
+                for call in self.client.models.generate_content.call_args_list
+            ],
+            ["primary-model"] * 3,
+        )
+        self.assertEqual([call.args[0] for call in sleep.call_args_list], [1, 2])
+
+    def test_uses_configured_fallback_after_primary_remains_unavailable(self):
+        self.client.models.generate_content.side_effect = [
+            FakeApiError(503),
+            FakeApiError(503),
+            SimpleNamespace(text="Fallback story"),
+        ]
+        with patch.dict(
+            os.environ,
+            {
+                "GEMINI_MODEL": "primary-model",
+                "GEMINI_FALLBACK_MODEL": "configured-fallback",
+            },
+        ), patch.object(main.time, "sleep") as sleep:
+            story = main.generate_story_text("prompt")
+
+        self.assertEqual(story, "Fallback story")
+        self.assertEqual(
+            [
+                call.kwargs["model"]
+                for call in self.client.models.generate_content.call_args_list
+            ],
+            ["primary-model", "primary-model", "configured-fallback"],
+        )
+        sleep.assert_called_once_with(1)
+
+    def test_unsupported_primary_model_uses_configured_fallback(self):
+        self.client.models.generate_content.side_effect = [
+            FakeApiError(404, "model not found"),
+            SimpleNamespace(text="Fallback story"),
+        ]
+        with patch.dict(
+            os.environ,
+            {
+                "GEMINI_MODEL": "unsupported-primary",
+                "GEMINI_FALLBACK_MODEL": "configured-fallback",
+            },
+        ):
+            story = main.generate_story_text("prompt")
+
+        self.assertEqual(story, "Fallback story")
+        self.assertEqual(
+            [
+                call.kwargs["model"]
+                for call in self.client.models.generate_content.call_args_list
+            ],
+            ["unsupported-primary", "configured-fallback"],
+        )
+
+    def test_retries_other_5xx_errors(self):
+        self.client.models.generate_content.side_effect = [
+            FakeApiError(502),
+            SimpleNamespace(text="Generated story"),
+        ]
+        with patch.dict(os.environ, {"GEMINI_FALLBACK_MODEL": ""}), patch.object(
+            main.time, "sleep"
+        ) as sleep:
+            story = main.generate_story_text("prompt")
+
+        self.assertEqual(story, "Generated story")
+        self.assertEqual(self.client.models.generate_content.call_count, 2)
+        sleep.assert_called_once_with(1)
+
+    def test_non_temporary_failure_is_not_retried_or_exposed(self):
+        self.client.models.generate_content.side_effect = FakeApiError(
+            401, "private server response"
+        )
+        with patch.dict(os.environ, {"GEMINI_FALLBACK_MODEL": ""}), patch.object(
+            main.time, "sleep"
+        ) as sleep:
+            with self.assertRaises(main.StoryGenerationUnavailable) as raised:
+                main.generate_story_text("prompt")
+
+        self.client.models.generate_content.assert_called_once()
+        sleep.assert_not_called()
+        self.assertNotIn("private server response", str(raised.exception))
+
+    def test_exhausted_attempts_return_safe_user_facing_error(self):
+        self.client.models.generate_content.side_effect = [
+            FakeApiError(503),
+            FakeApiError(503),
+            FakeApiError(404, "private server response"),
+        ]
+        with patch.dict(
+            os.environ,
+            {
+                "GEMINI_MODEL": "primary-model",
+                "GEMINI_FALLBACK_MODEL": "configured-fallback",
+            },
+        ), patch.object(main.time, "sleep"):
+            with self.assertRaises(main.HTTPException) as raised:
+                main.generate_story(main.StoryRequest(idea="A film idea"))
+
+        self.assertEqual(raised.exception.status_code, 503)
+        self.assertEqual(raised.exception.detail, main.UNAVAILABLE_MESSAGE)
+        self.assertNotIn("private server response", raised.exception.detail)
+        self.assertEqual(self.client.models.generate_content.call_count, 3)
+        self.assertEqual(
+            [
+                call.kwargs["model"]
+                for call in self.client.models.generate_content.call_args_list
+            ],
+            ["primary-model", "primary-model", "configured-fallback"],
+        )
+
+    def test_prompt_and_story_response_contract_remain_unchanged(self):
+        self.client.models.generate_content.return_value = SimpleNamespace(
+            text="Generated story"
+        )
+        with patch.dict(os.environ, {"GEMINI_FALLBACK_MODEL": ""}):
+            response = main.generate_story(main.StoryRequest(idea="A film idea"))
+
+        self.assertEqual(response, {"story": "Generated story"})
+        kwargs = self.client.models.generate_content.call_args.kwargs
+        self.assertEqual(kwargs["model"], main.DEFAULT_GEMINI_MODEL)
+        self.assertIn("Story idea: A film idea", kwargs["contents"])
+        self.assertIn("Three-act story structure", kwargs["contents"])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,78 @@
+import 'package:flutter/foundation.dart';
+
+/// Central configuration for the FastAPI service.
+///
+/// Override with --dart-define=API_BASE_URL=https://your-api.example.com.
+/// Local defaults are intended for development only; release builds require
+/// an explicit HTTPS URL.
+abstract final class ApiConfig {
+  static const String _configuredBaseUrl = String.fromEnvironment(
+    'API_BASE_URL',
+  );
+
+  /// Override with `--dart-define=STORY_WRITER_TIMEOUT_SECONDS=<seconds>`.
+  static const int _configuredStoryWriterTimeoutSeconds = int.fromEnvironment(
+    'STORY_WRITER_TIMEOUT_SECONDS',
+    defaultValue: 180,
+  );
+
+  static Duration get storyWriterTimeout => Duration(
+    seconds: _configuredStoryWriterTimeoutSeconds > 0
+        ? _configuredStoryWriterTimeoutSeconds
+        : 180,
+  );
+
+  static String get baseUrl {
+    final configured = _configuredBaseUrl.trim();
+    if (configured.isNotEmpty) return _validateBaseUrl(configured);
+    if (kReleaseMode) {
+      throw StateError(
+        'API_BASE_URL must be set to an HTTPS endpoint in release builds.',
+      );
+    }
+    return defaultBaseUrl(isWeb: kIsWeb, platform: defaultTargetPlatform);
+  }
+
+  @visibleForTesting
+  static String defaultBaseUrl({
+    required bool isWeb,
+    required TargetPlatform platform,
+  }) {
+    if (isWeb) return 'http://127.0.0.1:8000';
+    return switch (platform) {
+      TargetPlatform.android => 'http://10.0.2.2:8000',
+      _ => 'http://127.0.0.1:8000',
+    };
+  }
+
+  static Uri get generateStoryUri => Uri.parse('$baseUrl/generate-story');
+
+  static Uri get mediaCollectionUri => Uri.parse('$baseUrl/media');
+
+  static Uri mediaAnalyzeUri(String assetId, {required String style}) =>
+      Uri.parse('$baseUrl/media/$assetId/analyze?style=$style');
+
+  static Uri get exportCollectionUri => Uri.parse('$baseUrl/exports');
+
+  static Uri exportStatusUri(String jobId) =>
+      Uri.parse('$baseUrl/exports/$jobId');
+
+  static Uri exportDownloadUri(String jobId) =>
+      Uri.parse('$baseUrl/exports/$jobId/download');
+
+  static String _validateBaseUrl(String value) {
+    final uri = Uri.tryParse(value);
+    if (uri == null ||
+        !uri.hasAuthority ||
+        uri.host.isEmpty ||
+        (uri.scheme != 'http' && uri.scheme != 'https')) {
+      throw StateError(
+        'API_BASE_URL must be an absolute HTTP or HTTPS base URL.',
+      );
+    }
+    if (kReleaseMode && uri.scheme != 'https') {
+      throw StateError('API_BASE_URL must use HTTPS in release builds.');
+    }
+    return value.replaceFirst(RegExp(r'/+$'), '');
+  }
+}

@@ -1,0 +1,1472 @@
+
+import json
+import logging
+import math
+import os
+import queue
+import re
+import shutil
+import subprocess
+import tempfile
+import threading
+import time
+import uuid
+from datetime import datetime, timezone
+from fractions import Fraction
+from pathlib import Path
+from typing import Any, Literal
+
+from dotenv import load_dotenv
+from fastapi import BackgroundTasks, FastAPI, File, HTTPException, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from pydantic import BaseModel, Field
+from google import genai
+
+# Load the private API key from .env
+load_dotenv()
+
+api_key = os.getenv("GEMINI_API_KEY")
+
+if not api_key:
+    raise RuntimeError("GEMINI_API_KEY is missing from the .env file")
+
+client = genai.Client(api_key=api_key)
+
+DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
+MAX_TOTAL_ATTEMPTS = 3
+BACKOFF_BASE_SECONDS = 1
+MAX_MEDIA_FILE_BYTES = 250_000_000
+MAX_MULTIPART_OVERHEAD_BYTES = 1024 * 1024
+FFPROBE_TIMEOUT_SECONDS = 30
+FFMPEG_TIMEOUT_SECONDS = 60
+EXPORT_TIMEOUT_SECONDS = 20 * 60
+MAX_EXPORT_CLIPS = 20
+MAX_EXPORT_DURATION_SECONDS = 10 * 60
+SUPPORTED_VIDEO_EXTENSIONS = {
+    ".avi",
+    ".m4v",
+    ".mkv",
+    ".mov",
+    ".mp4",
+    ".mpeg",
+    ".mpg",
+    ".webm",
+    ".wmv",
+}
+UNAVAILABLE_MESSAGE = (
+    "Story generation is temporarily unavailable. Please try again shortly."
+)
+logger = logging.getLogger(__name__)
+EXPORT_LOCK = threading.Lock()
+
+app = FastAPI(title="AI Movie Studio Backend")
+
+allowed_cors_origins = [
+    origin.strip()
+    for origin in os.getenv("CORS_ALLOWED_ORIGINS", "").split(",")
+    if origin.strip()
+]
+
+
+class UploadTooLarge(Exception):
+    pass
+
+
+class MediaUploadLimitMiddleware:
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http" or scope["path"] != "/media" or scope[
+            "method"
+        ] != "POST":
+            await self.app(scope, receive, send)
+            return
+
+        max_request_bytes = MAX_MEDIA_FILE_BYTES + MAX_MULTIPART_OVERHEAD_BYTES
+        headers = dict(scope.get("headers", []))
+        content_length = headers.get(b"content-length")
+        if content_length:
+            try:
+                declared_length = int(content_length)
+            except ValueError:
+                declared_length = 0
+            if declared_length > max_request_bytes:
+                await self._send_too_large(send)
+                return
+
+        received_bytes = 0
+        response_started = False
+
+        async def limited_receive():
+            nonlocal received_bytes
+            message = await receive()
+            if message["type"] == "http.request":
+                received_bytes += len(message.get("body", b""))
+                if received_bytes > max_request_bytes:
+                    raise UploadTooLarge
+            return message
+
+        async def tracked_send(message):
+            nonlocal response_started
+            if message["type"] == "http.response.start":
+                response_started = True
+            await send(message)
+
+        try:
+            await self.app(scope, limited_receive, tracked_send)
+        except UploadTooLarge:
+            if not response_started:
+                await self._send_too_large(send)
+
+    @staticmethod
+    async def _send_too_large(send):
+        body = b'{"detail":"Maximum upload size is 250 MB."}'
+        await send(
+            {
+                "type": "http.response.start",
+                "status": 413,
+                "headers": [
+                    (b"content-type", b"application/json"),
+                    (b"content-length", str(len(body)).encode("ascii")),
+                ],
+            }
+        )
+        await send({"type": "http.response.body", "body": body})
+
+
+app.add_middleware(MediaUploadLimitMiddleware)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=allowed_cors_origins,
+    allow_origin_regex=r"^https?://(localhost|127\.0\.0\.1)(:\d+)?$",
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+class StoryRequest(BaseModel):
+    idea: str
+    title: str = "Untitled Movie"
+    genre: str = "Action"
+    duration: str = "5 minutes"
+
+
+class MediaAsset(BaseModel):
+    id: str
+    filename: str
+    file_size_bytes: int
+    duration_seconds: float
+    width: int
+    height: int
+    frame_rate: float | None
+    video_codec: str
+    audio_codec: str | None
+    thumbnail_url: str
+    created_at: datetime
+
+
+class ExportClipRequest(BaseModel):
+    asset_id: str
+    start_seconds: float = Field(ge=0)
+    end_seconds: float = Field(gt=0)
+
+
+class CreateExportRequest(BaseModel):
+    clips: list[ExportClipRequest]
+
+
+class ExportJob(BaseModel):
+    id: str
+    status: Literal["queued", "processing", "completed", "failed"]
+    progress_percent: int
+    error_message: str | None = None
+    download_url: str | None = None
+    duration_seconds: float | None = None
+    created_at: datetime
+    updated_at: datetime
+
+
+class StoryGenerationUnavailable(Exception):
+    """Raised when configured model attempts cannot generate a story."""
+
+
+class MediaEngineUnavailable(Exception):
+    pass
+
+
+class InvalidVideoFile(Exception):
+    pass
+
+
+class MediaProcessingTimeout(Exception):
+    pass
+
+
+class ExportProcessingError(Exception):
+    pass
+
+
+def _media_root() -> Path:
+    configured_root = os.getenv("MOVIE_MEDIA_DIR")
+    root = (
+        Path(configured_root).expanduser()
+        if configured_root
+        else Path.home() / "Videos" / "MovieStudio" / "media"
+    )
+    if not root.is_absolute():
+        raise OSError("MOVIE_MEDIA_DIR must be an absolute path")
+    return root.resolve()
+
+
+def _media_engine_path(variable_name: str) -> Path:
+    configured_path = os.getenv(variable_name, "").strip()
+    if not configured_path:
+        raise MediaEngineUnavailable
+
+    path = Path(configured_path).expanduser()
+    if not path.is_absolute() or not path.is_file():
+        raise MediaEngineUnavailable
+    return path
+
+
+def _safe_display_filename(filename: str) -> str:
+    name = filename.replace("\\", "/").rsplit("/", maxsplit=1)[-1]
+    return "".join(character for character in name if character.isprintable())[
+        :180
+    ].strip()
+
+
+def _video_metadata(video_path: Path, ffprobe_path: Path) -> dict[str, Any]:
+    try:
+        result = subprocess.run(
+            [
+                str(ffprobe_path),
+                "-v",
+                "error",
+                "-protocol_whitelist",
+                "file,pipe",
+                "-show_entries",
+                (
+                    "format=duration:"
+                    "stream=codec_type,codec_name,width,height,"
+                    "avg_frame_rate,r_frame_rate"
+                ),
+                "-of",
+                "json",
+                str(video_path),
+            ],
+            capture_output=True,
+            text=True,
+            timeout=FFPROBE_TIMEOUT_SECONDS,
+            check=False,
+        )
+    except subprocess.TimeoutExpired:
+        raise MediaProcessingTimeout from None
+    except OSError:
+        raise MediaEngineUnavailable from None
+
+    if result.returncode != 0:
+        raise InvalidVideoFile
+
+    try:
+        probe_result = json.loads(result.stdout)
+        streams = probe_result["streams"]
+        video_stream = next(
+            stream for stream in streams if stream.get("codec_type") == "video"
+        )
+        duration = float(probe_result["format"]["duration"])
+        width = int(video_stream["width"])
+        height = int(video_stream["height"])
+        video_codec = str(video_stream["codec_name"])
+    except (KeyError, StopIteration, TypeError, ValueError, json.JSONDecodeError):
+        raise InvalidVideoFile from None
+
+    if (
+        not math.isfinite(duration)
+        or duration <= 0
+        or width <= 0
+        or height <= 0
+        or not video_codec
+    ):
+        raise InvalidVideoFile
+
+    frame_rate = None
+    for candidate in (
+        video_stream.get("avg_frame_rate"),
+        video_stream.get("r_frame_rate"),
+    ):
+        if not candidate or candidate == "0/0":
+            continue
+        try:
+            parsed_rate = float(Fraction(candidate))
+        except (ValueError, ZeroDivisionError, TypeError):
+            continue
+        if math.isfinite(parsed_rate) and parsed_rate > 0:
+            frame_rate = round(parsed_rate, 3)
+            break
+
+    audio_stream = next(
+        (stream for stream in streams if stream.get("codec_type") == "audio"),
+        None,
+    )
+    return {
+        "duration_seconds": round(duration, 3),
+        "width": width,
+        "height": height,
+        "frame_rate": frame_rate,
+        "video_codec": video_codec,
+        "audio_codec": (
+            str(audio_stream["codec_name"])
+            if audio_stream and audio_stream.get("codec_name")
+            else None
+        ),
+    }
+
+
+def _create_thumbnail(
+    video_path: Path,
+    thumbnail_path: Path,
+    duration_seconds: float,
+    ffmpeg_path: Path,
+) -> None:
+    seek_seconds = min(duration_seconds / 2, 10)
+    try:
+        result = subprocess.run(
+            [
+                str(ffmpeg_path),
+                "-nostdin",
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-protocol_whitelist",
+                "file,pipe",
+                "-threads",
+                "1",
+                "-ss",
+                f"{seek_seconds:.3f}",
+                "-i",
+                str(video_path),
+                "-frames:v",
+                "1",
+                "-vf",
+                "scale='min(640,iw)':-2",
+                "-q:v",
+                "3",
+                "-f",
+                "image2",
+                str(thumbnail_path),
+            ],
+            capture_output=True,
+            text=True,
+            timeout=FFMPEG_TIMEOUT_SECONDS,
+            check=False,
+        )
+    except subprocess.TimeoutExpired:
+        raise MediaProcessingTimeout from None
+    except OSError:
+        raise MediaEngineUnavailable from None
+
+    if result.returncode != 0 or not thumbnail_path.is_file():
+        raise InvalidVideoFile
+
+
+def _read_media_assets() -> list[MediaAsset]:
+    root = _media_root()
+    if not root.exists():
+        return []
+
+    assets = []
+    for asset_directory in root.iterdir():
+        if not asset_directory.is_dir() or not re.fullmatch(
+            r"[0-9a-f]{32}", asset_directory.name
+        ):
+            continue
+        metadata_path = asset_directory / "metadata.json"
+        try:
+            assets.append(
+                MediaAsset.model_validate_json(metadata_path.read_text("utf-8"))
+            )
+        except (OSError, ValueError):
+            logger.exception(
+                "Could not read media metadata for asset %s",
+                asset_directory.name,
+            )
+            raise HTTPException(
+                status_code=500,
+                detail="The media library contains an unreadable item.",
+            ) from None
+    return sorted(assets, key=lambda asset: asset.created_at, reverse=True)
+
+
+def _export_job_path(job_id: str) -> Path:
+    if not re.fullmatch(r"[0-9a-f]{32}", job_id):
+        raise HTTPException(status_code=404, detail="Export job not found.")
+    return _media_root() / "exports" / job_id / "job.json"
+
+
+def _write_export_job(job_path: Path, job: dict[str, Any]) -> None:
+    temporary_path = job_path.with_name("job.json.tmp")
+    temporary_path.write_text(json.dumps(job), encoding="utf-8")
+    os.replace(temporary_path, job_path)
+
+
+def _update_export_job(job_path: Path, **updates: Any) -> None:
+    job = json.loads(job_path.read_text("utf-8"))
+    job.update(updates)
+    _write_export_job(job_path, job)
+
+
+def _read_export_job(job_id: str) -> ExportJob:
+    job_path = _export_job_path(job_id)
+    try:
+        return ExportJob.model_validate_json(job_path.read_text("utf-8"))
+    except FileNotFoundError:
+        raise HTTPException(status_code=404, detail="Export job not found.") from None
+    except ValueError:
+        logger.exception("Could not read export job %s", job_id)
+        raise HTTPException(
+            status_code=500,
+            detail="The export status could not be read.",
+        ) from None
+
+
+def _read_export_jobs() -> list[ExportJob]:
+    export_root = _media_root() / "exports"
+    if not export_root.exists():
+        return []
+
+    jobs = []
+    for job_directory in export_root.iterdir():
+        if not job_directory.is_dir() or not re.fullmatch(
+            r"[0-9a-f]{32}", job_directory.name
+        ):
+            continue
+        jobs.append(_read_export_job(job_directory.name))
+    return sorted(jobs, key=lambda job: job.created_at, reverse=True)[:20]
+
+
+def _load_export_source(asset_id: str) -> tuple[MediaAsset, Path]:
+    if not re.fullmatch(r"[0-9a-f]{32}", asset_id):
+        raise HTTPException(status_code=422, detail="A selected media ID is invalid.")
+
+    root = _media_root().resolve()
+    asset_directory = (root / asset_id).resolve()
+    if not asset_directory.is_relative_to(root) or not asset_directory.is_dir():
+        raise HTTPException(status_code=404, detail="A selected video was not found.")
+
+    try:
+        asset = MediaAsset.model_validate_json(
+            (asset_directory / "metadata.json").read_text("utf-8")
+        )
+    except (OSError, ValueError):
+        raise HTTPException(status_code=404, detail="A selected video was not found.") from None
+
+    extension = Path(asset.filename).suffix.lower()
+    source_path = asset_directory / f"original{extension}"
+    if (
+        asset.id != asset_id
+        or extension not in SUPPORTED_VIDEO_EXTENSIONS
+        or not source_path.is_file()
+        or not source_path.resolve().is_relative_to(asset_directory)
+    ):
+        raise HTTPException(status_code=404, detail="A selected video was not found.")
+    return asset, source_path
+
+
+def _verify_export_encoders(ffmpeg_path: Path) -> None:
+    try:
+        result = subprocess.run(
+            [str(ffmpeg_path), "-hide_banner", "-encoders"],
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        raise MediaEngineUnavailable from None
+
+    has_h264 = re.search(
+        r"^\s*V\S*\s+libopenh264\b",
+        result.stdout,
+        re.MULTILINE,
+    )
+    has_aac = re.search(r"^\s*A\S*\s+aac(?:\s|$)", result.stdout, re.MULTILINE)
+    if result.returncode != 0 or not has_h264 or not has_aac:
+        raise MediaEngineUnavailable
+
+
+def _ffmpeg_time_seconds(value: str) -> float | None:
+    try:
+        hours, minutes, seconds = value.split(":")
+        result = int(hours) * 3600 + int(minutes) * 60 + float(seconds)
+    except (ValueError, TypeError):
+        return None
+    return result if math.isfinite(result) and result >= 0 else None
+
+
+def _run_export_process(
+    command: list[str],
+    working_directory: Path,
+    job_id: str,
+    on_progress: Any,
+) -> None:
+    output_lines: queue.Queue[str] = queue.Queue()
+    reader_finished = threading.Event()
+    error_log_path = working_directory / "ffmpeg-error.log"
+
+    try:
+        with error_log_path.open("wb") as error_log:
+            process = subprocess.Popen(
+                command,
+                cwd=working_directory,
+                stdout=subprocess.PIPE,
+                stderr=error_log,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                bufsize=1,
+            )
+            if process.stdout is None:
+                raise ExportProcessingError
+
+            def read_progress() -> None:
+                try:
+                    for line in process.stdout:
+                        output_lines.put(line.strip())
+                finally:
+                    reader_finished.set()
+
+            reader = threading.Thread(target=read_progress, daemon=True)
+            reader.start()
+            started_at = time.monotonic()
+            progress_values: dict[str, str] = {}
+
+            while not reader_finished.is_set() or not output_lines.empty():
+                if time.monotonic() - started_at > EXPORT_TIMEOUT_SECONDS:
+                    process.kill()
+                    process.wait()
+                    reader.join(timeout=1)
+                    raise MediaProcessingTimeout
+
+                try:
+                    line = output_lines.get(timeout=0.2)
+                except queue.Empty:
+                    continue
+                if "=" not in line:
+                    continue
+                name, value = line.split("=", maxsplit=1)
+                progress_values[name] = value
+                if name == "progress":
+                    seconds = _ffmpeg_time_seconds(
+                        progress_values.get("out_time", "")
+                    )
+                    if seconds is not None:
+                        on_progress(seconds)
+                    progress_values.clear()
+
+            reader.join()
+            return_code = process.wait(timeout=10)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        process.wait()
+        raise MediaProcessingTimeout from None
+    except OSError:
+        raise MediaEngineUnavailable from None
+
+    if return_code != 0:
+        try:
+            error_lines = error_log_path.read_text(
+                encoding="utf-8",
+                errors="replace",
+            ).splitlines()[-12:]
+        except OSError:
+            error_lines = ["FFmpeg did not provide an error log."]
+        logger.error("Export job %s failed: %s", job_id, "\n".join(error_lines))
+        raise ExportProcessingError
+
+
+def _run_export_job(
+    job_id: str,
+    clips: list[dict[str, Any]],
+    total_duration: float,
+) -> None:
+    job_path = _export_job_path(job_id)
+    job_directory = job_path.parent
+    work_directory = None
+    progress_percent = 1
+
+    try:
+        ffmpeg_path = _media_engine_path("FFMPEG_PATH")
+        ffprobe_path = _media_engine_path("FFPROBE_PATH")
+        work_directory = Path(
+            tempfile.mkdtemp(prefix=".work-", dir=str(job_directory))
+        )
+        _update_export_job(
+            job_path,
+            status="processing",
+            progress_percent=progress_percent,
+        )
+
+        processed_duration = 0.0
+        normalized_paths = []
+        scale_filter = (
+            "scale=1280:720:force_original_aspect_ratio=decrease,"
+            "pad=1280:720:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=24,"
+            "format=yuv420p"
+        )
+
+        for index, clip in enumerate(clips):
+            clip_duration = clip["end_seconds"] - clip["start_seconds"]
+            normalized_path = work_directory / f"clip_{index:03d}.mp4"
+            command = [
+                str(ffmpeg_path),
+                "-nostdin",
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-y",
+                "-protocol_whitelist",
+                "file,pipe",
+                "-filter_threads",
+                "1",
+                "-threads",
+                "1",
+            ]
+            if clip["start_seconds"] > 0:
+                command.extend(["-ss", f"{clip['start_seconds']:.6f}"])
+            command.extend(["-i", str(clip["source_path"])])
+            if not clip["has_audio"]:
+                command.extend(
+                    [
+                        "-f",
+                        "lavfi",
+                        "-t",
+                        f"{clip_duration:.6f}",
+                        "-i",
+                        "anullsrc=channel_layout=stereo:sample_rate=48000",
+                    ]
+                )
+            command.extend(
+                [
+                    "-map",
+                    "0:v:0",
+                    "-map",
+                    "0:a:0" if clip["has_audio"] else "1:a:0",
+                    "-t",
+                    f"{clip_duration:.6f}",
+                    "-vf",
+                    scale_filter,
+                    "-af",
+                    "aresample=48000,apad",
+                    "-c:v",
+                    "libopenh264",
+                    "-b:v",
+                    "3M",
+                    "-threads:v",
+                    "1",
+                    "-c:a",
+                    "aac",
+                    "-b:a",
+                    "128k",
+                    "-ar",
+                    "48000",
+                    "-ac",
+                    "2",
+                    "-movflags",
+                    "+faststart",
+                    "-progress",
+                    "pipe:1",
+                    "-stats_period",
+                    "0.5",
+                    "-nostats",
+                    str(normalized_path),
+                ]
+            )
+
+            def report_clip_progress(seconds: float) -> None:
+                nonlocal progress_percent
+                completed = processed_duration + min(seconds, clip_duration)
+                updated_percent = min(
+                    94,
+                    5 + int((completed / total_duration) * 89),
+                )
+                if updated_percent > progress_percent:
+                    progress_percent = updated_percent
+                    _update_export_job(
+                        job_path,
+                        progress_percent=progress_percent,
+                    )
+
+            _run_export_process(
+                command,
+                work_directory,
+                job_id,
+                report_clip_progress,
+            )
+            if not normalized_path.is_file() or normalized_path.stat().st_size == 0:
+                raise ExportProcessingError
+            normalized_paths.append(normalized_path)
+            processed_duration += clip_duration
+
+        concat_path = work_directory / "concat.txt"
+        concat_path.write_text(
+            "".join(
+                f"file 'clip_{index:03d}.mp4'\n"
+                for index in range(len(normalized_paths))
+            ),
+            encoding="utf-8",
+        )
+        combined_path = work_directory / "combined.mp4"
+        _update_export_job(job_path, progress_percent=96)
+        _run_export_process(
+            [
+                str(ffmpeg_path),
+                "-nostdin",
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-y",
+                "-protocol_whitelist",
+                "file,pipe",
+                "-f",
+                "concat",
+                "-safe",
+                "1",
+                "-i",
+                "concat.txt",
+                "-c",
+                "copy",
+                "-movflags",
+                "+faststart",
+                "-progress",
+                "pipe:1",
+                "-stats_period",
+                "0.5",
+                "-nostats",
+                str(combined_path),
+            ],
+            work_directory,
+            job_id,
+            lambda seconds: _update_export_job(
+                job_path,
+                progress_percent=min(
+                    98,
+                    96 + int((seconds / total_duration) * 2),
+                ),
+            ),
+        )
+
+        details = _video_metadata(combined_path, ffprobe_path)
+        duration_tolerance = max(0.5, len(clips) / 24 + 0.1)
+        if (
+            details["video_codec"] != "h264"
+            or details["audio_codec"] != "aac"
+            or abs(details["duration_seconds"] - total_duration)
+            > duration_tolerance
+        ):
+            raise ExportProcessingError
+
+        final_path = job_directory / "output.mp4"
+        os.replace(combined_path, final_path)
+        _update_export_job(
+            job_path,
+            status="completed",
+            progress_percent=100,
+            error_message=None,
+            download_url=f"/exports/{job_id}/download",
+            duration_seconds=details["duration_seconds"],
+            updated_at=datetime.now(timezone.utc).isoformat(),
+        )
+    except MediaEngineUnavailable:
+        _update_export_job(
+            job_path,
+            status="failed",
+            error_message="FFmpeg/FFprobe is unavailable or the required encoders could not start.",
+            updated_at=datetime.now(timezone.utc).isoformat(),
+        )
+    except MediaProcessingTimeout:
+        _update_export_job(
+            job_path,
+            status="failed",
+            error_message="The export exceeded its time limit. Try fewer or shorter clips.",
+            updated_at=datetime.now(timezone.utc).isoformat(),
+        )
+    except (InvalidVideoFile, ExportProcessingError):
+        _update_export_job(
+            job_path,
+            status="failed",
+            error_message="FFmpeg could not process the selected clips into a valid H.264/AAC MP4.",
+            updated_at=datetime.now(timezone.utc).isoformat(),
+        )
+    except OSError:
+        logger.exception("Could not finish export job %s", job_id)
+        _update_export_job(
+            job_path,
+            status="failed",
+            error_message="Could not write the export. Check available disk space and try again.",
+            updated_at=datetime.now(timezone.utc).isoformat(),
+        )
+    finally:
+        if work_directory is not None:
+            try:
+                shutil.rmtree(work_directory)
+            except OSError:
+                logger.exception("Could not clean temporary files for job %s", job_id)
+        EXPORT_LOCK.release()
+
+
+def _http_status_code(error: Exception) -> int | None:
+    for value in (
+        getattr(error, "code", None),
+        getattr(error, "status_code", None),
+        getattr(getattr(error, "response", None), "status_code", None),
+    ):
+        try:
+            status_code = int(value)
+        except (TypeError, ValueError):
+            continue
+        if 100 <= status_code <= 599:
+            return status_code
+    return None
+
+
+def _is_retryable(error: Exception) -> bool:
+    status_code = _http_status_code(error)
+    return status_code == 429 or (
+        status_code is not None and 500 <= status_code < 600
+    )
+
+
+def _is_unsupported_model(error: Exception) -> bool:
+    status_code = _http_status_code(error)
+    if status_code == 404:
+        return True
+    if status_code != 400:
+        return False
+
+    message = " ".join(
+        str(value or "")
+        for value in (
+            getattr(error, "message", None),
+            getattr(error, "status", None),
+            getattr(error, "details", None),
+        )
+    ).lower()
+    return "model" in message and any(
+        phrase in message
+        for phrase in ("not found", "not supported", "unsupported")
+    )
+
+
+def generate_story_text(prompt: str) -> str:
+    primary_model = os.getenv("GEMINI_MODEL", DEFAULT_GEMINI_MODEL).strip()
+    fallback_model = os.getenv("GEMINI_FALLBACK_MODEL", "").strip()
+    models = [primary_model or DEFAULT_GEMINI_MODEL]
+    if fallback_model and fallback_model != models[0]:
+        models.append(fallback_model)
+
+    attempts_made = 0
+    for model_index, model in enumerate(models):
+        attempts_remaining = MAX_TOTAL_ATTEMPTS - attempts_made
+        if attempts_remaining <= 0:
+            break
+
+        # When a fallback is configured, reserve one of the three total calls
+        # so it can be tried even if the primary remains unavailable.
+        reserve_for_fallback = (
+            1 if model_index == 0 and len(models) > 1 else 0
+        )
+        model_attempt_limit = min(
+            attempts_remaining - reserve_for_fallback,
+            MAX_TOTAL_ATTEMPTS,
+        )
+        if model_attempt_limit < 1:
+            break
+
+        for attempt_index in range(model_attempt_limit):
+            attempts_made += 1
+            try:
+                response = client.models.generate_content(
+                    model=model,
+                    contents=prompt,
+                )
+                return response.text or "No story was returned."
+            except Exception as error:
+                has_fallback = model_index + 1 < len(models)
+
+                if _is_retryable(error):
+                    if attempt_index + 1 < model_attempt_limit:
+                        time.sleep(BACKOFF_BASE_SECONDS * (2**attempt_index))
+                        continue
+                    break
+
+                if has_fallback and _is_unsupported_model(error):
+                    break
+
+                raise StoryGenerationUnavailable from None
+
+    # SDK details can contain sensitive request or account information and are
+    # not useful to the client.
+    raise StoryGenerationUnavailable from None
+
+
+@app.get("/")
+def home():
+    return {"message": "AI Movie Studio backend is running!"}
+
+
+@app.post("/generate-story")
+def generate_story(request: StoryRequest):
+    if not request.idea.strip():
+        raise HTTPException(status_code=400, detail="Please enter a story idea.")
+
+    prompt = f"""
+    You are a professional Hollywood screenwriter and film director.
+
+    Create a detailed movie story based on these details:
+
+    Title: {request.title}
+    Genre: {request.genre}
+    Target duration: {request.duration}
+    Story idea: {request.idea}
+
+    Include:
+    1. Movie logline
+    2. Complete story summary
+    3. Main characters and descriptions
+    4. Three-act story structure
+    5. Scene-by-scene breakdown
+    6. Dialogue for important scenes
+    7. A powerful ending
+
+    Make the story cinematic, original and emotionally engaging.
+    """
+
+    try:
+        return {"story": generate_story_text(prompt)}
+    except StoryGenerationUnavailable:
+        raise HTTPException(
+            status_code=503,
+            detail=UNAVAILABLE_MESSAGE,
+        ) from None
+
+
+@app.post("/media", response_model=MediaAsset, status_code=201)
+async def upload_media(file: UploadFile = File(...)):
+    display_filename = _safe_display_filename(file.filename or "")
+    extension = Path(display_filename).suffix.lower()
+    if not display_filename or extension not in SUPPORTED_VIDEO_EXTENSIONS:
+        raise HTTPException(
+            status_code=415,
+            detail="Choose a supported video file (MP4, MOV, MKV, WebM, AVI, or WMV).",
+        )
+
+    try:
+        ffprobe_path = _media_engine_path("FFPROBE_PATH")
+        ffmpeg_path = _media_engine_path("FFMPEG_PATH")
+    except MediaEngineUnavailable:
+        raise HTTPException(
+            status_code=503,
+            detail="Media tools are unavailable. Configure FFPROBE_PATH and FFMPEG_PATH.",
+        ) from None
+
+    temporary_directory = None
+    try:
+        root = _media_root()
+        root.mkdir(parents=True, exist_ok=True)
+        temporary_directory = Path(
+            tempfile.mkdtemp(prefix=".upload-", dir=str(root))
+        )
+        video_path = temporary_directory / f"original{extension}"
+        file_size = 0
+        if file.size is not None and file.size > MAX_MEDIA_FILE_BYTES:
+            raise UploadTooLarge
+
+        with video_path.open("xb") as destination:
+            while chunk := await file.read(1024 * 1024):
+                file_size += len(chunk)
+                if file_size > MAX_MEDIA_FILE_BYTES:
+                    raise UploadTooLarge
+                destination.write(chunk)
+
+        if file_size == 0:
+            raise InvalidVideoFile
+
+        details = _video_metadata(video_path, ffprobe_path)
+        thumbnail_path = temporary_directory / "thumbnail.jpg"
+        _create_thumbnail(
+            video_path,
+            thumbnail_path,
+            details["duration_seconds"],
+            ffmpeg_path,
+        )
+
+        asset_id = uuid.uuid4().hex
+        asset = MediaAsset(
+            id=asset_id,
+            filename=display_filename,
+            file_size_bytes=file_size,
+            thumbnail_url=f"/media/{asset_id}/thumbnail",
+            created_at=datetime.now(timezone.utc),
+            **details,
+        )
+        (temporary_directory / "metadata.json").write_text(
+            asset.model_dump_json(),
+            encoding="utf-8",
+        )
+        final_directory = root / asset_id
+        os.replace(temporary_directory, final_directory)
+        temporary_directory = None
+        return asset
+    except UploadTooLarge:
+        raise HTTPException(
+            status_code=413,
+            detail="The video exceeds the 250 MB upload limit.",
+        ) from None
+    except MediaEngineUnavailable:
+        raise HTTPException(
+            status_code=503,
+            detail="Media tools could not start. Check their configuration and required DLLs.",
+        ) from None
+    except MediaProcessingTimeout:
+        raise HTTPException(
+            status_code=504,
+            detail="Video inspection took too long. Try a smaller or simpler file.",
+        ) from None
+    except InvalidVideoFile:
+        raise HTTPException(
+            status_code=422,
+            detail="The selected file is not a readable video or its preview could not be created.",
+        ) from None
+    except OSError:
+        logger.exception("Could not store an uploaded media asset")
+        raise HTTPException(
+            status_code=500,
+            detail="Could not store the video. Check available disk space and try again.",
+        ) from None
+    finally:
+        await file.close()
+        if temporary_directory is not None:
+            shutil.rmtree(temporary_directory)
+
+
+@app.get("/media", response_model=list[MediaAsset])
+def list_media():
+    return _read_media_assets()
+
+
+@app.get("/media/{asset_id}/thumbnail")
+def get_media_thumbnail(asset_id: str):
+    if not re.fullmatch(r"[0-9a-f]{32}", asset_id):
+        raise HTTPException(status_code=404, detail="Media item not found.")
+
+    thumbnail_path = _media_root() / asset_id / "thumbnail.jpg"
+    if not thumbnail_path.is_file():
+        raise HTTPException(status_code=404, detail="Media item not found.")
+    return FileResponse(thumbnail_path, media_type="image/jpeg")
+
+
+# ---------------------------------------------------------------------------
+# Automatic cinematic editing — lightweight local frame analysis
+# ---------------------------------------------------------------------------
+
+class AutoEditSegment(BaseModel):
+    start_seconds: float = Field(ge=0)
+    end_seconds: float = Field(gt=0)
+    brightness: float = Field(ge=0, le=1)
+    motion: float = Field(ge=0, le=1)
+    score: float = Field(ge=0, le=1)
+    reason: str = ""
+
+
+class AutoEditAnalysis(BaseModel):
+    asset_id: str
+    duration_seconds: float
+    segments: list[AutoEditSegment]
+
+
+def _sample_frame_metrics(
+    video_path: Path,
+    ffmpeg_path: Path,
+    duration_seconds: float,
+    sample_fps: float = 2.0,
+    sample_width: int = 160,
+    sample_height: int = 90,
+) -> list[tuple[float, float]]:
+    """Sample frames and return (brightness, motion) per frame.
+
+    Brightness and motion are computed from the grayscale (luma) plane of
+    downscaled rawvideo frames, so no image-decoding library is required.
+    Motion is the mean absolute pixel difference from the previous frame.
+    """
+    frame_size = sample_width * sample_height
+    command = [
+        str(ffmpeg_path),
+        "-nostdin",
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-y",
+        "-protocol_whitelist",
+        "file,pipe",
+        "-i",
+        str(video_path),
+        "-vf",
+        f"fps={sample_fps},scale={sample_width}:{sample_height}",
+        "-f",
+        "rawvideo",
+        "-pix_fmt",
+        "gray",
+        "pipe:1",
+    ]
+    try:
+        result = subprocess.run(
+            command,
+            capture_output=True,
+            timeout=FFMPEG_TIMEOUT_SECONDS,
+            check=False,
+        )
+    except subprocess.TimeoutExpired:
+        raise MediaProcessingTimeout from None
+    except OSError:
+        raise MediaEngineUnavailable from None
+
+    if result.returncode != 0 or not result.stdout:
+        raise InvalidVideoFile
+
+    num_frames = len(result.stdout) // frame_size
+    if num_frames == 0:
+        raise InvalidVideoFile
+
+    brightness_values: list[float] = []
+    for index in range(num_frames):
+        frame = result.stdout[index * frame_size:(index + 1) * frame_size]
+        brightness_values.append(sum(frame) / (frame_size * 255.0))
+
+    metrics: list[tuple[float, float]] = []
+    for index in range(num_frames):
+        brightness = brightness_values[index]
+        if index == 0:
+            metrics.append((brightness, 0.0))
+            continue
+        prev_frame = result.stdout[(index - 1) * frame_size:index * frame_size]
+        curr_frame = result.stdout[index * frame_size:(index + 1) * frame_size]
+        motion = sum(
+            abs(a - b) for a, b in zip(prev_frame, curr_frame)
+        ) / (frame_size * 255.0)
+        metrics.append((brightness, motion))
+
+    return metrics
+
+
+def _group_into_segments(
+    metrics: list[tuple[float, float]],
+    sample_fps: float,
+    segment_duration_seconds: float,
+    video_duration: float,
+) -> list[dict[str, Any]]:
+    """Group per-frame metrics into fixed-duration segments."""
+    frames_per_segment = max(1, int(segment_duration_seconds * sample_fps))
+    segments: list[dict[str, Any]] = []
+
+    for seg_start in range(0, len(metrics), frames_per_segment):
+        seg_end = min(seg_start + frames_per_segment, len(metrics))
+        if seg_end - seg_start < 1:
+            continue
+
+        chunk = metrics[seg_start:seg_end]
+        avg_brightness = sum(m[0] for m in chunk) / len(chunk)
+        avg_motion = sum(m[1] for m in chunk) / len(chunk)
+
+        start_time = seg_start / sample_fps
+        end_time = min(seg_end / sample_fps, video_duration)
+        if end_time <= start_time:
+            continue
+
+        segments.append(
+            {
+                "start_seconds": round(start_time, 3),
+                "end_seconds": round(end_time, 3),
+                "brightness": round(avg_brightness, 3),
+                "motion": round(avg_motion, 3),
+            }
+        )
+
+    return segments
+
+
+def _score_segment(
+    segment: dict[str, Any], style: str
+) -> float:
+    """Style-agnostic segment quality score (0-1, higher is better).
+
+    Combines brightness (avoid under/over-exposed) and stability.
+    Style-specific weighting is applied by the caller's planner.
+    """
+    brightness = segment["brightness"]
+    motion = segment["motion"]
+    # Prefer moderately lit, stable shots; penalize extremes.
+    brightness_score = 1.0 - abs(brightness - 0.55) * 2
+    brightness_score = max(0.0, min(1.0, brightness_score))
+    stability_score = 1.0 - min(motion * 2, 1.0)
+    return brightness_score * 0.5 + stability_score * 0.5
+
+
+def _style_weight(style: str) -> dict[str, float]:
+    """Return per-metric weights for each editing style."""
+    weights = {
+        "cinematic": {"brightness": 0.6, "motion": 0.4},
+        "fast-paced": {"brightness": 0.3, "motion": 0.7},
+        "documentary": {"brightness": 0.4, "motion": 0.6},
+        "relaxed": {"brightness": 0.4, "motion": 0.6},
+    }
+    return weights.get(style, weights["cinematic"])
+
+
+@app.get("/media/{asset_id}/analyze", response_model=AutoEditAnalysis)
+def analyze_media(asset_id: str, style: str = "cinematic"):
+    """Analyze a clip and return scored candidate segments for auto-editing.
+
+    This is a deterministic, local analysis using ffprobe/ffmpeg frame
+    sampling. No cloud service, paid API, or API key is required.
+    """
+    if style not in ("cinematic", "fast-paced", "documentary", "relaxed"):
+        raise HTTPException(
+            status_code=422,
+            detail="Style must be one of: cinematic, fast-paced, documentary, relaxed.",
+        )
+
+    try:
+        asset, source_path = _load_export_source(asset_id)
+    except HTTPException:
+        raise
+    except Exception:
+        logger.exception("Could not load media asset %s for analysis", asset_id)
+        raise HTTPException(
+            status_code=500, detail="Could not read the selected media item."
+        ) from None
+
+    try:
+        ffmpeg_path = _media_engine_path("FFMPEG_PATH")
+    except MediaEngineUnavailable:
+        raise HTTPException(
+            status_code=503,
+            detail="FFmpeg is unavailable. Configure FFMPEG_PATH.",
+        ) from None
+
+    try:
+        metrics = _sample_frame_metrics(
+            source_path,
+            ffmpeg_path,
+            asset.duration_seconds,
+        )
+    except MediaEngineUnavailable:
+        raise HTTPException(
+            status_code=503,
+            detail="FFmpeg is unavailable or required DLLs are missing.",
+        ) from None
+    except MediaProcessingTimeout:
+        raise HTTPException(
+            status_code=504,
+            detail="Frame analysis timed out. Try a shorter video.",
+        ) from None
+    except InvalidVideoFile:
+        raise HTTPException(
+            status_code=422,
+            detail="The selected video could not be analyzed.",
+        ) from None
+
+    segments = _group_into_segments(
+        metrics,
+        sample_fps=2.0,
+        segment_duration_seconds=2.0,
+        video_duration=asset.duration_seconds,
+    )
+
+    weights = _style_weight(style)
+    for segment in segments:
+        base = _score_segment(segment, style)
+        brightness = segment["brightness"]
+        motion = segment["motion"]
+        # Style-weighted combination of brightness and stability.
+        segment["score"] = round(
+            base * weights["brightness"] + (1.0 - min(motion * 2, 1.0)) * weights["motion"],
+            3,
+        )
+        segment["reason"] = _segment_reason(segment, style)
+
+    return AutoEditAnalysis(
+        asset_id=asset_id,
+        duration_seconds=asset.duration_seconds,
+        segments=[
+            AutoEditSegment(
+                start_seconds=segment["start_seconds"],
+                end_seconds=segment["end_seconds"],
+                brightness=segment["brightness"],
+                motion=segment["motion"],
+                score=segment["score"],
+                reason=segment["reason"],
+            )
+            for segment in segments
+        ],
+    )
+
+
+def _segment_reason(segment: dict[str, Any], style: str) -> str:
+    brightness = segment["brightness"]
+    motion = segment["motion"]
+    if style == "fast-paced":
+        if motion > 0.3:
+            return "High-energy section with strong movement."
+        return "Moderate activity suitable for a fast cut."
+    if style == "cinematic":
+        if brightness > 0.5 and motion < 0.2:
+            return "Well-lit, stable cinematic shot."
+        return "Balanced scene with consistent lighting."
+    if style == "documentary":
+        if motion < 0.2:
+            return "Steady, informative segment."
+        return "Clear subject with moderate movement."
+    # relaxed
+    if motion < 0.15:
+        return "Calm, low-motion passage."
+    return "Gentle scene suitable for a relaxed pace."
+
+
+
+@app.post("/exports", response_model=ExportJob, status_code=202)
+def create_export(
+    request: CreateExportRequest,
+    background_tasks: BackgroundTasks,
+):
+    if not request.clips or len(request.clips) > MAX_EXPORT_CLIPS:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Select between 1 and {MAX_EXPORT_CLIPS} clips to export.",
+        )
+
+    export_clips = []
+    total_duration = 0.0
+    for clip in request.clips:
+        if (
+            not math.isfinite(clip.start_seconds)
+            or not math.isfinite(clip.end_seconds)
+            or clip.end_seconds <= clip.start_seconds
+        ):
+            raise HTTPException(
+                status_code=422,
+                detail="Each clip must have a valid start and end trim range.",
+            )
+
+        asset, source_path = _load_export_source(clip.asset_id)
+        if clip.end_seconds > asset.duration_seconds:
+            raise HTTPException(
+                status_code=422,
+                detail=f"The trim range for {asset.filename} exceeds its duration.",
+            )
+
+        clip_duration = clip.end_seconds - clip.start_seconds
+        if clip_duration < 0.1:
+            raise HTTPException(
+                status_code=422,
+                detail="Each selected clip must be at least 0.1 seconds long.",
+            )
+        total_duration += clip_duration
+        export_clips.append(
+            {
+                "source_path": source_path,
+                "start_seconds": clip.start_seconds,
+                "end_seconds": clip.end_seconds,
+                "has_audio": asset.audio_codec is not None,
+            }
+        )
+
+    if total_duration > MAX_EXPORT_DURATION_SECONDS:
+        raise HTTPException(
+            status_code=422,
+            detail="The total export duration cannot exceed 10 minutes.",
+        )
+
+    try:
+        ffmpeg_path = _media_engine_path("FFMPEG_PATH")
+        _media_engine_path("FFPROBE_PATH")
+        _verify_export_encoders(ffmpeg_path)
+    except MediaEngineUnavailable:
+        raise HTTPException(
+            status_code=503,
+            detail="Export requires FFmpeg with libopenh264 and AAC encoders and a configured FFprobe.",
+        ) from None
+
+    if not EXPORT_LOCK.acquire(blocking=False):
+        raise HTTPException(
+            status_code=409,
+            detail="Another export is already running. Wait for it to finish.",
+        )
+
+    job_directory = None
+    try:
+        export_root = _media_root() / "exports"
+        export_root.mkdir(parents=True, exist_ok=True)
+        job_id = uuid.uuid4().hex
+        job_directory = export_root / job_id
+        job_directory.mkdir()
+        now = datetime.now(timezone.utc)
+        job = ExportJob(
+            id=job_id,
+            status="queued",
+            progress_percent=0,
+            created_at=now,
+            updated_at=now,
+        )
+        job_path = job_directory / "job.json"
+        _write_export_job(job_path, job.model_dump(mode="json"))
+        background_tasks.add_task(
+            _run_export_job,
+            job_id,
+            export_clips,
+            total_duration,
+        )
+        return job
+    except OSError:
+        EXPORT_LOCK.release()
+        if job_directory is not None and job_directory.exists():
+            try:
+                shutil.rmtree(job_directory)
+            except OSError:
+                logger.exception("Could not clean failed export setup")
+        logger.exception("Could not create an export job")
+        raise HTTPException(
+            status_code=500,
+            detail="Could not start the export. Check available disk space and try again.",
+        ) from None
+
+
+@app.get("/exports", response_model=list[ExportJob])
+def list_exports():
+    return _read_export_jobs()
+
+
+@app.get("/exports/{job_id}", response_model=ExportJob)
+def get_export_status(job_id: str):
+    return _read_export_job(job_id)
+
+
+@app.get("/exports/{job_id}/download")
+def download_export(job_id: str):
+    job = _read_export_job(job_id)
+    if job.status != "completed":
+        raise HTTPException(
+            status_code=409,
+            detail="This export is not ready to download.",
+        )
+
+    output_path = _export_job_path(job_id).parent / "output.mp4"
+    if not output_path.is_file():
+        raise HTTPException(status_code=404, detail="Export file not found.")
+    return FileResponse(
+        output_path,
+        media_type="video/mp4",
+        filename=f"MovieStudio-{job_id}.mp4",
+    )
