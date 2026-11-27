@@ -497,22 +497,25 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
   double _clipEnd(_TimelineClip clip) =>
       double.tryParse(clip.endController.text) ?? clip.asset.durationSeconds;
 
-  /// Length of the finished movie: all trims, minus crossfade overlaps.
+  /// Seconds a clip lasts in the finished movie (trim, then speed).
+  double _clipMovieSeconds(_TimelineClip clip) => clip.effects.movieSeconds(
+    (_clipEnd(clip) - _clipStart(clip)).clamp(0, double.infinity).toDouble(),
+  );
+
+  /// Length of the finished movie: all trims and speeds, minus crossfade
+  /// overlaps (same rule as backend/studio.py).
   double get _movieSeconds {
     var total = 0.0;
     for (var i = 0; i < _timeline.length; i++) {
       final clip = _timeline[i];
-      final length = (_clipEnd(clip) - _clipStart(clip)).clamp(
-        0,
-        double.infinity,
-      );
+      final length = _clipMovieSeconds(clip);
       total += length;
       if (i < _timeline.length - 1 &&
           clip.effects.transition == ClipTransition.crossfade) {
         final next = _timeline[i + 1];
         final shortest = [
           length,
-          _clipEnd(next) - _clipStart(next),
+          _clipMovieSeconds(next),
         ].reduce((a, b) => a < b ? a : b);
         total -= [
           clip.effects.transitionSeconds,
@@ -860,6 +863,41 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
           for (final clip in clips) {
             clip.effects.transition = style;
             clip.effects.transitionSeconds = seconds;
+          }
+        });
+        return null;
+      case 'set_speed':
+        if (_timeline.isEmpty) return 'The sequence is empty.';
+        final speed = number('speed');
+        final reverse = a['reverse'];
+        if (speed == null && reverse is! bool) {
+          return 'Say how fast (for example half speed) or "backwards".';
+        }
+        if (speed != null && (speed < minClipSpeed || speed > maxClipSpeed)) {
+          return 'Speed must be between ${minClipSpeed}x and ${maxClipSpeed}x.';
+        }
+        final List<_TimelineClip> clips;
+        if (a['clip'] == null) {
+          clips = List.of(_timeline);
+        } else {
+          final clip = clipAt(a['clip']);
+          if (clip == null) return 'That clip is no longer in the sequence.';
+          clips = [clip];
+        }
+        if (reverse == true) {
+          for (final clip in clips) {
+            final length = _clipEnd(clip) - _clipStart(clip);
+            if (length > maxReverseSeconds + 0.01) {
+              return '${clip.asset.filename} is ${length.toStringAsFixed(1)} s '
+                  'long; reversed clips can be up to '
+                  '${maxReverseSeconds.toStringAsFixed(0)} s. Trim it first.';
+            }
+          }
+        }
+        _edit(() {
+          for (final clip in clips) {
+            if (speed != null) clip.effects.speed = speed;
+            if (reverse is bool) clip.effects.reversed = reverse;
           }
         });
         return null;
@@ -1608,6 +1646,8 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
                 double.tryParse(_timeline[i].endController.text) ??
                 _timeline[i].asset.durationSeconds,
             'source_duration_seconds': _timeline[i].asset.durationSeconds,
+            'speed': _timeline[i].effects.speed,
+            'reversed': _timeline[i].effects.reversed,
           },
       ],
       'characters': _characterRepositoryCharacters.map((c) => c.name).toList(),
@@ -3322,6 +3362,10 @@ class _TimelineClipCard extends StatelessWidget {
               effects: clip.effects,
               isLast: isLast,
               actions: actions,
+              trimmedSeconds:
+                  (double.tryParse(clip.endController.text) ??
+                      clip.asset.durationSeconds) -
+                  (double.tryParse(clip.startController.text) ?? 0),
             ),
           ],
         ),

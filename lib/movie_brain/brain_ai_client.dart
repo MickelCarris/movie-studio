@@ -422,6 +422,27 @@ List<BrainStep> stepsFromAiActions(
             args: a,
           ),
         );
+      case 'set_speed':
+        final speed = _num(a, 'speed');
+        final reverse = a['reverse'];
+        final what = clip == null ? 'every clip' : 'clip $clip';
+        final parts = [
+          if (speed != null && speed != 1) 'play $what at ${speedLabel(speed)}',
+          if (speed == 1) 'play $what at normal speed',
+          if (reverse == true) '${speed == null ? 'play $what' : 'and'} backwards',
+          if (reverse == false) '${speed == null ? 'play $what' : 'and'} forwards',
+        ];
+        final sentence = parts.join(' ');
+        steps.add(
+          BrainProjectEditStep(
+            id: id,
+            description: sentence.isEmpty
+                ? 'Change the speed of $what.'
+                : '${sentence[0].toUpperCase()}${sentence.substring(1)}.',
+            op: 'set_speed',
+            args: a,
+          ),
+        );
       case 'make_subtitles':
         final language = _str(a, 'language') ?? 'auto';
         steps.add(

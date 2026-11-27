@@ -74,15 +74,17 @@ Realistic scope of "free AI that does everything":
 2. `brain.py` asks the AI for JSON from a fixed action list: add_clip,
    remove_clip, trim_clip, split_clip, reorder_clip, set_volume (target clip/
    music/movie), add_music, fade, add_title (placement start/end/at, position,
-   size, colour), add_credits, add_transition, make_subtitles (language), set_export, export,
+   size, colour), add_credits, add_transition, set_speed (clip, speed 0.25–4, reverse),
+   make_subtitles (language), set_export, export,
    undo, redo,
    write_story, create_character, auto_edit, generate_shotlist, clarify.
    Worked examples in the prompt; a test forbids copying check sentences.
 3. Every action is validated against the real project; problems become a
    `clarify` question. Small-model slips are repaired deterministically
    (no-op trims ask, invented music names map to the real file, "at the end"
-   computed, clip number read from the sentence, music added earlier in a
-   plan counts for later steps). Nothing executes in the backend.
+   computed from the sped-up length, clip number read from the sentence,
+   music added earlier in a plan counts for later steps, speed numbers from
+   "slow motion"/"2x"/"50%", subtitle language from the sentence). Nothing executes in the backend.
 4. App maps actions to steps (new ones are `BrainProjectEditStep`, applied
    by the editor's `_applyProjectEdit`); shows the plan; only `add_clip` runs
    without approval. Positions snapshotted at plan time. A whole plan is one
@@ -97,7 +99,9 @@ Realistic scope of "free AI that does everything":
   be async (`FutureOr<String?>`).
 
 ## Export pipeline (backend/studio.py + main.py)
-Per clip: trim, scale to preset (720p/1080p, 16:9 or 9:16, pad or crop),
+Per clip: trim (input `-ss`/`-t`), scale to preset (720p/1080p, 16:9 or 9:16,
+pad or crop), reverse/areverse, speed (setpts + fps, atempo chain; pitch kept;
+0.25–4×; reversed clips ≤ 20 s because reverse buffers every frame),
 volume/mute, video+audio fades (fade-to-black transitions add fades) →
 join (concat copy, or xfade/acrossfade when any crossfade) → final pass when
 titles/subtitles/music: libass subtitles (subs.srt + fonts dir), drawtext
