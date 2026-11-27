@@ -812,7 +812,9 @@ def _run_export_job(
         processed_duration = 0.0
         normalized_paths = []
         for index, clip in enumerate(clips):
-            clip_duration = clip["end_seconds"] - clip["start_seconds"]
+            export_clip = export_clips[index]
+            source_duration = export_clip.source_seconds
+            clip_duration = export_clip.length  # in the movie, after speed
             fade_in, fade_out = fades[index]
             normalized_path = work_directory / f"clip_{index:03d}.mp4"
             command = _ffmpeg_base(ffmpeg_path) + [
@@ -823,14 +825,15 @@ def _run_export_job(
             ]
             if clip["start_seconds"] > 0:
                 command.extend(["-ss", f"{clip['start_seconds']:.6f}"])
-            command.extend(["-i", str(clip["source_path"])])
+            # Read only the trimmed part (the reverse filters buffer their input).
+            command.extend(["-t", f"{source_duration:.6f}", "-i", str(clip["source_path"])])
             if not clip["has_audio"]:
                 command.extend(
                     [
                         "-f",
                         "lavfi",
                         "-t",
-                        f"{clip_duration:.6f}",
+                        f"{source_duration:.6f}",
                         "-i",
                         "anullsrc=channel_layout=stereo:sample_rate=48000",
                     ]
@@ -844,9 +847,16 @@ def _run_export_job(
                     "-t",
                     f"{clip_duration:.6f}",
                     "-vf",
-                    studio.clip_video_filter(settings, clip_duration, fade_in, fade_out),
+                    studio.clip_video_filter(
+                        settings,
+                        clip_duration,
+                        fade_in,
+                        fade_out,
+                        export_clip.speed,
+                        export_clip.reverse,
+                    ),
                     "-af",
-                    studio.clip_audio_filter(export_clips[index], clip_duration, fade_in, fade_out),
+                    studio.clip_audio_filter(export_clip, clip_duration, fade_in, fade_out),
                     *_encode_args(settings, encoder),
                     *PROGRESS_ARGS,
                     str(normalized_path),
@@ -873,7 +883,7 @@ def _run_export_job(
         join_start = 5 + clip_share
         set_progress(join_start, "Joining clips")
         if any(crossfades):
-            durations = [c["end_seconds"] - c["start_seconds"] for c in clips]
+            durations = [c.length for c in export_clips]
             command = _ffmpeg_base(ffmpeg_path)
             for path in normalized_paths:
                 command.extend(["-i", path.name])
@@ -1831,11 +1841,19 @@ def create_export(
                 detail=f"The trim range for {asset.filename} exceeds its duration.",
             )
 
-        clip_duration = clip.end_seconds - clip.start_seconds
+        clip_duration = clip.length  # after speed
         if clip_duration < 0.1:
             raise HTTPException(
                 status_code=422,
                 detail="Each selected clip must be at least 0.1 seconds long.",
+            )
+        if clip.reverse and clip.source_seconds > studio.MAX_REVERSE_SECONDS + 0.01:
+            raise HTTPException(
+                status_code=422,
+                detail=(
+                    f"Reversed clips can be up to {studio.MAX_REVERSE_SECONDS:g} seconds "
+                    f"long; trim {asset.filename} first."
+                ),
             )
         total_duration += clip_duration
         export_clips.append(
@@ -2217,7 +2235,7 @@ def transcribe_subtitles(request: studio.TranscribeRequest):
         raise HTTPException(status_code=503, detail=subtitles_status()["message"])
     cli_path, model_path = paths
     clips = _resolve_timeline(request.clips)
-    if sum(c["end_seconds"] - c["start_seconds"] for c in clips) > MAX_EXPORT_DURATION_SECONDS:
+    if sum(c.length for c in request.clips) > MAX_EXPORT_DURATION_SECONDS:
         raise HTTPException(status_code=422, detail="Subtitles can be made for up to 10 minutes of video.")
     try:
         ffmpeg_path = _media_engine_path("FFMPEG_PATH")

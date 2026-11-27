@@ -28,6 +28,10 @@ DEFAULT_OLLAMA_URL = "http://127.0.0.1:11434"
 # MOVIE_BRAIN_MODEL=qwen3.5:4b-q4_K_M if you have more free RAM.
 DEFAULT_OLLAMA_MODEL = "qwen3.5:2b-q4_K_M"
 MAX_ACTIONS = 8
+# Same limits as the exporter (backend/studio.py).
+MIN_SPEED = 0.25
+MAX_SPEED = 4.0
+MAX_REVERSE_SECONDS = 20.0
 MAX_SHOTS = 30
 
 Provider = Literal["ollama", "gemini"]
@@ -48,6 +52,7 @@ ACTIONS: dict[str, str] = {
     "add_title": "text, placement (start, end or at), at (seconds, only with placement at), duration_seconds, screen_position (top, center, bottom), size (small, medium, large), color (#RRGGBB)",
     "add_credits": "text (the credit lines, separated by newlines)",
     "add_transition": "clip (the transition goes after this clip; leave out for all clips), style (crossfade, fade_black or cut), seconds",
+    "set_speed": "clip (leave out for every clip), speed (1 normal, 0.5 slow motion, 2 fast forward; 0.25 to 4), reverse (true to play backwards, false to play forwards again)",
     "make_subtitles": "language (the spoken language, e.g. English, Tamil, Hindi; leave out if not said)",
     "set_export": "resolution (720p or 1080p), aspect (16:9 for YouTube, 9:16 for Shorts/phone), fit (pad or crop)",
     "export": "no fields",
@@ -72,6 +77,7 @@ ActionName = Literal[
     "add_title",
     "add_credits",
     "add_transition",
+    "set_speed",
     "make_subtitles",
     "set_export",
     "export",
@@ -156,6 +162,8 @@ class BrainAction(BaseModel):
     style: str | None = None
     max_shots: int | None = None
     language: str | None = None
+    speed: float | None = None
+    reverse: bool | None = None
     question: str | None = None
 
 
@@ -179,6 +187,12 @@ class ContextClip(BaseModel):
     start_seconds: float = 0
     end_seconds: float = 0
     source_duration_seconds: float = 0
+    speed: float = 1.0
+    reversed: bool = False
+
+    @property
+    def movie_seconds(self) -> float:
+        return max(self.end_seconds - self.start_seconds, 0) / (self.speed or 1.0)
 
 
 class BrainContext(BaseModel):
@@ -192,7 +206,7 @@ class BrainContext(BaseModel):
 
     @property
     def movie_seconds(self) -> float:
-        return sum(max(c.end_seconds - c.start_seconds, 0) for c in self.timeline)
+        return sum(c.movie_seconds for c in self.timeline)
 
 
 class InterpretRequest(BaseModel):
@@ -451,6 +465,12 @@ EXAMPLES = [
      [{"action": "add_title", "text": "Goodbye", "placement": "end", "duration_seconds": 3, "color": "#FFD60A"}]),
     ("crossfade between all the clips",
      [{"action": "add_transition", "style": "crossfade", "seconds": 1}]),
+    ("play clip 3 at half speed",
+     [{"action": "set_speed", "clip": 3, "speed": 0.5}]),
+    ("make everything four times faster",
+     [{"action": "set_speed", "speed": 4}]),
+    ("run clip 1 backwards",
+     [{"action": "set_speed", "clip": 1, "reverse": True}]),
     ("caption what the actors say",
      [{"action": "make_subtitles"}]),
     ("write subtitles for the Tamil dialogue",
@@ -497,6 +517,8 @@ def _context_text(context: BrainContext) -> str:
                     "start": round(c.start_seconds, 2),
                     "end": round(c.end_seconds, 2),
                     "source_seconds": round(c.source_duration_seconds, 2),
+                    **({"speed": c.speed} if c.speed != 1 else {}),
+                    **({"reversed": True} if c.reversed else {}),
                 }
                 for c in context.timeline
             ],
@@ -641,9 +663,46 @@ def clip_from_text(text: str, clip_count: int) -> int | None:
 def _wants_clip(action: BrainAction) -> bool:
     if action.action in {"remove_clip", "trim_clip", "split_clip"}:
         return True
+    if action.action == "set_speed":
+        return True  # "the second clip" must not become "every clip"
     if action.action in {"set_volume", "fade"}:
         return (action.target or "").strip().lower() == "clip"
     return False
+
+
+_SLOW = re.compile(r"\b(slow[\s-]*mo(tion)?|slow(?:\s+\w+){0,3}\s+down|slowly|slower)\b", re.IGNORECASE)
+_FAST = re.compile(r"\b(fast[\s-]*forward|speed\s+(it\s+|this\s+|that\s+)?up|faster|time[\s-]*lapse)\b", re.IGNORECASE)
+_TIMES = re.compile(r"\b(\d+(?:\.\d+)?)\s*(?:x|times)\b", re.IGNORECASE)
+_PERCENT = re.compile(r"\b(\d{1,3})\s*%")
+_BACKWARDS = re.compile(r"\b(reverse|reversed|backwards?|rewind)\b", re.IGNORECASE)
+
+
+def _repair_speed(action: BrainAction, text: str) -> BrainAction:
+    """Fix the usual small-model slips for speed requests from the sentence:
+    a dropped number ("slow motion" = 0.5, "fast forward" = 2, "3x" = 3), a
+    percentage given as a plain number, "slow ... 2x" read as double speed,
+    or a dropped "backwards"."""
+    speed = action.speed
+    times = _TIMES.search(text)
+    percent = _PERCENT.search(text)
+    slow = _SLOW.search(text) is not None
+    if speed is not None and speed > MAX_SPEED and percent and abs(speed - float(percent.group(1))) < 1e-6:
+        speed = speed / 100  # "50% speed" came back as 50
+    if speed is None:
+        if times:
+            speed = float(times.group(1))
+        elif percent:
+            speed = float(percent.group(1)) / 100
+        elif slow:
+            speed = 0.5
+        elif _FAST.search(text):
+            speed = 2.0
+    if slow and speed is not None and speed > 1:
+        speed = 1 / speed  # "slow it down 2x" means half speed
+    reverse = action.reverse
+    if reverse is None and _BACKWARDS.search(text):
+        reverse = True
+    return action.model_copy(update={"speed": speed, "reverse": reverse})
 
 
 def validate_action(action: BrainAction, context: BrainContext) -> BrainAction:
@@ -814,6 +873,34 @@ def validate_action(action: BrainAction, context: BrainContext) -> BrainAction:
             return _clarify("Transitions can last from 0.1 to 3 seconds. How long?")
         return action.model_copy(update={"style": style, "seconds": seconds})
 
+    if kind == "set_speed":
+        if not context.timeline:
+            return _clarify("The sequence is empty. Add a clip first.")
+        clips = context.timeline
+        if action.clip is not None:
+            clip = _clip(action, context)
+            if isinstance(clip, str):
+                return _clarify(clip)
+            clips = [clip]
+        if action.speed is None and action.reverse is None:
+            return _clarify(
+                "How should it play: slow motion (half speed), fast forward "
+                "(double speed), or backwards?"
+            )
+        if action.speed is not None and not MIN_SPEED <= action.speed <= MAX_SPEED:
+            return _clarify(
+                f"Speed can be from {MIN_SPEED:g}x (very slow) to {MAX_SPEED:g}x (very fast). How fast?"
+            )
+        if action.reverse:
+            too_long = [c for c in clips if c.end_seconds - c.start_seconds > MAX_REVERSE_SECONDS + 0.01]
+            if too_long:
+                c = too_long[0]
+                return _clarify(
+                    f"Clip {c.position} is {c.end_seconds - c.start_seconds:.1f} seconds; reversing works "
+                    f"on up to {MAX_REVERSE_SECONDS:g} seconds. Trim it first, or pick a shorter clip."
+                )
+        return action
+
     if kind == "make_subtitles":
         if not context.timeline:
             return _clarify("Add clips to the sequence before making subtitles.")
@@ -913,6 +1000,8 @@ def interpret(
             # Small models sometimes drop "the second clip"; the sentence
             # names exactly one clip, so use it.
             action = action.model_copy(update={"clip": mentioned})
+        if action.action == "set_speed":
+            action = _repair_speed(action, request.text)
         if action.action == "make_subtitles" and not action.language:
             # "subtitles in Hindi": keep the language even if the model drops it.
             spoken = _LANGUAGE_IN_TEXT.search(request.text)
