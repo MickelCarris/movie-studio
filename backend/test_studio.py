@@ -171,6 +171,15 @@ class ProjectStoreTests(unittest.TestCase):
 
 
 FFMPEG = os.getenv("FFMPEG_PATH", "")
+
+
+def _h264() -> str:
+    """libopenh264 on the laptop, libx264 on Linux builds (cloud container)."""
+    try:
+        return main._verify_export_encoders(Path(FFMPEG))
+    except Exception:
+        return "libopenh264"
+
 FFPROBE = os.getenv("FFPROBE_PATH", "")
 
 
@@ -191,9 +200,9 @@ class RealExportTests(unittest.TestCase):
             subprocess.run([FFMPEG, "-y", "-loglevel", "error", *args, str(cls.files / name)], check=True)
 
         make("red.mp4", "-f", "lavfi", "-i", "testsrc2=size=640x360:rate=25", "-f", "lavfi", "-i",
-             "sine=frequency=440", "-t", "3", "-c:v", "libopenh264", "-c:a", "aac", "-pix_fmt", "yuv420p")
+             "sine=frequency=440", "-t", "3", "-c:v", _h264(), "-c:a", "aac", "-pix_fmt", "yuv420p")
         make("tall.mp4", "-f", "lavfi", "-i", "smptebars=size=360x640:rate=25", "-t", "3",
-             "-c:v", "libopenh264", "-pix_fmt", "yuv420p")  # no audio track
+             "-c:v", _h264(), "-pix_fmt", "yuv420p")  # no audio track
         make("music.wav", "-f", "lavfi", "-i", "sine=frequency=220", "-t", "2")
         cls.video_ids = []
         for name in ("red.mp4", "tall.mp4"):

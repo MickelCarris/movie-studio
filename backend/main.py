@@ -584,7 +584,15 @@ def _load_export_source(asset_id: str) -> tuple[MediaAsset, Path]:
     return asset, source_path
 
 
-def _verify_export_encoders(ffmpeg_path: Path) -> None:
+H264_ENCODERS = ("libopenh264", "libx264")  # preferred first (the laptop has libopenh264)
+
+
+def _verify_export_encoders(ffmpeg_path: Path) -> str:
+    """Check FFmpeg can make H.264 + AAC; return the H.264 encoder to use.
+
+    The dev laptop's LGPL build has libopenh264 (always used when present).
+    Linux distribution builds (the cloud dev container) have libx264 instead.
+    """
     try:
         result = subprocess.run(
             [str(ffmpeg_path), "-hide_banner", "-encoders"],
@@ -596,14 +604,18 @@ def _verify_export_encoders(ffmpeg_path: Path) -> None:
     except (OSError, subprocess.TimeoutExpired):
         raise MediaEngineUnavailable from None
 
-    has_h264 = re.search(
-        r"^\s*V\S*\s+libopenh264\b",
-        result.stdout,
-        re.MULTILINE,
+    encoder = next(
+        (
+            name
+            for name in H264_ENCODERS
+            if re.search(rf"^\s*V\S*\s+{name}\b", result.stdout, re.MULTILINE)
+        ),
+        None,
     )
     has_aac = re.search(r"^\s*A\S*\s+aac(?:\s|$)", result.stdout, re.MULTILINE)
-    if result.returncode != 0 or not has_h264 or not has_aac:
+    if result.returncode != 0 or encoder is None or not has_aac:
         raise MediaEngineUnavailable
+    return encoder
 
 
 def _ffmpeg_time_seconds(value: str) -> float | None:
@@ -713,10 +725,10 @@ def _ffmpeg_base(ffmpeg_path: Path) -> list[str]:
 PROGRESS_ARGS = ["-progress", "pipe:1", "-stats_period", "0.5", "-nostats"]
 
 
-def _encode_args(settings: "studio.ExportSettings") -> list[str]:
+def _encode_args(settings: "studio.ExportSettings", encoder: str = "libopenh264") -> list[str]:
     return [
         "-c:v",
-        "libopenh264",
+        encoder,
         "-b:v",
         studio.video_bitrate(settings),
         "-threads:v",
@@ -755,6 +767,7 @@ def _run_export_job(
     try:
         ffmpeg_path = _media_engine_path("FFMPEG_PATH")
         ffprobe_path = _media_engine_path("FFPROBE_PATH")
+        encoder = _verify_export_encoders(ffmpeg_path)
         extras = _read_export_extras(job_directory)
         settings = studio.ExportSettings.model_validate(extras.get("settings") or {})
         titles = [studio.ExportTitle.model_validate(t) for t in extras.get("titles") or []]
@@ -834,7 +847,7 @@ def _run_export_job(
                     studio.clip_video_filter(settings, clip_duration, fade_in, fade_out),
                     "-af",
                     studio.clip_audio_filter(export_clips[index], clip_duration, fade_in, fade_out),
-                    *_encode_args(settings),
+                    *_encode_args(settings, encoder),
                     *PROGRESS_ARGS,
                     str(normalized_path),
                 ]
@@ -872,7 +885,7 @@ def _run_export_job(
                     "[vout]",
                     "-map",
                     "[aout]",
-                    *_encode_args(settings),
+                    *_encode_args(settings, encoder),
                     *PROGRESS_ARGS,
                     str(combined_path),
                 ]
@@ -960,7 +973,7 @@ def _run_export_job(
                     "[aout]",
                     "-t",
                     f"{expected_duration:.6f}",
-                    *_encode_args(settings),
+                    *_encode_args(settings, encoder),
                     *PROGRESS_ARGS,
                     str(final_path_tmp),
                 ]
@@ -1885,7 +1898,7 @@ def create_export(
     except MediaEngineUnavailable:
         raise HTTPException(
             status_code=503,
-            detail="Export requires FFmpeg with libopenh264 and AAC encoders and a configured FFprobe.",
+            detail="Export requires FFmpeg with an H.264 encoder (libopenh264 or libx264), AAC and a configured FFprobe.",
         ) from None
 
     if not EXPORT_LOCK.acquire(blocking=False):

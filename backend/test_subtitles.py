@@ -81,6 +81,15 @@ class SrtTests(unittest.TestCase):
 FFMPEG = os.getenv("FFMPEG_PATH", "")
 
 
+def _h264() -> str:
+    """libopenh264 on the laptop, libx264 on Linux builds (cloud container)."""
+    try:
+        return main._verify_export_encoders(Path(FFMPEG))
+    except Exception:
+        return "libopenh264"
+
+
+
 def _speech_wav(path: Path) -> bool:
     """Make a spoken sentence with Windows' built-in voice (no download)."""
     if os.name != "nt":
@@ -107,7 +116,7 @@ class RealSubtitleTests(unittest.TestCase):
         video = cls.directory / "talk.mp4"
         subprocess.run(
             [FFMPEG, "-y", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=0x224466:size=640x360:rate=25",
-             "-i", str(wav), "-shortest", "-c:v", "libopenh264", "-c:a", "aac", "-pix_fmt", "yuv420p", str(video)],
+             "-i", str(wav), "-shortest", "-c:v", _h264(), "-c:a", "aac", "-pix_fmt", "yuv420p", str(video)],
             check=True,
         )
         with open(video, "rb") as handle:
