@@ -35,7 +35,9 @@ app from a different origin.
 
 ## Local AI (Ollama, free and offline)
 
-1. Download the Windows installer from https://ollama.com/download and run it.
+1. Download the Windows installer from https://ollama.com/download and install
+   it on D: so C: stays free: `OllamaSetup.exe /DIR="D:\Ollama"` (this laptop
+   already has it in `D:\Ollama`).
 2. Open a **new** PowerShell window (so it sees `OLLAMA_MODELS=D:\DevCache\ollama`,
    which keeps models off the C: drive) and run:
 
@@ -61,6 +63,38 @@ Settings (environment variables or `backend\.env`):
 In the app, the Movie Brain panel has a picker: **Local AI (Ollama)** or
 **Gemini (online)**. If the chosen AI is unavailable, Movie Brain says why and
 falls back to basic keyword commands.
+
+## Editing features (all free, offline, FFmpeg)
+
+- **Sound:** per-clip volume (0-200%), mute, fade in/out (picture and sound).
+- **Music:** *Import music* (MP3, WAV, M4A, OGG, FLAC, OPUS), *Use as music*,
+  then set volume, start/end time, fades and repeat. Music plays under the clips.
+- **Titles and end credits:** text, position, size, colour, start, duration, fade.
+- **Transitions:** crossfade or fade to black into the next clip.
+- **Subtitles:** *Make subtitles* runs Whisper offline. Edit the lines, then burn
+  them into the video or *Download .srt*.
+- **Export:** YouTube 16:9 or Shorts 9:16, 720p or 1080p, fit (bars) or fill
+  (crop). Shows each stage and the final file size.
+- **Projects:** save, save as, open and new (files in `D:\MovieStudio\projects`).
+- **Undo/redo:** buttons or Ctrl+Z / Ctrl+Y, for every edit including Movie Brain plans.
+- **Movie Brain everywhere:** the gold *MOVIE BRAIN* tab on the right edge of
+  every screen (side panel on PC, bottom sheet on phone).
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `FFMPEG_PATH`, `FFPROBE_PATH` | (required) | FFmpeg with libopenh264 and aac |
+| `WHISPER_CLI_PATH` | `D:\Tools\whisper\bin\Release\whisper-cli.exe` | whisper.cpp program (CPU build from github.com/ggml-org/whisper.cpp releases) |
+| `WHISPER_MODEL_PATH` | `D:\Tools\whisper\models\ggml-base.bin` | Whisper model (multilingual base, 148 MB) |
+| `MOVIE_PROJECTS_DIR` | `D:\MovieStudio\projects` | Saved projects |
+| `MOVIE_TITLE_FONT` | Arial Bold | Font file for titles |
+
+## Upload to GitHub (private)
+
+```powershell
+powershell -ExecutionPolicy Bypass -File D:\movie_studio\scripts\push_to_github.ps1
+```
+It checks that no secrets, media or build files are in git, logs in (first
+time), creates the private `movie-studio` repository and pushes.
 
 ## Test on an Android phone (same Wi-Fi)
 

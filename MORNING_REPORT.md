@@ -1,196 +1,223 @@
-# Morning report: night of 2026-11-27
+# Report: MVP session, 2026-11-28
 
-Everything you asked for is done and committed. Two installs are needed
-from you before it works for real: **FFmpeg** and **Ollama** (steps below).
-Neither existed on the laptop, so all AI behaviour was tested with a
-simulated AI, and the Kaggle GPU render was never run.
+All seven stages and the final stage are done, tested and committed. One
+thing needs you: **GitHub login** (section 6). Nothing has been uploaded yet,
+because GitHub needs you to approve a login in your browser.
 
 ## 1. What's finished
 
-| Task | Status |
+| Stage | Status |
 |---|---|
-| Backups before and after | Done, every file SHA-256 verified (section 6) |
-| Git repo + commit per stage | Done: 10 commits, history starts from the untouched original |
-| Movie Brain steps 1–6 (Ollama default, Gemini optional) | Done, tested with simulated AI |
-| New actions: split_clip, add_music, add_title, set_volume, generate_shotlist | All understood. Split and shot list work; music, title and volume say "not available yet" and change nothing |
-| Android connection (Wi-Fi IP, 0.0.0.0, http in debug only) | Done; phone steps in section 4 |
-| Kaggle Cloud Render (shot list → T4 script → import) | Done; dry run verified locally end to end |
-| Caches moved off C: | Done: **5.06 GB freed** (C: had 6.84 GB free, then 11.90 GB; 13.26 GB at the end of the night) |
-| Backend temp files on D:, cleaned after each job | Done (`D:\movie_studio\temp`) |
-| CLAUDE.md updated | Done |
+| 1. AI check with qwen3.5 2B | Done. **12/12** of the original sentences correct after prompt tuning (7/12 before), 8/8 on new audio/title/export sentences. 4B model **not needed** |
+| 1. Ollama moved to D: | Done. Now in `D:\Ollama`; model reused from `D:\DevCache\ollama` (no new download); **3.29 GB freed on C:** |
+| 2. Audio | Done: import music, music under the whole movie or a range, music volume, per-clip volume, mute, fade in/out (video and sound), via the editor and Movie Brain |
+| 3. Titles | Done: titles and scrolling end credits with text, position, size, colour, start, duration and fade, via the editor and Movie Brain |
+| 4. Save and undo | Done: save, save as, open and new project (files in `D:\MovieStudio\projects`); undo/redo for every timeline change, including Movie Brain plans |
+| 5. Export for YouTube | Done: 720p or 1080p, 16:9 (YouTube) or 9:16 (Shorts), fit with bars or crop to fill; progress with stage names; final file size |
+| 6. Movie Brain everywhere | Done: a MOVIE BRAIN tab on the right edge of every screen; side panel on PC, bottom sheet on phone; same plan, Confirm and Cancel |
+| 7. Transitions | Done: crossfade and fade to black between clips |
+| 7. Subtitles | Done: offline Whisper (whisper.cpp, `base` model) on D:; editable lines; burn into the video or download .srt |
+| Final: Android build | Done: `flutter build apk --debug` built in 117 s, D: caches only |
+| Final: backup | Done: `D:\MovieStudio_Backups\After_MVP_2026-11-28`, every file SHA-256 checked |
 
-### What Movie Brain does now
-- You type a normal sentence. The AI turns it into a **plan** using only a
-  fixed list of actions. The backend checks every action against your real
-  clips, files and times. Anything unclear becomes a question back to you.
-- One sentence can produce several steps, e.g. "remove the last clip and
-  save my movie" → Remove clip 3, then Export.
-- Nothing destructive runs until you press **Confirm**. There is now also a
-  **Cancel** button. Only "add a clip" runs straight away, as before.
-- Safety fix: plan steps are tied to the clips as they were when the plan
-  was made, so "remove clips 1 and 2" removes the right two clips.
-- A picker chooses **Local AI (Ollama)** (the default) or **Gemini
-  (online)**. A status line says if Ollama isn't running or the model isn't
-  installed. If the AI can't be reached, Movie Brain explains why and falls
-  back to the old keyword commands.
-- Bugs fixed: "Please write a story about a lost dog" no longer becomes "a
-  story about a lost dog"; "sci-fi story" no longer becomes "-fi story"; the
-  genre you type is used; character names keep their capital letters.
-- "automatic edit" typed into Movie Brain never worked before (nothing
-  handled it). It now proposes a first cut in the Automatic Editing panel.
-- The backend now starts **without** a Gemini key. Story Writer uses the
-  local AI by default; its timeout is now 10 minutes, since a local AI is slow.
+## 2. Movie Brain with the real AI (qwen3.5:2b-q4_K_M on your laptop)
 
-## 2. Test results (final run)
+Each sentence was scored by me: **correct** (right actions), **partly**
+(right idea, something wrong or extra) or **wrong**.
 
-| Suite | Result |
+| # | Sentence | Before | After | Time |
+|---|---|---|---|---|
+| 1 | write a story about a robot who learns to paint | correct | correct | 40 s (model loading) |
+| 2 | Please write a story about a lost dog | correct | correct | 20 s |
+| 3 | Can you make me a short horror film about a haunted house? | partly (added a "Narrator" character) | correct | 21 s |
+| 4 | I want a character called Maya, a brave pilot | correct | correct | 20 s |
+| 5 | ...story about a robot, create a character, then make a 30-second cinematic edit | partly (no automatic edit) | correct | 26 s |
+| 6 | cut the first clip down to 5 seconds | correct | correct | 19 s |
+| 7 | make the second clip shorter | wrong (changed nothing) | correct (asks "how many seconds?") | 18 s |
+| 8 | remove the last clip | correct | correct | 17 s |
+| 9 | put clip 2 before clip 1 | correct | correct | 19 s |
+| 10 | save my movie as a video file | correct | correct | 19 s |
+| 11 | add some background music | partly (invented a file name) | correct | 18 s |
+| 12 | split the first clip at 4 seconds and put a title that says The End at the end | partly (title at the start) | correct | 19 s |
+
+**Original 12: 7 correct before, 12 after. Average 25.3 s before, 19.9 s after.**
+
+New sentences for this session's features, 8/8 correct (17–43 s each):
+"add the piano music quietly", "lower the music", "fade out at the end",
+"mute the second clip", "add a title 'The Lost Dog' at the start",
+"add end credits: Directed by Karthik", "crossfade between the clips",
+"export it for YouTube Shorts".
+
+How it was improved, honestly:
+- **Prompt:** worked examples for each mistake. A test makes sure none of the
+  examples copies a check sentence, so the scores aren't inflated. Three of my
+  first examples did copy your sentences; I reworded them and re-tested.
+- **Backend safety checks instead of trusting the AI:**
+  - a trim that changes nothing becomes a question;
+  - a made-up music file name is replaced by your real file;
+  - "at the end" is calculated from the movie length;
+  - "the second clip" is read from your sentence when the AI drops the number.
+
+Expect about 20 seconds per sentence. The first one after a pause takes up
+to a minute while the model loads.
+
+## 3. Test results (final)
+
+| Check | Result |
 |---|---|
-| Flutter `flutter test` | **114 passed**, 1 skipped (a web-only test) |
-| Backend `python -m unittest discover -s backend -p "test*.py"` | **72 passed** |
-| `flutter analyze` | **0 errors, 0 warnings**, 20 style hints |
-| Android `flutter build apk --debug` | **Built** (`build\app\outputs\flutter-apk\app-debug.apk`), using only the D: caches |
-| Real backend start + endpoint smoke test | Passed |
-| Kaggle script dry run, real Python + real MP4 + import check | Passed (832×480, 16 fps clip; importer accepted the zip) |
+| Backend `python -m unittest discover -s backend -p "test*.py"` | **109 passed** (72 at the start of the session) |
+| Flutter `flutter test` | **123 passed**, 1 skipped (web-only); 114 at the start |
+| `flutter analyze` | **0 errors, 0 warnings**, 19 style hints |
+| `flutter build web` | Built (what Chrome runs) |
+| `flutter build apk --debug` | Built, 117 s |
+| Real end-to-end run against the running server, with real FFmpeg, Whisper and Ollama | Passed (below) |
 
-New tests cover: action checks, Ollama errors (not running, model missing,
-timeout), Gemini used only when chosen, the backend starting with no key,
-multi-step Confirm/Cancel in the app, the clip-position safety fix, split,
-the honest "not available yet" result, the shot list, Cloud Render package and
-import safety (no `../` paths, size caps), and temp-folder cleanup.
+The end-to-end run:
+1. Uploaded two clips and an MP3.
+2. Movie Brain turned "add the piano music quietly and fade out at the end" into 3 correct steps (28 s).
+3. Whisper wrote both spoken sentences correctly (6 s).
+4. Exported a 1080×1920 Shorts video with a crossfade, fades, music, a title, scrolling credits and burned-in subtitles (17 s, 8.4 s long, 5.6 MB).
+5. Downloaded the .srt, then saved and reopened a project.
 
-## 3. Install these two things (about 10 minutes)
+I looked at frames from that video. The first look found a real bug: a large
+title ran off the sides of the 9:16 frame. It's fixed and re-checked, and a test
+guards it.
 
-### FFmpeg: done, no install needed (2026-11-28)
-Your existing FFmpeg 9.0.2 in
-`C:\MovieStudio-Phase0\FFmpeg-9.0\ffmpeg-n9.0-latest-win64-lgpl-shared-9.0\bin`
-is now used through the `FFMPEG_PATH` / `FFPROBE_PATH` user variables. Real
-upload, thumbnail, scene analysis and a two-clip trimmed export were checked
-with it (H.264/AAC MP4 output). Close and reopen terminals so they see the
-variables. Don't move or delete that folder; if you do, update both variables.
+Some tests use the real programs, not simulations: music under a muted clip is
+audible, burned-in subtitles change the picture, and Whisper hears a sentence
+spoken by the Windows voice.
 
-### Ollama + the model (the free offline AI)
-1. Download and run the installer from https://ollama.com/download. The
-   program goes on C:, but models go to `D:\DevCache\ollama` because
-   `OLLAMA_MODELS` is already set.
-2. If Ollama started straight after installing, quit it from the tray icon
-   and open it again from the Start menu, so it picks up `OLLAMA_MODELS`.
-3. In a **new** PowerShell window:
-   ```powershell
-   ollama pull qwen3.5:2b-q4_K_M
-   ollama run qwen3.5:2b-q4_K_M "Say hello in five words"
-   ```
-4. Check Movie Brain with the real AI (it changes nothing):
-   ```powershell
-   cd D:\movie_studio
-   python backend\brain_live_check.py
-   ```
-   It prints what the AI understood for 12 everyday sentences and how long
-   each took.
+## 4. Your 5-minute check in Chrome
 
-**Why this model:** your CPU is from 2014 (2 cores) with no usable GPU and
-8 GB of RAM. `qwen3.5:2b-q4_K_M` is a 1.9 GB download that leaves memory for
-the app and FFmpeg. Expect several seconds per command, and up to a minute
-for the first one while the model loads. If it misunderstands too often, try
-the 4B version: `ollama pull qwen3.5:4b-q4_K_M`, then set
-`MOVIE_BRAIN_MODEL=qwen3.5:4b-q4_K_M` in `backend\.env`. It is slower and
-needs about 3.5 GB of free RAM.
+Start the backend and the app (two PowerShell windows):
+```powershell
+cd D:\movie_studio\backend; python -m uvicorn main:app
+cd D:\movie_studio; flutter run -d chrome
+```
+Open **Movie Editor**, then:
 
-## 4. Test on your phone
-1. Phone and laptop on the same home Wi-Fi. Make sure Windows treats that
-   Wi-Fi as **Private** (Settings > Network & Internet > Wi-Fi > your network).
-2. Once, in PowerShell **as Administrator**:
-   ```powershell
-   New-NetFirewallRule -DisplayName "Movie Studio backend" -Direction Inbound -Protocol TCP -LocalPort 8000 -Action Allow -Profile Private
-   ```
-3. Start the backend for the network:
-   ```powershell
-   powershell -ExecutionPolicy Bypass -File D:\movie_studio\scripts\start_backend_lan.ps1
-   ```
-   It prints your address. Last night it was `http://10.220.35.164:8000`.
-4. In the phone's browser, open that address. It should say "AI Movie Studio
-   backend is running!". If it doesn't, the firewall or the Wi-Fi profile is
-   the problem.
-5. Plug the phone in by USB (with USB debugging on), then in a second window:
-   ```powershell
-   powershell -ExecutionPolicy Bypass -File D:\movie_studio\scripts\run_on_phone.ps1
-   ```
-   Add `-Install` to only build and install the APK.
+1. **Import video** twice (any two short clips with sound). Press **Add to
+   sequence** on both.
+2. **Sound:** on clip 1 open *Sound, fades & transition*. Set volume to 50%,
+   Fade in 1 s, *Into next clip: Crossfade*. On clip 2 press **Mute**.
+3. **Music:** in MUSIC press **Import music**, pick an MP3, then **Use as music**.
+   Drag its volume to about 30%.
+4. **Titles:** in TITLES & CREDITS press **+ Title**, type *The Lost Dog*,
+   choose top, large, yellow, then Save. Press **+ End credits**, type two
+   lines, then Save.
+5. **Subtitles:** press **Make subtitles** (takes about as long as the movie).
+   Fix a word in one line.
+6. **Undo/redo:** press Undo (arrow at the top) a few times, then Redo. Ctrl+Z
+   and Ctrl+Y work too.
+7. **Save:** press the disk icon and name it. Then ⋮ > *New project*, then
+   ⋮ > *Open project...* and pick it. Everything should come back.
+8. **Export:** choose *Shorts 9:16* and *1080p*, then **Export MP4**. Watch the
+   stage text. When done, check the size shown and press **Download MP4**.
+   Check the title, credits, subtitles, music and fades in the video.
+9. **Movie Brain everywhere:** go back to the dashboard. Click the gold
+   **MOVIE BRAIN** tab on the right edge and type *mute the second clip and
+   fade out at the end*. The editor opens and the plan appears. Press
+   **Confirm**, then press Undo once: both changes go away together.
+10. Optional: **Download .srt** in SUBTITLES.
 
-Plain `http://` is allowed in debug builds only. Release builds still need
-HTTPS. The backend has no login, so only do this on your own Wi-Fi.
+## 5. What failed, or wasn't verified
 
-## 5. What you must test by hand
-1. **Real AI understanding** (the big unknown): run `brain_live_check.py`,
-   then try sentences in the app (`flutter run -d chrome`). Check that plans
-   make sense, that Confirm/Cancel work, and how fast it feels.
-2. **Upload and export** after installing FFmpeg: import a clip, have Movie
-   Brain trim or split it, then export.
-3. **Story Writer** with the local AI. It's slow; check the quality.
-4. **Phone**, as in section 4.
-5. **Kaggle Cloud Render**:
-   - In Movie Brain type e.g. "make a shot list about a robot learning to
-     paint". Confirm. Open the shot list, then press **Make Kaggle render package**.
-   - Open README.txt inside the downloaded zip and follow Option A. First run
-     with `DRY_RUN = True` (about 1 minute), then **Import rendered shots**
-     to test the round trip.
-   - Then run the real render with 2–3 shots. Things to watch: the model
-     download (~15 GB, on Kaggle's side, not yours), time per shot on the
-     T4, and black frames. The script flags black frames, since fp16 on a T4
-     is the riskiest part.
-   - Kaggle needs a free account with a verified phone number for GPU and
-     internet. Free GPU time is limited per week.
+- **GitHub upload: not done.** See section 6. The saved GitHub sign-in in
+  Windows was expired (rejected by GitHub), and two browser login codes
+  expired after 15 minutes each while you were away. I stopped there rather
+  than keep generating codes.
+- **Clicking through the app in Chrome: not done by me.** No browser I could
+  control was available in this session. Instead: the web build compiles,
+  widget tests drive the same screens (including a phone-sized one), and the
+  real server was tested end to end. Section 4 is the hand check.
+- **Phone:** the APK builds, but I couldn't run it on a phone.
+- **Whisper accuracy** was checked on clear synthetic speech only. Real
+  voices, music and noise will be less accurate; that's why the lines are
+  editable.
+- **Movie Brain can't start subtitles** ("make subtitles" isn't an action
+  yet). Use the button. It takes minutes, so it's better as a button for now.
+- Nothing hit the "3 failures" rule apart from the GitHub login, which needs you.
 
-## 6. Decisions I made (no one to ask overnight)
-- **Story Writer also uses the local AI by default**, so it works offline.
-  For Gemini stories, set `MOVIE_BRAIN_PROVIDER=gemini` in `backend\.env`.
-  Movie Brain has its own picker in the app.
-- **Music, titles and volume** are understood but not executed: the editor
-  and exporter can't do them yet. They report "not available yet, nothing
-  was changed" rather than pretending.
-- **Git:** set your name and email for this repository only. `backend/.env`
-  (your Gemini key) is excluded and was never committed. There is no remote,
-  so nothing was pushed anywhere.
-- The first commit is the untouched original project (from the first
-  backup), so `git diff 04d6ce2` shows every change I made.
-- `kotlin.incremental=false` stays in `android/gradle.properties`. It was the
-  build fix; with the pub cache now on D: it could be re-enabled for faster
-  builds, but I didn't risk it.
-- All Python temp files from the backend now go to `D:\movie_studio\temp`,
-  including large upload buffering.
-- Your media folder is still the default `C:\Users\Karthik\Videos\MovieStudio\media`.
-  Moving media wasn't asked for. To move it, set `MOVIE_MEDIA_DIR`, e.g. `D:\MovieStudio\media`.
-- Old C: caches were deleted only after the copies matched exactly (same
-  file count and bytes) **and** a full Android build succeeded using only the
-  D: caches.
-- I didn't install FFmpeg or Ollama for you.
+## 6. GitHub (needs you, about 1 minute)
 
-## 7. What failed and why
-- Nothing had to be skipped under the "3 failures" rule.
-- Fixed along the way: the backend sent an empty model name when
-  `MOVIE_BRAIN_MODEL` was set but empty; two old tests expected the buggy
-  story and character text; my first temp-folder test approach recursed and
-  was rewritten.
-- **Not verified:** real Ollama answers (not installed), real Kaggle GPU
-  renders (no account or GPU here), phone testing (no phone connected), and
-  upload/export with real files (no FFmpeg).
+Everything is prepared:
+- `.gitignore` now also blocks `kaggle.json`, `.env.*`, keys, keystores,
+  media, audio, zips, APKs and caches.
+- I scanned every commit: no `.env`, keys, `kaggle.json`, media or build files.
 
-## 8. Backups
+Files that will be uploaded (about 200): `lib/`, `test/`, `backend/` (code and
+tests), `scripts/`, the Flutter platform folders (`android/`, `ios/`, `web/`,
+`windows/`, `linux/`, `macos/`), `pubspec.yaml`/`pubspec.lock`, README.md,
+CLAUDE.md, this report, and one app screenshot (`flutter_01.png`).
+
+Run this in PowerShell:
+```powershell
+powershell -ExecutionPolicy Bypass -File D:\movie_studio\scripts\push_to_github.ps1
+```
+It does four things, in order:
+1. Checks the history again for secrets and media, and refuses if it finds any.
+2. Asks you to log in (copy the code, then open https://github.com/login/device).
+3. Creates the **private** `movie-studio` repository and refuses if it isn't private.
+4. Pushes all commits and prints the link.
+
+Run it again after future work to push new commits. Note: commits carry your
+git name and email (set last night for this repository), visible only to
+people you give access to the private repo.
+
+## 7. Decisions I made
+
+- **One commit for stages 2–5.** Audio, titles, save/undo and presets changed
+  the same files together, so they're one commit with a clear message.
+  Stages 1, 6 and 7 have their own commits; 18 commits in total.
+- **Music vs. clip sound:** music is mixed under the clips' own sound. Lower
+  or mute clips to hear only music.
+- **Fade out at the end:** fades the last clip's picture and sound, and also
+  the music.
+- **Title size:** comes from the frame's short side and shrinks to fit, so
+  Shorts titles don't run off the frame.
+- **Undo:** a whole Movie Brain plan is one undo step. Typing in a trim box is
+  one step per field. Opening a project clears the undo history.
+- **Movie Brain everywhere:**
+  - The editor does the work, so a request from another screen opens the editor first.
+  - A plan made in an editor you then closed is dropped, never run later.
+  - In `main.dart` only the app shell changed (navigator key and overlay); the dashboard layout is the same.
+- **Projects** are saved through the backend to `D:\MovieStudio\projects`
+  (set `MOVIE_PROJECTS_DIR` to change it), because a web app can't write files itself.
+- **Subtitles:**
+  - The model is **base, multilingual** (148 MB), so Tamil, Hindi and others work. Choose the language or "Detect automatically".
+  - Program and model: `D:\Tools\whisper` (set by `WHISPER_CLI_PATH` / `WHISPER_MODEL_PATH`).
+- **Installers on D:** Ollama, Whisper and the GitHub CLI (`D:\Tools\GitHubCLI`).
+  The verified Ollama installer is kept in `D:\Tools\installers`.
+- **Moving Ollama:** before uninstalling, I made a verified copy of the model.
+  It wasn't needed (the uninstaller left `D:\DevCache\ollama` alone), so I
+  deleted that copy afterwards.
+- **Pre-existing fixes:** narrow-screen overflows (one was in the Automatic
+  Editing panel) and an unclosed file handle in the exporter.
+
+## 8. C: drive
+
+| When | C: free |
+|---|---|
+| Start of session | 16.29 GB |
+| After Ollama was installed (on C:, by default) | 13.26 GB |
+| After moving Ollama to `D:\Ollama` | 17.46 GB (the 3.29 GB program left C:) |
+| End of session | about 16.6 GB (Windows' own use goes up and down) |
+
+The AI model (1.81 GB) was never on C:.
+
+## 9. Backups
+
 | Backup | Contents |
 |---|---|
-| `D:\MovieStudio_Backups\movie_studio_20261127_221245_before` | Original project, before any of my changes |
-| `D:\MovieStudio_Backups\Before_Night_2026-11-27` | Start of the night (includes the first in-progress changes) |
-| `D:\MovieStudio_Backups\After_Night_2026-11-27` | End of the night |
+| `movie_studio_20261127_221245_before` | Original project |
+| `Before_Night_2026-11-27`, `After_Night_2026-11-27` | Last night |
+| `After_MVP_2026-11-28` | End of this session |
 
-Each backup skips only rebuildable folders (build, .dart_tool, .gradle,
-caches) and is checked file by file with SHA-256.
+## 10. Next steps (my suggestion)
 
-## 9. Next steps (my suggestion)
-1. Install FFmpeg and Ollama, then run the live check. If the 2B model often
-   misreads requests, I'll tune the prompt with your real examples, or switch to 4B.
-2. Make volume, titles and music real in the exporter (FFmpeg `volume`,
-   `drawtext` and `amix`), so those three actions stop being "not available yet".
-3. Do a first real Kaggle render with 2–3 shots and adjust the settings
-   (steps, length, resolution) to how long a T4 actually takes.
-4. Make Movie Brain a panel you can open from any screen, not just the Media Library.
-5. Later: Whisper for subtitles and voice commands; Blender for simple
-   generated scenes.
+1. Run the push script (section 6), then do the Chrome check (section 4).
+2. Try it on your phone with the new APK (`scripts\run_on_phone.ps1`).
+3. Try real speech with subtitles. If accuracy is poor, `ggml-small.bin`
+   (466 MB, slower) is the next step up.
+4. Ideas: a Movie Brain action for subtitles, a live preview player, and
+   picture-in-picture or speed changes.
