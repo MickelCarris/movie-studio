@@ -55,6 +55,17 @@ void main() {
             200,
           );
         }
+        if (path == '/brain/shotlist') {
+          return http.Response(
+            jsonEncode({
+              'shots': [
+                {'number': 1, 'description': 'A robot dips a brush', 'duration_seconds': 4},
+                {'number': 2, 'description': 'The canvas glows', 'duration_seconds': 3},
+              ],
+            }),
+            200,
+          );
+        }
         if (path == '/brain/interpret') {
           if (ollamaDown) {
             return http.Response(
@@ -215,6 +226,34 @@ void main() {
       );
       await confirm(tester);
       expect(exportsStarted, hasLength(1));
+    });
+
+    testWidgets('shot list from a sentence, ready for Cloud Render',
+        (tester) async {
+      await pumpWithThreeClips(
+        tester,
+        fakeBackend(aiReplies: {
+          'make a shot list about a robot painting': [
+            {
+              'action': 'generate_shotlist',
+              'idea': 'a robot painting',
+              'max_shots': 2,
+            },
+          ],
+        }),
+      );
+      await say(tester, 'make a shot list about a robot painting');
+      expect(find.textContaining('Make a shot list for: a robot painting'),
+          findsOneWidget);
+      await confirm(tester);
+      expect(find.text('Shot list ready: 2 shots, about 7 seconds.'),
+          findsOneWidget);
+      expect(find.text('Shot list: 2 shots, about 7 seconds'), findsOneWidget);
+      await tester.tap(find.text('Shot list: 2 shots, about 7 seconds'));
+      await tester.pumpAndSettle();
+      expect(find.text('Make Kaggle render package'), findsOneWidget);
+      expect(find.text('Import rendered shots'), findsOneWidget);
+      expect(find.text('1. A robot dips a brush'), findsOneWidget);
     });
 
     testWidgets('unsupported features are blocked honestly', (tester) async {

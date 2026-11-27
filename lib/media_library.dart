@@ -71,6 +71,11 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen> {
   String? _movieBrainNotice;
   List<BrainShot> _shotList = const [];
 
+  // Cloud Render (Kaggle) state.
+  bool _renderBusy = false;
+  String _renderStatus = '';
+  bool _renderStatusIsError = false;
+
   /// Timeline clip ids in order at the moment the pending plan was made.
   /// Plan steps refer to positions in this snapshot, so earlier steps that
   /// remove or split clips can't make later steps hit the wrong clip.
@@ -1035,6 +1040,133 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen> {
     );
   }
 
+  void _setRenderStatus(String message, {bool isError = false}) {
+    if (!mounted) return;
+    setState(() {
+      _renderStatus = message;
+      _renderStatusIsError = isError;
+    });
+  }
+
+  /// Build the Kaggle render package for the shot list and download it.
+  Future<void> _makeRenderPackage() async {
+    if (_renderBusy || _shotList.isEmpty) return;
+    setState(() => _renderBusy = true);
+    try {
+      final response = await _client
+          .post(
+            ApiConfig.renderPackagesUri,
+            headers: const {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'title': _projectContext.projectName ?? 'Untitled Movie',
+              'shots': _shotList.map((s) => s.toJson()).toList(),
+            }),
+          )
+          .timeout(const Duration(seconds: 30));
+      if (response.statusCode != 201) {
+        throw _MediaRequestException(_responseError(response));
+      }
+      final decoded = jsonDecode(response.body);
+      final url = decoded is Map<String, dynamic> ? decoded['download_url'] : null;
+      if (url is! String) {
+        throw const FormatException('Unexpected render package response.');
+      }
+      final opened = await launchUrl(
+        ApiConfig.resolve(url),
+        mode: LaunchMode.externalApplication,
+      );
+      _setRenderStatus(
+        opened
+            ? 'Render package downloaded. Open README.txt inside it for the '
+                'free Kaggle steps, then import the result here.'
+            : 'The package was made but could not be opened for download.',
+        isError: !opened,
+      );
+    } on _MediaRequestException catch (error) {
+      _setRenderStatus(error.message, isError: true);
+    } on PlatformException {
+      _setRenderStatus('Could not open the package download.', isError: true);
+    } on http.ClientException {
+      _setRenderStatus('Could not reach the backend.', isError: true);
+    } on TimeoutException {
+      _setRenderStatus('Making the package timed out.', isError: true);
+    } on FormatException {
+      _setRenderStatus('The backend returned an unreadable reply.', isError: true);
+    } finally {
+      if (mounted) setState(() => _renderBusy = false);
+    }
+  }
+
+  /// Import movie_studio_render_output.zip from Kaggle into the library.
+  Future<void> _importRender() async {
+    if (_renderBusy) return;
+    try {
+      final result = await FilePicker.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: const ['zip'],
+      );
+      if (result.isEmpty) return;
+      final file = result.single;
+      final size = await file.length();
+      if (size == null || size == 0) {
+        _setRenderStatus('The selected zip is empty.', isError: true);
+        return;
+      }
+      setState(() {
+        _renderBusy = true;
+        _renderStatus = 'Importing rendered shots...';
+        _renderStatusIsError = false;
+      });
+      final request = http.MultipartRequest('POST', ApiConfig.renderImportUri)
+        ..files.add(
+          http.MultipartFile(
+            'file',
+            file.readAsByteStream(),
+            size,
+            filename: file.name,
+          ),
+        );
+      final streamed =
+          await _client.send(request).timeout(const Duration(minutes: 15));
+      final response = await http.Response.fromStream(streamed)
+          .timeout(const Duration(seconds: 60));
+      if (response.statusCode != 200) {
+        throw _MediaRequestException(_responseError(response));
+      }
+      final decoded = jsonDecode(response.body);
+      if (decoded is! Map<String, dynamic>) {
+        throw const FormatException('Unexpected import response.');
+      }
+      final imported = (decoded['imported'] as List?)?.length ?? 0;
+      final skipped = (decoded['skipped'] as List?)?.length ?? 0;
+      final warnings =
+          (decoded['warnings'] as List?)?.whereType<String>().toList() ?? [];
+      final dryRun = decoded['dry_run'] == true;
+      _setRenderStatus(
+        [
+          'Imported $imported shot(s) into the media library.',
+          if (skipped > 0) '$skipped could not be read and were skipped.',
+          if (dryRun) 'These are dry-run placeholders, not real renders.',
+          ...warnings,
+        ].join(' '),
+        isError: skipped > 0 || warnings.isNotEmpty,
+      );
+      await _loadAssets(showLoading: false);
+    } on _MediaRequestException catch (error) {
+      _setRenderStatus(error.message, isError: true);
+    } on PlatformException {
+      _setRenderStatus('The zip could not be selected.', isError: true);
+    } on http.ClientException {
+      _setRenderStatus('Could not reach the backend.', isError: true);
+    } on TimeoutException {
+      _setRenderStatus('The import took too long.', isError: true);
+    } on FormatException {
+      _setRenderStatus('The backend returned an unreadable reply.', isError: true);
+    } finally {
+      if (mounted) setState(() => _renderBusy = false);
+    }
+  }
+
   Widget _buildShotList() {
     final total = _shotList.fold<double>(0, (sum, s) => sum + s.durationSeconds);
     return Padding(
@@ -1046,6 +1178,43 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen> {
           style: const TextStyle(fontSize: 12),
         ),
         children: [
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              OutlinedButton.icon(
+                onPressed: _renderBusy ? null : _makeRenderPackage,
+                icon: const Icon(Icons.cloud_upload_outlined, size: 18),
+                label: const Text('Make Kaggle render package'),
+              ),
+              OutlinedButton.icon(
+                onPressed: _renderBusy ? null : _importRender,
+                icon: const Icon(Icons.download_for_offline_outlined, size: 18),
+                label: const Text('Import rendered shots'),
+              ),
+            ],
+          ),
+          const Padding(
+            padding: EdgeInsets.only(top: 6),
+            child: Text(
+              'Free Cloud Render: renders each shot on a free Kaggle T4 GPU '
+              'with an open text-to-video model.',
+              style: TextStyle(fontSize: 10, color: Colors.white54),
+            ),
+          ),
+          if (_renderStatus.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: _StatusMessage(
+                message: _renderStatus,
+                color: _renderStatusIsError
+                    ? Theme.of(context).colorScheme.error
+                    : Colors.green.shade300,
+                icon: _renderStatusIsError
+                    ? Icons.error_outline
+                    : Icons.check_circle_outline,
+              ),
+            ),
           for (final shot in _shotList)
             ListTile(
               dense: true,

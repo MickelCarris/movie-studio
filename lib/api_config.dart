@@ -55,6 +55,14 @@ abstract final class ApiConfig {
 
   static Uri get brainShotlistUri => Uri.parse('$baseUrl/brain/shotlist');
 
+  static Uri get renderPackagesUri =>
+      Uri.parse('$baseUrl/render/kaggle/packages');
+
+  static Uri get renderImportUri => Uri.parse('$baseUrl/render/kaggle/import');
+
+  /// Resolve a backend-relative path such as `/render/.../download`.
+  static Uri resolve(String path) => Uri.parse(baseUrl).resolve(path);
+
   static Uri get mediaCollectionUri => Uri.parse('$baseUrl/media');
 
   static Uri mediaAnalyzeUri(String assetId, {required String style}) =>

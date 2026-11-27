@@ -24,9 +24,10 @@ from pydantic import BaseModel, Field
 from google import genai
 
 try:
-    from . import brain
+    from . import brain, cloud_render
 except ImportError:  # Started as `uvicorn main:app` from inside backend/.
     import brain
+    import cloud_render
 
 # Load optional settings (including the optional Gemini key) from .env.
 load_dotenv()
@@ -41,6 +42,7 @@ DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
 MAX_TOTAL_ATTEMPTS = 3
 BACKOFF_BASE_SECONDS = 1
 MAX_MEDIA_FILE_BYTES = 250_000_000
+MAX_RENDER_IMPORT_BYTES = 1_500_000_000
 MAX_MULTIPART_OVERHEAD_BYTES = 1024 * 1024
 FFPROBE_TIMEOUT_SECONDS = 30
 FFMPEG_TIMEOUT_SECONDS = 60
@@ -69,6 +71,12 @@ app = FastAPI(title="AI Movie Studio Backend")
 
 @app.on_event("startup")
 def _remove_leftover_temp_files() -> None:
+    # Upload spooling and any other tempfile use goes to the project temp
+    # folder (off C:) instead of the Windows temp folder.
+    try:
+        tempfile.tempdir = str(_temp_root())
+    except OSError:
+        logger.warning("Could not use the project temp folder; using system temp")
     removed = _clean_stale_temp()
     if removed:
         logger.info("Removed %d leftover temp folder(s)", removed)
@@ -89,13 +97,19 @@ class MediaUploadLimitMiddleware:
         self.app = app
 
     async def __call__(self, scope, receive, send):
-        if scope["type"] != "http" or scope["path"] != "/media" or scope[
-            "method"
-        ] != "POST":
+        limits = {
+            "/media": MAX_MEDIA_FILE_BYTES,
+            "/render/kaggle/import": MAX_RENDER_IMPORT_BYTES,
+        }
+        if (
+            scope["type"] != "http"
+            or scope["method"] != "POST"
+            or scope["path"] not in limits
+        ):
             await self.app(scope, receive, send)
             return
 
-        max_request_bytes = MAX_MEDIA_FILE_BYTES + MAX_MULTIPART_OVERHEAD_BYTES
+        max_request_bytes = limits[scope["path"]] + MAX_MULTIPART_OVERHEAD_BYTES
         headers = dict(scope.get("headers", []))
         content_length = headers.get(b"content-length")
         if content_length:
@@ -271,7 +285,7 @@ def _clean_stale_temp(max_age_seconds: float = 6 * 60 * 60) -> int:
     removed = 0
     now = time.time()
     for entry in root.iterdir():
-        if not entry.name.startswith((".upload-", ".work-")):
+        if not entry.name.startswith((".upload-", ".work-", ".render-", "tmp")):
             continue
         try:
             if now - entry.stat().st_mtime > max_age_seconds:
@@ -1095,6 +1109,45 @@ def brain_shotlist(request: brain.ShotlistRequest):
         raise HTTPException(status_code=error.http_status, detail=error.as_detail()) from None
 
 
+def _store_media_asset(
+    temporary_directory: Path,
+    video_path: Path,
+    display_filename: str,
+    file_size: int,
+    ffprobe_path: Path,
+    ffmpeg_path: Path,
+) -> MediaAsset:
+    """Inspect a video in its temp folder, make a thumbnail and move the folder
+    into the media library. Raises InvalidVideoFile / MediaEngineUnavailable /
+    MediaProcessingTimeout / OSError like the upload endpoint expects."""
+    details = _video_metadata(video_path, ffprobe_path)
+    thumbnail_path = temporary_directory / "thumbnail.jpg"
+    _create_thumbnail(
+        video_path,
+        thumbnail_path,
+        details["duration_seconds"],
+        ffmpeg_path,
+    )
+
+    asset_id = uuid.uuid4().hex
+    asset = MediaAsset(
+        id=asset_id,
+        filename=display_filename,
+        file_size_bytes=file_size,
+        thumbnail_url=f"/media/{asset_id}/thumbnail",
+        created_at=datetime.now(timezone.utc),
+        **details,
+    )
+    (temporary_directory / "metadata.json").write_text(
+        asset.model_dump_json(),
+        encoding="utf-8",
+    )
+    root = _media_root()
+    root.mkdir(parents=True, exist_ok=True)
+    _move_into_place(temporary_directory, root / asset_id)
+    return asset
+
+
 @app.post("/media", response_model=MediaAsset, status_code=201)
 async def upload_media(file: UploadFile = File(...)):
     display_filename = _safe_display_filename(file.filename or "")
@@ -1136,30 +1189,14 @@ async def upload_media(file: UploadFile = File(...)):
         if file_size == 0:
             raise InvalidVideoFile
 
-        details = _video_metadata(video_path, ffprobe_path)
-        thumbnail_path = temporary_directory / "thumbnail.jpg"
-        _create_thumbnail(
+        asset = _store_media_asset(
+            temporary_directory,
             video_path,
-            thumbnail_path,
-            details["duration_seconds"],
+            display_filename,
+            file_size,
+            ffprobe_path,
             ffmpeg_path,
         )
-
-        asset_id = uuid.uuid4().hex
-        asset = MediaAsset(
-            id=asset_id,
-            filename=display_filename,
-            file_size_bytes=file_size,
-            thumbnail_url=f"/media/{asset_id}/thumbnail",
-            created_at=datetime.now(timezone.utc),
-            **details,
-        )
-        (temporary_directory / "metadata.json").write_text(
-            asset.model_dump_json(),
-            encoding="utf-8",
-        )
-        final_directory = root / asset_id
-        _move_into_place(temporary_directory, final_directory)
         temporary_directory = None
         return asset
     except UploadTooLarge:
@@ -1192,6 +1229,162 @@ async def upload_media(file: UploadFile = File(...)):
         await file.close()
         if temporary_directory is not None:
             shutil.rmtree(temporary_directory, ignore_errors=True)
+
+
+# --------------------------------------------------------------------------
+# Cloud Render (free Kaggle T4): package the shot list, import rendered shots
+# --------------------------------------------------------------------------
+
+RENDER_PACKAGE_MAX_AGE_SECONDS = 24 * 60 * 60
+
+
+def _render_package_dir() -> Path:
+    folder = _temp_root() / "render-packages"
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder
+
+
+def _remove_old_render_packages() -> None:
+    now = time.time()
+    for package in _render_package_dir().glob("*.zip"):
+        try:
+            if now - package.stat().st_mtime > RENDER_PACKAGE_MAX_AGE_SECONDS:
+                package.unlink()
+        except OSError:
+            logger.warning("Could not remove old render package %s", package.name)
+
+
+@app.post("/render/kaggle/packages", status_code=201)
+def create_render_package(request: cloud_render.RenderPackageRequest):
+    """Build the Kaggle render package for a shot list."""
+    try:
+        package_id, data = cloud_render.build_package(request)
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from None
+    try:
+        _remove_old_render_packages()
+        (_render_package_dir() / f"{package_id}.zip").write_bytes(data)
+    except OSError:
+        logger.exception("Could not save a render package")
+        raise HTTPException(
+            status_code=500,
+            detail="Could not save the render package. Check free disk space.",
+        ) from None
+    return {
+        "package_id": package_id,
+        "download_url": f"/render/kaggle/packages/{package_id}/download",
+        "shot_count": len(request.shots),
+        "title": request.title,
+    }
+
+
+@app.get("/render/kaggle/packages/{package_id}/download")
+def download_render_package(package_id: str):
+    if not re.fullmatch(r"[0-9a-f]{32}", package_id):
+        raise HTTPException(status_code=404, detail="Render package not found.")
+    path = _render_package_dir() / f"{package_id}.zip"
+    if not path.is_file():
+        raise HTTPException(
+            status_code=404,
+            detail="Render package not found. Packages are kept for 24 hours; make a new one.",
+        )
+    return FileResponse(
+        path,
+        media_type="application/zip",
+        filename=f"movie_studio_render_{package_id[:8]}.zip",
+    )
+
+
+@app.post("/render/kaggle/import")
+async def import_render(file: UploadFile = File(...)):
+    """Import movie_studio_render_output.zip from Kaggle into the media library."""
+    try:
+        ffprobe_path = _media_engine_path("FFPROBE_PATH")
+        ffmpeg_path = _media_engine_path("FFMPEG_PATH")
+    except MediaEngineUnavailable:
+        raise HTTPException(
+            status_code=503,
+            detail="Media tools are unavailable. Configure FFPROBE_PATH and FFMPEG_PATH.",
+        ) from None
+
+    work = Path(tempfile.mkdtemp(prefix=".render-", dir=str(_temp_root())))
+    try:
+        zip_path = work / "render.zip"
+        received = 0
+        with zip_path.open("xb") as destination:
+            while chunk := await file.read(1024 * 1024):
+                received += len(chunk)
+                if received > MAX_RENDER_IMPORT_BYTES:
+                    raise HTTPException(
+                        status_code=413,
+                        detail="The render zip is larger than 1.5 GB.",
+                    )
+                destination.write(chunk)
+        try:
+            manifest, shots = cloud_render.read_render_zip(zip_path, work / "shots")
+        except cloud_render.RenderImportError as error:
+            raise HTTPException(status_code=422, detail=str(error)) from None
+        zip_path.unlink(missing_ok=True)
+
+        slug = cloud_render.slugify(str(manifest.get("title") or "movie"))
+        imported: list[MediaAsset] = []
+        skipped: list[dict[str, Any]] = []
+        warnings: list[str] = []
+        for entry, video_file in shots:
+            number = int(SHOT_NUMBER.match(Path(video_file).name).group(1))
+            if entry.get("warning"):
+                warnings.append(f"Shot {number}: {entry['warning']}")
+            shot_dir = Path(tempfile.mkdtemp(prefix=".render-", dir=str(_temp_root())))
+            try:
+                video_path = shot_dir / "original.mp4"
+                os.replace(video_file, video_path)
+                imported.append(
+                    _store_media_asset(
+                        shot_dir,
+                        video_path,
+                        f"{slug}_shot_{number:03d}.mp4",
+                        video_path.stat().st_size,
+                        ffprobe_path,
+                        ffmpeg_path,
+                    )
+                )
+                shot_dir = None
+            except InvalidVideoFile:
+                skipped.append({"number": number, "reason": "not a readable video"})
+            except MediaProcessingTimeout:
+                skipped.append({"number": number, "reason": "inspection timed out"})
+            except MediaEngineUnavailable:
+                raise HTTPException(
+                    status_code=503,
+                    detail="Media tools could not start. Check their configuration.",
+                ) from None
+            finally:
+                if shot_dir is not None:
+                    shutil.rmtree(shot_dir, ignore_errors=True)
+        if not imported:
+            raise HTTPException(
+                status_code=422,
+                detail="None of the rendered shots could be imported.",
+            )
+        return {
+            "title": manifest.get("title"),
+            "dry_run": bool(manifest.get("dry_run")),
+            "imported": [asset.model_dump(mode="json") for asset in imported],
+            "skipped": skipped,
+            "warnings": warnings,
+        }
+    except OSError:
+        logger.exception("Could not import a render")
+        raise HTTPException(
+            status_code=500,
+            detail="Could not import the render. Check free disk space.",
+        ) from None
+    finally:
+        await file.close()
+        shutil.rmtree(work, ignore_errors=True)
+
+
+SHOT_NUMBER = re.compile(r"shot_(\d{3})\.mp4$")
 
 
 @app.get("/media", response_model=list[MediaAsset])
