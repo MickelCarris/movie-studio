@@ -74,7 +74,8 @@ Realistic scope of "free AI that does everything":
 2. `brain.py` asks the AI for JSON from a fixed action list: add_clip,
    remove_clip, trim_clip, split_clip, reorder_clip, set_volume (target clip/
    music/movie), add_music, fade, add_title (placement start/end/at, position,
-   size, colour), add_credits, add_transition, set_export, export, undo, redo,
+   size, colour), add_credits, add_transition, make_subtitles (language), set_export, export,
+   undo, redo,
    write_story, create_character, auto_edit, generate_shotlist, clarify.
    Worked examples in the prompt; a test forbids copying check sentences.
 3. Every action is validated against the real project; problems become a
@@ -91,7 +92,9 @@ Realistic scope of "free AI that does everything":
 6. If the AI is unreachable, falls back to the keyword parser with a notice.
 - Live check (2026-11-28): original 12 sentences 12/12 (was 7/12), new 8/8,
   ~20 s per sentence (first ~40 s). 4B model not needed.
-- Not a Movie Brain action yet: making subtitles (button only).
+- `make_subtitles` runs the same Whisper call as the button, after Confirm
+  (keyword fallback too: "add subtitles in Tamil"). Project-edit handlers may
+  be async (`FutureOr<String?>`).
 
 ## Export pipeline (backend/studio.py + main.py)
 Per clip: trim, scale to preset (720p/1080p, 16:9 or 9:16, pad or crop),
