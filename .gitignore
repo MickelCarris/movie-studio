@@ -63,3 +63,44 @@ android/build/
 
 # Backend temporary work files
 /temp/
+
+# Never upload: keys and credentials
+.env.*
+!.env.example
+kaggle.json
+**/kaggle.json
+*.pem
+*.key
+*.p12
+*.jks
+*.keystore
+key.properties
+android/local.properties
+
+# Never upload: media, exports, renders, packages
+*.mp4
+*.mov
+*.mkv
+*.webm
+*.avi
+*.wmv
+*.m4v
+*.mp3
+*.wav
+*.m4a
+*.flac
+*.ogg
+*.apk
+*.aab
+*.zip
+/media/
+/projects/
+
+# Build folders and caches
+**/build/
+.gradle/
+.kotlin/
+.venv/
+venv/
+.mypy_cache/
+.ruff_cache/
