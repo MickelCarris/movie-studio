@@ -1,5 +1,24 @@
 # AI Movie Studio — project background
 
+## Sync rules (laptop ↔ GitHub ↔ cloud sessions)
+Repo: https://github.com/MickelCarris/movie-studio (private), branch `master`.
+On the laptop, gh is `D:\Tools\GitHubCLI\gh.exe` (on PATH), logged in as MickelCarris.
+
+- **Start of every session ON THE LAPTOP** (`D:\movie_studio`): run
+  `git fetch origin` and compare (`git rev-list --left-right --count
+  origin/master...HEAD`).
+  - GitHub has newer commits → tell the user and **ask to pull before doing
+    anything else**.
+  - Unpushed local commits → remind the user to push.
+- **Start of every CLOUD session**:
+  - Remind the user that the laptop must pull these changes later.
+  - Check that the laptop's latest work is on GitHub (recent commits, and
+    nothing that looks half-finished or missing).
+- **End of every session (both)**:
+  - Commit, then push.
+  - Remind the user what the other side needs to do: on the laptop, **pull
+    at home**; after cloud work, **test on the laptop using LAPTOP_TEST.md**.
+
 ## Goal
 A dedicated movie-making app where one AI, **"Movie Brain"**, does everything
 from the user's plain text, with **no paid services required**.
@@ -44,8 +63,8 @@ Realistic scope of "free AI that does everything":
 - **whisper.cpp b5907** CPU build in `D:\Tools\whisper\bin\Release`, model
   `D:\Tools\whisper\models\ggml-base.bin` (multilingual); env
   `WHISPER_CLI_PATH`, `WHISPER_MODEL_PATH`.
-- **GitHub CLI** `D:\Tools\GitHubCLI\gh.exe`; not logged in yet (the user must
-  approve a device code). No remote configured yet.
+- **GitHub CLI** `D:\Tools\GitHubCLI\gh.exe` (on user PATH), logged in as
+  MickelCarris; remote `origin` = github.com/MickelCarris/movie-studio (private).
 - `GEMINI_API_KEY` in `backend/.env` is optional.
 
 ## Key files
