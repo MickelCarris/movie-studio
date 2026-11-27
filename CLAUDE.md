@@ -5,84 +5,111 @@ A dedicated movie-making app where one AI, **"Movie Brain"**, does everything
 from the user's plain text, with **no paid services required**.
 
 Realistic scope of "free AI that does everything":
-- **Planning, scripts, editing commands** — can be free: Gemini free tier, or a
-  small local model via Ollama. The dev laptop has ~8 GB RAM, so only small
-  models (1–4B parameters) run locally, and slowly.
-- **Real editing, effects, sound, export** — free via FFmpeg (in use now);
-  Blender and Whisper are planned but **not integrated or installed yet**.
-- **Generating realistic new video footage from text** — not realistic for free
-  on this laptop (needs a powerful GPU). The app can plan scenes and later
-  make simple ones in Blender; realistic AI footage needs a cloud GPU later.
+- **Planning, scripts, editing commands** — free: local Ollama (default) or
+  Gemini's free tier (optional). The dev laptop is an i5-4300U (2 cores,
+  2014), 8 GB RAM, Intel HD graphics, so only small models run, on the CPU.
+- **Real editing, effects, sound, export** — free via FFmpeg. Blender and
+  Whisper are planned but **not integrated or installed**.
+- **Generating realistic video from text** — not possible on this laptop.
+  Free path: Kaggle Cloud Render (free T4 GPU) from the shot list.
+
+## Hard rules from the user
+- Ollama (offline) is the DEFAULT AI. Gemini only when the user picks it.
+- Everything except optional Gemini must work with no internet and no key.
+- Keep the plan → Confirm/Cancel screen. Nothing destructive without approval.
+- Real operations only: never report success unless the backend or
+  repository confirms it. Unsupported features must say so ("blocked").
+- Don't change the dashboard design (`lib/main.dart`).
+- Keep C: free: caches live on D: (see below). Never delete media, backups
+  (`D:\MovieStudio_Backups`) or `C:\Android`.
+- Heavy jobs (builds, test suites) one at a time — 8 GB RAM.
+- Commit after each completed stage (repo is git, local only, no remote).
 
 ## Stack
-- Flutter app (`lib/`), Dart 3.14, Flutter 3.50 stable. Targets: web (main dev
-  target, `flutter run -d chrome`), Android, desktop.
-- FastAPI backend (`backend/main.py`), Python 3.15. Endpoints: `/generate-story`
-  (Gemini, model `gemini-3.5-flash-lite`), `/media` upload/list/thumbnail,
-  `/media/{id}/analyze` (deterministic FFmpeg frame metrics),
-  `/exports` (FFmpeg MP4 export jobs).
-- Needs `FFMPEG_PATH` / `FFPROBE_PATH` env vars and `GEMINI_API_KEY` in
-  `backend/.env` (never put the key in Flutter code).
-- See `README.md` for run commands and `MOVIE_BRAIN_CENTRAL_ORCHESTRATION_PLAN.md`
-  for the orchestration design.
+- Flutter app (`lib/`), Dart 3.14, Flutter 3.50 stable. Targets: web (main
+  dev target), Android, desktop.
+- FastAPI backend (`backend/`), Python 3.15. Start: `python -m uvicorn
+  main:app` from `backend/` (both `from backend import main` and running from
+  inside `backend/` must keep working — main.py has an import fallback).
+- Needs `FFMPEG_PATH` / `FFPROBE_PATH` (FFmpeg is **not installed** on the
+  laptop as of 2026-11-27). `GEMINI_API_KEY` in `backend/.env` is optional.
 
 ## Key files
 | Area | File |
 |---|---|
-| Dashboard / navigation | `lib/main.dart` |
-| Media Library + editor + Movie Brain text box | `lib/media_library.dart` |
-| Movie Brain V1 keyword parser (add / trim / export) | `lib/movie_brain.dart` |
-| Movie Brain orchestrator (plan, approve, dispatch) | `lib/movie_brain_core.dart` |
-| Adapters (editor, story, character, export) | `lib/movie_brain/*.dart` |
-| Project context persistence | `lib/movie_brain_session.dart` |
-| Automatic first-cut planner | `lib/automatic_editing.dart` |
-| Story Writer / Character Studio screens | `lib/story_writer.dart`, `lib/character_studio.dart` |
+| Dashboard (don't redesign) | `lib/main.dart` |
+| Media Library, editor, Movie Brain panel, Cloud Render buttons | `lib/media_library.dart` |
+| Keyword parser (offline fallback) | `lib/movie_brain.dart` |
+| Orchestrator: steps, plans, `interpret()` AI-first with fallback | `lib/movie_brain_core.dart` |
+| AI client + AI-action → step mapping | `lib/movie_brain/brain_ai_client.dart` |
+| Adapters | `lib/movie_brain/*_adapter.dart` (editor, export, story, character, timeline, auto_edit, shotlist) |
+| Project context persistence (story, shot list) | `lib/movie_brain_session.dart` |
+| Backend app, media, export, temp files | `backend/main.py` |
+| Movie Brain AI: action list, Ollama/Gemini, validation | `backend/brain.py` |
+| Kaggle Cloud Render package + import | `backend/cloud_render.py` |
+| Live check against real Ollama | `backend/brain_live_check.py` |
+| Phone testing scripts | `scripts/start_backend_lan.ps1`, `scripts/run_on_phone.ps1` |
 
-## Tests
-- Flutter: `flutter test` — 87 pass, 1 skipped (web-only test), as of 2026-11-27.
-- Backend: `python -m unittest discover -s backend -p "test*.py"` — 26 pass.
-- `flutter analyze`: no errors; 4 warnings, 18 infos (lint only).
+## How Movie Brain works now
+1. App sends sentence + project state (library files, sequence with
+   positions/trims, characters, has_story) to `POST /brain/interpret`.
+2. `brain.py` asks the AI for JSON from a fixed action list: add_clip,
+   remove_clip, trim_clip, split_clip, reorder_clip, set_volume, add_music,
+   add_title, export, write_story, create_character, auto_edit,
+   generate_shotlist, clarify. Ollama gets a JSON schema via `format`.
+3. Every action is validated against the real project; problems become a
+   `clarify` question. Nothing executes in the backend.
+4. App maps actions to steps; shows the plan; only `add_clip` runs without
+   approval. Positions are snapshotted at plan time
+   (`_planTimelineSnapshot`) so earlier removals/splits can't shift targets.
+5. If the AI is unreachable, `interpret()` falls back to the keyword parser
+   and shows why (e.g. "Ollama isn't running").
+- Executable now: add, trim, remove, reorder, split, export, story,
+  character, auto edit (proposes a first cut), shot list.
+- **Understood but blocked** (no editor/export support yet): set_volume,
+  add_music, add_title.
 
-## Verified status (audit 2026-11-27)
-Works (with tests and code behind it):
-- Upload, thumbnails, timeline, manual trim, FFmpeg MP4 export with job status.
-- Deterministic automatic first-cut planning from FFmpeg frame analysis.
-- Story Writer via Gemini (needs API key and network).
-- Character Studio profiles and photos, stored locally.
-- Movie Brain: plan → approval → adapter execution, **for exact phrasings only**.
+## Model choice
+Default `qwen3.5:2b-q4_K_M` (1.9 GB). Option `qwen3.5:4b-q4_K_M` (3.3 GB,
+slower, needs ~3.5 GB free RAM). Env: `MOVIE_BRAIN_MODEL`,
+`MOVIE_BRAIN_PROVIDER`, `OLLAMA_URL`, `MOVIE_BRAIN_TIMEOUT_SECONDS`,
+`OLLAMA_STORY_TIMEOUT_SECONDS`. Ollama is **not installed** yet; everything
+was tested with a simulated AI. Prompt quality with the real model is
+unverified — run `python backend\brain_live_check.py` once installed.
 
-Claimed but not true yet:
-- "Natural language": Movie Brain is keyword matching. Plain sentences such as
-  "make the second clip shorter", "remove the last clip", "save my movie as a
-  video", "I want a character called Maya" are rejected.
-- Multi-step workflows: the orchestrator always returns **one** step. "Write a
-  story, create a character, then edit" is not split into steps.
-- Story idea extraction bug: `_tryStoryInstruction` / `_tryCharacterInstruction`
-  in `lib/movie_brain_core.dart` slice from the start of the string instead of
-  from the match position. "Please write a story about a lost dog" gives the
-  idea "a story about a lost dog"; "sci-fi story…" gives "-fi story…". The genre
-  in the text is ignored (defaults to "Action").
-- "No mandatory API keys": the backend raises at import time if
-  `GEMINI_API_KEY` is missing, so editing and export also stop working without it.
-- Movie Brain lives only inside the Media Library screen; it is not a central
-  panel across screens yet.
-- Blender, Whisper, audio, VFX, reorder/delete clip commands: not implemented.
+## Cloud Render (Kaggle, free)
+Shot list → `POST /render/kaggle/packages` → zip with self-contained
+`render_shots.py` (Wan2.1 T2V 1.3B, fp16 transformer + fp32 VAE + CPU
+offload for T4, resumable, time budget, DRY_RUN mode), kernel-metadata.json,
+README → user runs on Kaggle → `movie_studio_render_output.zip` →
+`POST /render/kaggle/import` (strict checks) → shots in media library.
+Dry-run path verified locally end to end; real GPU render never run.
+
+## Disk layout (keep C: free)
+User env vars: `GRADLE_USER_HOME=D:\DevCache\gradle`, `PUB_CACHE=D:\DevCache\pub`,
+`PIP_CACHE_DIR=D:\DevCache\pip`, `OLLAMA_MODELS=D:\DevCache\ollama`. Shells
+started before 2026-11-27 23:00 don't have them; export them before
+`flutter pub get`/builds or pub will repopulate C:. Backend temp:
+`D:\movie_studio\temp` (`MOVIE_TEMP_DIR`), cleaned per job and at startup.
+Media default is still `%USERPROFILE%\Videos\MovieStudio\media` on C:
+(set `MOVIE_MEDIA_DIR` to move it).
 
 ## Android
-- Debug build fix (2026-11-27): the project is on `D:` and the pub cache is on
-  `C:`, so Kotlin incremental compilation failed with "Could not close
-  incremental caches". `android/gradle.properties` now sets
-  `kotlin.incremental=false` and lowers the Gradle heap from 8 GB to 2 GB.
-- Known runtime blocker (not fixed): `network_security_config.xml` forbids
-  cleartext HTTP, but the dev backend URL is `http://10.0.2.2:8000` (emulator
-  only). A real phone needs `--dart-define=API_BASE_URL=http://<laptop-LAN-IP>:8000`,
-  the backend started with `--host 0.0.0.0`, and a debug-only cleartext exception.
+- `android/gradle.properties`: `kotlin.incremental=false` (was failing across
+  drives when pub cache was on C:; could be re-enabled now that it's on D:),
+  Gradle heap 2 GB.
+- Debug builds allow cleartext http (`android/app/src/debug/res/xml/
+  network_security_config.xml`); release requires HTTPS.
+- Phone: backend on `0.0.0.0` via `scripts/start_backend_lan.ps1`, app with
+  `--dart-define=API_BASE_URL=http://<wifi-ip>:8000` via
+  `scripts/run_on_phone.ps1`. Firewall rule needed (README).
 
-## Working rules
-- No paid APIs or subscriptions as a requirement; any cloud AI must be optional
-  with a local or deterministic fallback.
-- Real operations only: never report success unless the backend or repository
-  confirms it.
-- Destructive or cross-module actions need explicit user approval (existing
-  plan → confirm flow).
-- Keep existing screens and manual controls working; Movie Brain is a layer on top.
+## Tests (2026-11-27, end of night)
+- Flutter: `flutter test` — 114 pass, 1 skipped (web-only).
+- Backend: `python -m unittest discover -s backend -p "test*.py"` — 72 pass.
+- `flutter analyze`: 0 errors, 0 warnings, 20 infos (style).
+
+## Backups
+`D:\MovieStudio_Backups\movie_studio_20261127_221245_before` (untouched
+original), `Before_Night_2026-11-27`, `After_Night_2026-11-27`. Script:
+copy + SHA-256 verify of every file (skips build caches).
