@@ -28,6 +28,8 @@ CONTEXT = {
     ],
     "characters": ["Maya"],
     "has_story": True,
+    "music_files": [{"filename": "calm_piano.mp3", "duration_seconds": 90}],
+    "has_music": True,
 }
 
 
@@ -56,8 +58,15 @@ class ValidationTests(unittest.TestCase):
             dict(action="reorder_clip", clip=2, to_position=1),
             dict(action="set_volume", volume_percent=50),
             dict(action="set_volume", clip=2, volume_percent=0),
-            dict(action="add_music", music="calm piano", volume_percent=30),
+            dict(action="add_music", music="calm_piano", volume_percent=30),
             dict(action="add_title", text="The End", at=10, duration_seconds=3),
+            dict(action="set_volume", target="music", volume_percent=30),
+            dict(action="fade", target="movie", direction="out", seconds=2),
+            dict(action="add_credits", text="Directed by Maya"),
+            dict(action="add_transition", style="crossfade", seconds=1),
+            dict(action="set_export", resolution="1080p", aspect="9:16"),
+            dict(action="undo"),
+            dict(action="redo"),
             dict(action="export"),
             dict(action="write_story", idea="a lost dog", genre="Drama"),
             dict(action="create_character", name="Leo", role="hero"),
@@ -80,12 +89,81 @@ class ValidationTests(unittest.TestCase):
             (dict(action="add_clip", asset="missing.mp4"), "can't find"),
             (dict(action="create_character"), "called"),
             (dict(action="write_story"), "about"),
+            (dict(action="trim_clip", clip=2, start=0, end=8), "how long"),
+            (dict(action="fade", target="clip", clip=9), "no clip 9"),
+            (dict(action="add_title", text="Hi", at=99), "when should"),
+            (dict(action="add_title", text="Hi", color="sparkly"), "colour"),
+            (dict(action="add_transition", style="spin"), "which transition"),
+            (dict(action="add_transition", clip=3), "between clips"),
+            (dict(action="set_export", resolution="4k"), "720p or 1080p"),
+            (dict(action="set_export"), "which export"),
         ]
         for fields, expected in cases:
             with self.subTest(fields=fields):
                 result = self.check(**fields)
                 self.assertEqual(result.action, "clarify")
                 self.assertIn(expected, result.question.lower())
+
+    def test_title_placement_end_is_computed_from_movie_length(self):
+        # Sequence is 12 + 8 + 4 = 24 seconds.
+        result = self.check(action="add_title", text="The End", placement="end", duration_seconds=3, color="red")
+        self.assertEqual((result.at, result.duration_seconds, result.color), (21, 3, "#FF3B30"))
+        start = self.check(action="add_title", text="Hi")
+        self.assertEqual((start.at, start.placement, start.screen_position, start.size), (0, "start", "center", "medium"))
+
+    def test_credits_go_at_the_end(self):
+        result = self.check(action="add_credits", text="Directed by Maya")
+        self.assertEqual((result.at, result.duration_seconds), (16, 8))
+
+    def test_music_needs_an_imported_file_and_resolves_names(self):
+        self.assertEqual(self.check(action="add_music", music="piano").music, "calm_piano.mp3")
+        # Small models invent file names; with one file we use it.
+        self.assertEqual(self.check(action="add_music", music="ambient_nature.mp3").music, "calm_piano.mp3")
+        empty = brain.BrainContext.model_validate({**CONTEXT, "music_files": [], "has_music": False})
+        result = brain.validate_action(brain.BrainAction(action="add_music", music="x"), empty)
+        self.assertIn("import a music file", result.question.lower())
+        lower = brain.validate_action(brain.BrainAction(action="set_volume", target="music", volume_percent=20), empty)
+        self.assertIn("no music", lower.question.lower())
+
+    def test_transition_styles_are_normalised(self):
+        self.assertEqual(self.check(action="add_transition", style="fade to black").style, "fade_black")
+        self.assertEqual(self.check(action="add_transition", style="dissolve").style, "crossfade")
+
+    def test_prompt_examples_do_not_copy_live_check_sentences(self):
+        from backend import brain_live_check
+
+        examples = {text.lower() for text, _ in brain.EXAMPLES}
+        for sentence in brain_live_check.SENTENCES + brain_live_check.NEW_SENTENCES:
+            self.assertNotIn(sentence.lower(), examples)
+
+    def test_clip_from_text(self):
+        cases = {
+            "mute the second clip": 2,
+            "fade out clip 3": 3,
+            "remove the last clip": 3,
+            "trim the 1st clip": 1,
+            "put clip 2 before clip 1": None,
+            "lower the music": None,
+        }
+        for text, expected in cases.items():
+            with self.subTest(text=text):
+                self.assertEqual(brain.clip_from_text(text, 3), expected)
+
+    @patch("backend.brain.httpx.post")
+    def test_missing_clip_number_is_taken_from_the_sentence(self, post):
+        post.return_value = ollama_reply([{"action": "set_volume", "target": "clip", "volume_percent": 0}])
+        result = brain.interpret(brain.InterpretRequest(text="mute the second clip", context=ctx()))
+        self.assertEqual(result["actions"], [{"action": "set_volume", "clip": 2, "target": "clip", "volume_percent": 0.0}])
+
+    @patch("backend.brain.httpx.post")
+    def test_music_added_earlier_in_the_plan_can_be_changed(self, post):
+        post.return_value = ollama_reply([
+            {"action": "add_music", "music": "calm_piano.mp3"},
+            {"action": "set_volume", "target": "music", "volume_percent": 20},
+        ])
+        no_music = brain.BrainContext.model_validate({**CONTEXT, "has_music": False})
+        result = brain.interpret(brain.InterpretRequest(text="add the piano music quietly", context=no_music))
+        self.assertEqual([a["action"] for a in result["actions"]], ["add_music", "set_volume"])
 
     def test_add_clip_resolves_partial_name_to_real_file(self):
         self.assertEqual(self.check(action="add_clip", asset="city").asset, "city.mov")

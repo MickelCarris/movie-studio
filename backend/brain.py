@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from typing import Any, Callable, Literal
 
 import httpx
@@ -41,10 +42,16 @@ ACTIONS: dict[str, str] = {
     "trim_clip": "clip, start, end (seconds inside that clip)",
     "split_clip": "clip, at (seconds inside that clip)",
     "reorder_clip": "clip, to_position",
-    "set_volume": "clip (leave out for the whole movie), volume_percent (100 normal, 0 mute)",
-    "add_music": "music (file name or description), volume_percent",
-    "add_title": "text, at (seconds into the movie), duration_seconds",
+    "set_volume": "target (clip, music or movie), clip (when target is clip), volume_percent (100 normal, 0 mute)",
+    "add_music": "music (a file from music_files), volume_percent, start, end (seconds of the movie; leave out for the whole movie)",
+    "fade": "target (clip, music or movie), clip (when target is clip), direction (in, out or both), seconds",
+    "add_title": "text, placement (start, end or at), at (seconds, only with placement at), duration_seconds, screen_position (top, center, bottom), size (small, medium, large), color (#RRGGBB)",
+    "add_credits": "text (the credit lines, separated by newlines)",
+    "add_transition": "clip (the transition goes after this clip; leave out for all clips), style (crossfade, fade_black or cut), seconds",
+    "set_export": "resolution (720p or 1080p), aspect (16:9 for YouTube, 9:16 for Shorts/phone), fit (pad or crop)",
     "export": "no fields",
+    "undo": "no fields",
+    "redo": "no fields",
     "write_story": "idea, genre, title",
     "create_character": "name, role, description",
     "auto_edit": "target_seconds, style (cinematic, fast-paced, documentary, relaxed)",
@@ -60,8 +67,14 @@ ActionName = Literal[
     "reorder_clip",
     "set_volume",
     "add_music",
+    "fade",
     "add_title",
+    "add_credits",
+    "add_transition",
+    "set_export",
     "export",
+    "undo",
+    "redo",
     "write_story",
     "create_character",
     "auto_edit",
@@ -70,6 +83,12 @@ ActionName = Literal[
 ]
 
 AUTO_EDIT_STYLES = {"cinematic", "fast-paced", "documentary", "relaxed"}
+TRANSITION_STYLES = {"crossfade", "fade_black", "cut"}
+COLOR_NAMES = {
+    "white": "#FFFFFF", "black": "#000000", "red": "#FF3B30", "yellow": "#FFD60A",
+    "gold": "#FFC857", "orange": "#FF9500", "green": "#34C759", "blue": "#0A84FF",
+    "purple": "#AF52DE", "pink": "#FF2D55", "grey": "#8E8E93", "gray": "#8E8E93",
+}
 
 
 class BrainAction(BaseModel):
@@ -82,10 +101,20 @@ class BrainAction(BaseModel):
     end: float | None = None
     at: float | None = None
     to_position: int | None = None
+    target: str | None = None
     volume_percent: float | None = None
     music: str | None = None
+    direction: str | None = None
+    seconds: float | None = None
     text: str | None = None
+    placement: str | None = None
     duration_seconds: float | None = None
+    screen_position: str | None = None
+    size: str | None = None
+    color: str | None = None
+    resolution: str | None = None
+    aspect: str | None = None
+    fit: str | None = None
     idea: str | None = None
     genre: str | None = None
     title: str | None = None
@@ -125,6 +154,13 @@ class BrainContext(BaseModel):
     timeline: list[ContextClip] = Field(default_factory=list)
     characters: list[str] = Field(default_factory=list)
     has_story: bool = False
+    music_files: list[ContextAsset] = Field(default_factory=list)
+    has_music: bool = False
+    title_count: int = 0
+
+    @property
+    def movie_seconds(self) -> float:
+        return sum(max(c.end_seconds - c.start_seconds, 0) for c in self.timeline)
 
 
 class InterpretRequest(BaseModel):
@@ -356,18 +392,58 @@ def _gemini_not_configured() -> BrainAIError:
 # Interpreting a sentence
 # --------------------------------------------------------------------------
 
+# Worked examples. Small local models copy examples far more reliably than
+# they follow rules, so each common mistake seen in the live check has one.
+EXAMPLES = [
+    ("remove the last clip and save it as a video",
+     [{"action": "remove_clip", "clip": 3}, {"action": "export"}]),
+    ("make clip 3 a bit shorter",
+     [{"action": "clarify", "question": "How many seconds long should clip 3 be?"}]),
+    ("trim clip 2 to 6 seconds",
+     [{"action": "trim_clip", "clip": 2, "start": 0, "end": 6}]),
+    ("then do a 45 second fast-paced edit",
+     [{"action": "auto_edit", "target_seconds": 45, "style": "fast-paced"}]),
+    ("create a scary movie about a ghost ship",
+     [{"action": "write_story", "idea": "a ghost ship", "genre": "Horror", "title": "The Ghost Ship"}]),
+    ("put music under the whole movie",
+     [{"action": "add_music", "music": "<first name in music_files>", "volume_percent": 40}]),
+    ("turn the music down",
+     [{"action": "set_volume", "target": "music", "volume_percent": 30}]),
+    ("mute clip 2",
+     [{"action": "set_volume", "target": "clip", "clip": 2, "volume_percent": 0}]),
+    ("fade everything out at the finish",
+     [{"action": "fade", "target": "movie", "direction": "out", "seconds": 2}]),
+    ("put a title 'Sunrise' at the beginning",
+     [{"action": "add_title", "text": "Sunrise", "placement": "start", "duration_seconds": 3}]),
+    ("show a yellow title 'Goodbye' when the movie finishes",
+     [{"action": "add_title", "text": "Goodbye", "placement": "end", "duration_seconds": 3, "color": "#FFD60A"}]),
+    ("crossfade between all the clips",
+     [{"action": "add_transition", "style": "crossfade", "seconds": 1}]),
+    ("make it a YouTube Short in 1080p",
+     [{"action": "set_export", "resolution": "1080p", "aspect": "9:16"}]),
+    ("undo that", [{"action": "undo"}]),
+]
+
 SYSTEM_PROMPT = (
     "You turn a movie maker's request into JSON actions for a video editing app.\n"
     'Reply with JSON only, shaped like {"actions":[{"action":"...", ...}]}.\n'
-    "Use one action for each thing the user asks for, in the order asked.\n"
+    "Use exactly one action for each thing the user asks for, in the order asked. "
+    "Never add actions the user did not ask for.\n"
     "Actions and their fields:\n"
     + "\n".join(f"- {name}: {fields}" for name, fields in ACTIONS.items())
-    + "\nClip positions count from 1. 'last' means the highest position.\n"
-    "Times are in seconds. 'Cut clip 2 down to 5 seconds' means start 0, end 5.\n"
-    "Only use file names and clip positions that appear in the project state. "
-    "If the request is unclear or something is missing, use clarify.\n"
-    "Example: 'remove the last clip and save it as a video' with 3 clips -> "
-    '{"actions":[{"action":"remove_clip","clip":3},{"action":"export"}]}'
+    + "\nRules:\n"
+    "- Clip positions count from 1. 'last' means the highest position.\n"
+    "- Times are in seconds. 'Cut clip 2 down to 5 seconds' means start 0, end 5.\n"
+    "- If no number is given for a length or time the user wants changed, use clarify.\n"
+    "- An 'edit' or 'cut' of a given length/style of the whole movie is auto_edit.\n"
+    "- Only use file names and clip positions that appear in the project state. "
+    "If music_files is empty and the user wants music, use clarify to ask them to import a music file.\n"
+    "- If the request is unclear or something is missing, use clarify.\n"
+    "Examples (the project has 3 clips and music_files [\"calm.mp3\"]):\n"
+    + "\n".join(
+        f"'{text}' -> {json.dumps({'actions': actions}).replace('<first name in music_files>', 'calm.mp3')}"
+        for text, actions in EXAMPLES
+    )
 )
 
 
@@ -388,6 +464,9 @@ def _context_text(context: BrainContext) -> str:
                 }
                 for c in context.timeline
             ],
+            "movie_seconds": round(context.movie_seconds, 2),
+            "music_files": [m.filename for m in context.music_files],
+            "has_music": context.has_music,
             "characters": context.characters,
             "has_story": context.has_story,
         },
@@ -461,6 +540,76 @@ def _clip(action: BrainAction, context: BrainContext) -> ContextClip | str:
     return context.timeline[action.clip - 1]
 
 
+def _find_named(name: str, items: list[ContextAsset]) -> ContextAsset | None:
+    lower = name.strip().lower()
+    if not lower:
+        return None
+    for item in items:
+        if item.filename.lower() == lower:
+            return item
+    matches = [i for i in items if lower in i.filename.lower()]
+    return matches[0] if len(matches) == 1 else None
+
+
+def _target(action: BrainAction) -> str:
+    target = (action.target or "").strip().lower()
+    if target in {"clip", "music", "movie"}:
+        return target
+    return "clip" if action.clip is not None else "movie"
+
+
+def _color(value: str | None) -> str | None:
+    """'#RRGGBB' from a hex string or a simple colour name; None if unknown."""
+    if not value:
+        return "#FFFFFF"
+    text = value.strip().lower()
+    if text in COLOR_NAMES:
+        return COLOR_NAMES[text]
+    if not text.startswith("#"):
+        text = "#" + text
+    if len(text) == 7 and all(c in "0123456789abcdef" for c in text[1:]):
+        return text.upper()
+    return None
+
+
+ORDINALS = {
+    "first": 1, "second": 2, "third": 3, "fourth": 4, "fifth": 5,
+    "sixth": 6, "seventh": 7, "eighth": 8, "ninth": 9, "tenth": 10,
+}
+_CLIP_NUMBER = re.compile(r"\bclip\s*(?:number\s*)?#?(\d{1,3})\b", re.IGNORECASE)
+_CLIP_ORDINAL = re.compile(
+    r"\b(first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|last|final|"
+    r"\d{1,3}(?:st|nd|rd|th))\s+(?:clip|shot|video)\b",
+    re.IGNORECASE,
+)
+
+
+def clip_from_text(text: str, clip_count: int) -> int | None:
+    """The one clip a sentence refers to ("the second clip", "clip 3",
+    "the last clip"), or None if it names none or several."""
+    found: set[int] = set()
+    for match in _CLIP_NUMBER.finditer(text):
+        found.add(int(match.group(1)))
+    for match in _CLIP_ORDINAL.finditer(text):
+        word = match.group(1).lower()
+        if word in {"last", "final"}:
+            if clip_count:
+                found.add(clip_count)
+        elif word in ORDINALS:
+            found.add(ORDINALS[word])
+        else:
+            found.add(int(re.sub(r"\D", "", word)))
+    return found.pop() if len(found) == 1 else None
+
+
+def _wants_clip(action: BrainAction) -> bool:
+    if action.action in {"remove_clip", "trim_clip", "split_clip"}:
+        return True
+    if action.action in {"set_volume", "fade"}:
+        return (action.target or "").strip().lower() == "clip"
+    return False
+
+
 def validate_action(action: BrainAction, context: BrainContext) -> BrainAction:
     """Return the action if it fits the project, otherwise a clarify action."""
     kind = action.action
@@ -491,6 +640,11 @@ def validate_action(action: BrainAction, context: BrainContext) -> BrainAction:
                 return _clarify(
                     f"Clip {clip.position} is only {source:.1f} seconds long."
                 )
+            if abs(start - clip.start_seconds) < 0.01 and abs(end - clip.end_seconds) < 0.01:
+                return _clarify(
+                    f"Clip {clip.position} is already {clip.start_seconds:.1f} to "
+                    f"{clip.end_seconds:.1f} seconds. How long should it be?"
+                )
             return action.model_copy(update={"start": start})
         if kind == "split_clip":
             if action.at is None:
@@ -513,26 +667,134 @@ def validate_action(action: BrainAction, context: BrainContext) -> BrainAction:
     if kind == "set_volume":
         if action.volume_percent is None or not 0 <= action.volume_percent <= 200:
             return _clarify("What volume should I use, from 0% (mute) to 200%?")
-        if action.clip is not None:
+        target = _target(action)
+        if target == "music" and not context.has_music:
+            return _clarify("There's no music in the movie yet. Add music first.")
+        if target == "clip":
             clip = _clip(action, context)
             if isinstance(clip, str):
                 return _clarify(clip)
-        return action
+        return action.model_copy(update={"target": target})
 
     if kind == "add_music":
-        if not action.music:
-            return _clarify("Which music should I add?")
+        if not context.music_files:
+            return _clarify(
+                "Import a music file first (press 'Import music' in the editor), "
+                "then ask again."
+            )
+        music = _find_named(action.music or "", context.music_files)
+        if music is None:
+            if len(context.music_files) == 1 or not action.music:
+                music = context.music_files[0]
+            else:
+                names = ", ".join(m.filename for m in context.music_files[:6])
+                return _clarify(f"Which music file: {names}?")
         if action.volume_percent is not None and not 0 <= action.volume_percent <= 200:
             return _clarify("Music volume must be between 0% and 200%.")
-        return action
+        if action.start is not None and action.end is not None and action.end <= action.start:
+            return _clarify("The music must end after it starts.")
+        return action.model_copy(update={"music": music.filename})
 
-    if kind == "add_title":
+    if kind == "fade":
+        target = _target(action)
+        direction = (action.direction or "out").strip().lower()
+        if direction not in {"in", "out", "both"}:
+            direction = "out"
+        seconds = action.seconds if action.seconds is not None else 2.0
+        if not 0 < seconds <= 10:
+            return _clarify("How many seconds should the fade last (up to 10)?")
+        if target == "music" and not context.has_music:
+            return _clarify("There's no music in the movie yet. Add music first.")
+        if target in {"clip", "movie"} and not context.timeline:
+            return _clarify("The sequence is empty. Add a clip first.")
+        if target == "clip":
+            clip = _clip(action, context)
+            if isinstance(clip, str):
+                return _clarify(clip)
+        return action.model_copy(
+            update={"target": target, "direction": direction, "seconds": seconds}
+        )
+
+    if kind in {"add_title", "add_credits"}:
         if not action.text or not action.text.strip():
-            return _clarify("What should the title say?")
-        if action.at is not None and action.at < 0:
-            return _clarify("The title start time can't be negative.")
-        if action.duration_seconds is not None and action.duration_seconds <= 0:
+            return _clarify(
+                "What should the title say?" if kind == "add_title" else "What should the credits say?"
+            )
+        if not context.timeline:
+            return _clarify("Add clips to the sequence before adding titles.")
+        length = context.movie_seconds
+        if kind == "add_credits":
+            duration = action.duration_seconds or min(8.0, max(length, 1.0))
+            duration = min(duration, length)
+            return action.model_copy(
+                update={"at": round(max(length - duration, 0), 2), "duration_seconds": round(duration, 2)}
+            )
+        duration = action.duration_seconds if action.duration_seconds else 3.0
+        if duration <= 0:
             return _clarify("How many seconds should the title stay on screen?")
+        duration = min(duration, length)
+        placement = (action.placement or "").strip().lower()
+        if placement == "end":
+            at = max(length - duration, 0)
+        elif placement == "at" or (placement not in {"start"} and action.at is not None):
+            at = action.at if action.at is not None else 0
+            placement = "at"
+        else:
+            at, placement = 0, "start"
+        if at < 0 or at >= length:
+            return _clarify(f"The movie is {length:.1f} seconds long; when should the title appear?")
+        color = _color(action.color)
+        if color is None:
+            return _clarify("Which colour should the title be (for example white, yellow or #FF0000)?")
+        position = (action.screen_position or "center").strip().lower()
+        size = (action.size or "medium").strip().lower()
+        return action.model_copy(
+            update={
+                "placement": placement,
+                "at": round(at, 2),
+                "duration_seconds": round(duration, 2),
+                "screen_position": position if position in {"top", "center", "bottom"} else "center",
+                "size": size if size in {"small", "medium", "large"} else "medium",
+                "color": color,
+            }
+        )
+
+    if kind == "add_transition":
+        style = (action.style or "crossfade").strip().lower().replace(" ", "_").replace("-", "_")
+        if style in {"fade", "fade_to_black", "black"}:
+            style = "fade_black"
+        if style in {"dissolve", "cross_fade"}:
+            style = "crossfade"
+        if style not in TRANSITION_STYLES:
+            return _clarify("Which transition: crossfade, fade to black, or a plain cut?")
+        if len(context.timeline) < 2:
+            return _clarify("Transitions need at least two clips in the sequence.")
+        if action.clip is not None and not 1 <= action.clip < len(context.timeline):
+            return _clarify(
+                f"Transitions go between clips; pick a clip from 1 to {len(context.timeline) - 1}."
+            )
+        seconds = action.seconds if action.seconds is not None else 1.0
+        if not 0.1 <= seconds <= 3:
+            return _clarify("Transitions can last from 0.1 to 3 seconds. How long?")
+        return action.model_copy(update={"style": style, "seconds": seconds})
+
+    if kind == "set_export":
+        resolution = (action.resolution or "").strip().lower()
+        aspect = (action.aspect or "").strip().replace("x", ":")
+        fit = (action.fit or "").strip().lower()
+        if resolution and resolution not in {"720p", "1080p"}:
+            return _clarify("Export can be 720p or 1080p. Which one?")
+        if aspect and aspect not in {"16:9", "9:16"}:
+            return _clarify("Export can be 16:9 (YouTube) or 9:16 (Shorts). Which one?")
+        if fit and fit not in {"pad", "crop"}:
+            fit = ""
+        if not (resolution or aspect or fit):
+            return _clarify("Which export format: 720p or 1080p, 16:9 or 9:16?")
+        return action.model_copy(
+            update={"resolution": resolution or None, "aspect": aspect or None, "fit": fit or None}
+        )
+
+    if kind in {"undo", "redo", "export"}:
         return action
 
     if kind == "write_story":
@@ -596,7 +858,20 @@ def interpret(
     actions = _parse_actions(raw)
     if not actions:
         actions = [_clarify("I couldn't turn that into an editing action. Could you rephrase it?")]
-    checked = [validate_action(a, request.context) for a in actions]
+    checked = []
+    context = request.context
+    mentioned = clip_from_text(request.text, len(context.timeline))
+    for action in actions:
+        if action.clip is None and mentioned is not None and _wants_clip(action):
+            # Small models sometimes drop "the second clip"; the sentence
+            # names exactly one clip, so use it.
+            action = action.model_copy(update={"clip": mentioned})
+        result = validate_action(action, context)
+        checked.append(result)
+        if result.action == "add_music":
+            # Later steps in the same plan ("...and make it quiet") can
+            # change the music this plan adds.
+            context = context.model_copy(update={"has_music": True})
     return {
         "provider": provider,
         "model": ollama_model() if provider == "ollama" else "gemini",

@@ -36,6 +36,18 @@ SENTENCES = [
     "split the first clip at 4 seconds and put a title that says The End at the end",
 ]
 
+# Stage 2/3 features (audio, titles, export). Scored separately.
+NEW_SENTENCES = [
+    "add the piano music quietly",
+    "lower the music",
+    "fade out at the end",
+    "mute the second clip",
+    "add a title 'The Lost Dog' at the start",
+    "add end credits: Directed by Karthik",
+    "crossfade between the clips",
+    "export it for YouTube Shorts",
+]
+
 CONTEXT = brain.BrainContext.model_validate(
     {
         "assets": [
@@ -50,6 +62,8 @@ CONTEXT = brain.BrainContext.model_validate(
         ],
         "characters": [],
         "has_story": False,
+        "music_files": [{"filename": "calm_piano.mp3", "duration_seconds": 95}],
+        "has_music": True,
     }
 )
 
@@ -57,6 +71,7 @@ CONTEXT = brain.BrainContext.model_validate(
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--provider", choices=["ollama", "gemini"], default="ollama")
+    parser.add_argument("--set", choices=["original", "new", "all"], default="all")
     args = parser.parse_args()
 
     gemini_call = None
@@ -72,7 +87,10 @@ def main() -> int:
             return 1
 
     total = 0.0
-    for sentence in SENTENCES:
+    sentences = {
+        "original": SENTENCES, "new": NEW_SENTENCES, "all": SENTENCES + NEW_SENTENCES
+    }[args.set]
+    for sentence in sentences:
         started = time.perf_counter()
         try:
             result = brain.interpret(
@@ -87,7 +105,7 @@ def main() -> int:
         print(f"\n[{seconds:5.1f}s] {sentence}")
         for action in actions:
             print(f"         -> {action}")
-    print(f"\nTotal {total:.0f}s, average {total / len(SENTENCES):.1f}s per sentence.")
+    print(f"\nTotal {total:.0f}s, average {total / len(sentences):.1f}s per sentence.")
     return 0
 
 
