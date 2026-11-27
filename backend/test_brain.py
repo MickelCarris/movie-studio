@@ -133,7 +133,11 @@ class ValidationTests(unittest.TestCase):
         from backend import brain_live_check
 
         examples = {text.lower() for text, _ in brain.EXAMPLES}
-        for sentence in brain_live_check.SENTENCES + brain_live_check.NEW_SENTENCES:
+        for sentence in (
+            brain_live_check.SENTENCES
+            + brain_live_check.NEW_SENTENCES
+            + brain_live_check.LATEST_SENTENCES
+        ):
             self.assertNotIn(sentence.lower(), examples)
 
     def test_clip_from_text(self):
@@ -178,6 +182,52 @@ class ValidationTests(unittest.TestCase):
             brain.BrainAction(action="remove_clip", clip=1), brain.BrainContext()
         )
         self.assertIn("empty", result.question.lower())
+
+
+class SubtitleActionTests(unittest.TestCase):
+    """make_subtitles: Movie Brain asks the editor to run offline Whisper."""
+
+    def check(self, **fields):
+        return brain.validate_action(brain.BrainAction(**fields), ctx())
+
+    def test_language_names_become_whisper_codes(self):
+        cases = {None: "auto", "English": "en", "tamil": "ta", "Hindi": "hi", "ja": "ja", "Mandarin": "zh"}
+        for given, code in cases.items():
+            with self.subTest(given=given):
+                result = self.check(action="make_subtitles", language=given)
+                self.assertEqual(result.action, "make_subtitles")
+                self.assertEqual(result.language, code)
+
+    def test_codes_match_the_backend_subtitle_languages(self):
+        from backend import studio
+
+        self.assertEqual(set(brain.SUBTITLE_LANGUAGE_NAMES.values()), studio.SUBTITLE_LANGUAGES)
+        self.assertEqual(set(brain.SUBTITLE_LANGUAGE_LABELS), studio.SUBTITLE_LANGUAGES)
+
+    def test_unsupported_language_asks(self):
+        result = self.check(action="make_subtitles", language="Klingon")
+        self.assertEqual(result.action, "clarify")
+        self.assertIn("Tamil", result.question)
+
+    def test_empty_sequence_asks(self):
+        result = brain.validate_action(brain.BrainAction(action="make_subtitles"), brain.BrainContext())
+        self.assertEqual(result.action, "clarify")
+        self.assertIn("Add clips", result.question)
+
+    def test_action_is_in_the_prompt(self):
+        self.assertIn("make_subtitles", brain.SYSTEM_PROMPT)
+
+    @patch("backend.brain.httpx.post")
+    def test_add_subtitles(self, post):
+        post.return_value = ollama_reply([{"action": "make_subtitles"}])
+        result = brain.interpret(brain.InterpretRequest(text="add subtitles", context=ctx()))
+        self.assertEqual(result["actions"], [{"action": "make_subtitles", "language": "auto"}])
+
+    @patch("backend.brain.httpx.post")
+    def test_language_in_the_sentence_is_kept_when_the_model_drops_it(self, post):
+        post.return_value = ollama_reply([{"action": "make_subtitles"}])
+        result = brain.interpret(brain.InterpretRequest(text="make subtitles in English", context=ctx()))
+        self.assertEqual(result["actions"], [{"action": "make_subtitles", "language": "en"}])
 
 
 class ParseTests(unittest.TestCase):

@@ -713,7 +713,7 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
   // export format, undo/redo). Returns null on success or an error message.
   // --------------------------------------------------------------------------
 
-  String? _applyProjectEdit(String op, Map<String, dynamic> a) {
+  FutureOr<String?> _applyProjectEdit(String op, Map<String, dynamic> a) {
     double? number(String key) => (a[key] as num?)?.toDouble();
     String? text(String key) {
       final value = a[key];
@@ -863,6 +863,8 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
           }
         });
         return null;
+      case 'make_subtitles':
+        return _brainMakeSubtitles(text('language') ?? 'auto');
       case 'set_export':
         _edit(() {
           _exportPreset = ExportPreset(
@@ -1054,6 +1056,23 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
     } finally {
       if (mounted) setState(() => _subtitlesBusy = false);
     }
+  }
+
+  /// Movie Brain's "make subtitles": the same offline Whisper run as the
+  /// Make subtitles button. Success only when Whisper returned lines.
+  Future<String?> _brainMakeSubtitles(String language) async {
+    if (_timeline.isEmpty) return 'Add clips to the sequence first.';
+    if (_subtitlesBusy) return 'Subtitles are already being made.';
+    final code = subtitleLanguages.containsKey(language) ? language : 'auto';
+    setState(() => _subtitleLanguage = code);
+    await _generateSubtitles();
+    if (!mounted) return 'The editor was closed.';
+    if (_subtitleStatusIsError || _subtitleStatus.isEmpty) {
+      return _subtitleStatus.isEmpty
+          ? 'Subtitles could not be made.'
+          : _subtitleStatus;
+    }
+    return null;
   }
 
   Future<void> _downloadSrt() async {

@@ -13,6 +13,7 @@
 /// Existing screens (Media Library, Story Writer, Character Studio) keep
 /// working unchanged. Movie Brain is an orchestration layer on top.
 
+import 'editor/project_model.dart';
 import 'movie_brain.dart';
 import 'automatic_editing.dart';
 
@@ -807,6 +808,10 @@ class MovieBrainOrchestrator {
     final autoEditMatch = _tryAutoEditInstruction(lower, context: context);
     if (autoEditMatch != null) return [autoEditMatch];
 
+    // Subtitles request ("add subtitles", "make subtitles in English").
+    final subtitlesMatch = trySubtitlesInstruction(lower);
+    if (subtitlesMatch != null) return [subtitlesMatch];
+
     // Export request.
     if (_containsWord(lower, 'export') || _containsWord(lower, 'render')) {
       return [
@@ -856,6 +861,37 @@ class MovieBrainOrchestrator {
         status: ExecutionStatus.failed,
       ),
     ];
+  }
+
+  /// Offline keyword version of the AI's `make_subtitles` action.
+  static BrainProjectEditStep? trySubtitlesInstruction(String lower) {
+    if (!RegExp(r'\b(subtitles?|captions?|transcribe|transcript)\b')
+        .hasMatch(lower)) {
+      return null;
+    }
+    // "download the subtitles" / "remove subtitles" are not requests to make them.
+    if (RegExp(r'\b(download|remove|delete|clear|srt)\b').hasMatch(lower)) {
+      return null;
+    }
+    var language = 'auto';
+    for (final entry in subtitleLanguages.entries) {
+      if (entry.key == 'auto') continue;
+      if (RegExp('\\b${entry.value.toLowerCase()}\\b').hasMatch(lower)) {
+        language = entry.key;
+        break;
+      }
+    }
+    return BrainProjectEditStep(
+      id: 'make_subtitles-1',
+      description: language == 'auto'
+          ? 'Make subtitles with offline Whisper (detect the language). '
+                'Replaces any current subtitle lines.'
+          : 'Make subtitles with offline Whisper in '
+                '${subtitleLanguages[language]}. '
+                'Replaces any current subtitle lines.',
+      op: 'make_subtitles',
+      args: {'language': language},
+    );
   }
 
   static const _genreKeywords = <String, String>{

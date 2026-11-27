@@ -48,6 +48,7 @@ ACTIONS: dict[str, str] = {
     "add_title": "text, placement (start, end or at), at (seconds, only with placement at), duration_seconds, screen_position (top, center, bottom), size (small, medium, large), color (#RRGGBB)",
     "add_credits": "text (the credit lines, separated by newlines)",
     "add_transition": "clip (the transition goes after this clip; leave out for all clips), style (crossfade, fade_black or cut), seconds",
+    "make_subtitles": "language (the spoken language, e.g. English, Tamil, Hindi; leave out if not said)",
     "set_export": "resolution (720p or 1080p), aspect (16:9 for YouTube, 9:16 for Shorts/phone), fit (pad or crop)",
     "export": "no fields",
     "undo": "no fields",
@@ -71,6 +72,7 @@ ActionName = Literal[
     "add_title",
     "add_credits",
     "add_transition",
+    "make_subtitles",
     "set_export",
     "export",
     "undo",
@@ -81,6 +83,35 @@ ActionName = Literal[
     "generate_shotlist",
     "clarify",
 ]
+
+# Languages Whisper's multilingual "base" model is offered for (same list as
+# studio.SUBTITLE_LANGUAGES). Names and codes both map to the code.
+SUBTITLE_LANGUAGE_NAMES = {
+    "auto": "auto", "automatic": "auto", "detect": "auto", "any": "auto",
+    "english": "en", "en": "en", "tamil": "ta", "ta": "ta", "hindi": "hi", "hi": "hi",
+    "telugu": "te", "te": "te", "malayalam": "ml", "ml": "ml", "kannada": "kn", "kn": "kn",
+    "spanish": "es", "es": "es", "french": "fr", "fr": "fr", "german": "de", "de": "de",
+    "japanese": "ja", "ja": "ja", "chinese": "zh", "mandarin": "zh", "zh": "zh",
+}
+SUBTITLE_LANGUAGE_LABELS = {
+    "auto": "detect the language", "en": "English", "ta": "Tamil", "hi": "Hindi",
+    "te": "Telugu", "ml": "Malayalam", "kn": "Kannada", "es": "Spanish", "fr": "French",
+    "de": "German", "ja": "Japanese", "zh": "Chinese",
+}
+_LANGUAGE_IN_TEXT = re.compile(
+    r"\b(english|tamil|hindi|telugu|malayalam|kannada|spanish|french|german|japanese|chinese|mandarin)\b",
+    re.IGNORECASE,
+)
+
+
+def subtitle_language(value: str | None) -> str | None:
+    """Whisper language code for a name or code; 'auto' when not given;
+    None when it is a language that isn't offered."""
+    text = (value or "").strip().lower()
+    if not text:
+        return "auto"
+    return SUBTITLE_LANGUAGE_NAMES.get(text)
+
 
 AUTO_EDIT_STYLES = {"cinematic", "fast-paced", "documentary", "relaxed"}
 TRANSITION_STYLES = {"crossfade", "fade_black", "cut"}
@@ -124,6 +155,7 @@ class BrainAction(BaseModel):
     target_seconds: float | None = None
     style: str | None = None
     max_shots: int | None = None
+    language: str | None = None
     question: str | None = None
 
 
@@ -419,6 +451,10 @@ EXAMPLES = [
      [{"action": "add_title", "text": "Goodbye", "placement": "end", "duration_seconds": 3, "color": "#FFD60A"}]),
     ("crossfade between all the clips",
      [{"action": "add_transition", "style": "crossfade", "seconds": 1}]),
+    ("caption what the actors say",
+     [{"action": "make_subtitles"}]),
+    ("write subtitles for the Tamil dialogue",
+     [{"action": "make_subtitles", "language": "Tamil"}]),
     ("make it a YouTube Short in 1080p",
      [{"action": "set_export", "resolution": "1080p", "aspect": "9:16"}]),
     ("undo that", [{"action": "undo"}]),
@@ -778,6 +814,17 @@ def validate_action(action: BrainAction, context: BrainContext) -> BrainAction:
             return _clarify("Transitions can last from 0.1 to 3 seconds. How long?")
         return action.model_copy(update={"style": style, "seconds": seconds})
 
+    if kind == "make_subtitles":
+        if not context.timeline:
+            return _clarify("Add clips to the sequence before making subtitles.")
+        language = subtitle_language(action.language)
+        if language is None:
+            offered = ", ".join(v for k, v in SUBTITLE_LANGUAGE_LABELS.items() if k != "auto")
+            return _clarify(
+                f"Offline subtitles can listen for: {offered}. Which language is spoken?"
+            )
+        return action.model_copy(update={"language": language})
+
     if kind == "set_export":
         resolution = (action.resolution or "").strip().lower()
         aspect = (action.aspect or "").strip().replace("x", ":")
@@ -866,6 +913,11 @@ def interpret(
             # Small models sometimes drop "the second clip"; the sentence
             # names exactly one clip, so use it.
             action = action.model_copy(update={"clip": mentioned})
+        if action.action == "make_subtitles" and not action.language:
+            # "subtitles in Hindi": keep the language even if the model drops it.
+            spoken = _LANGUAGE_IN_TEXT.search(request.text)
+            if spoken:
+                action = action.model_copy(update={"language": spoken.group(1)})
         result = validate_action(action, context)
         checked.append(result)
         if result.action == "add_music":

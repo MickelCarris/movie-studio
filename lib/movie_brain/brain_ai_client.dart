@@ -13,6 +13,7 @@ import 'package:http/http.dart' as http;
 
 import '../api_config.dart';
 import '../automatic_editing.dart';
+import '../editor/project_model.dart';
 import '../movie_brain.dart';
 import '../movie_brain_core.dart';
 
@@ -419,6 +420,21 @@ List<BrainStep> stepsFromAiActions(
                 : 'Use a $label after clip $clip.',
             op: 'add_transition',
             args: a,
+          ),
+        );
+      case 'make_subtitles':
+        final language = _str(a, 'language') ?? 'auto';
+        steps.add(
+          BrainProjectEditStep(
+            id: id,
+            description: language == 'auto'
+                ? 'Make subtitles with offline Whisper (detect the language). '
+                      'Replaces any current subtitle lines.'
+                : 'Make subtitles with offline Whisper in '
+                      '${subtitleLanguages[language] ?? language}. '
+                      'Replaces any current subtitle lines.',
+            op: 'make_subtitles',
+            args: {'language': language},
           ),
         );
       case 'set_export':
