@@ -31,8 +31,13 @@ Realistic scope of "free AI that does everything":
 - FastAPI backend (`backend/`), Python 3.15. Start: `python -m uvicorn
   main:app` from `backend/` (both `from backend import main` and running from
   inside `backend/` must keep working — main.py has an import fallback).
-- Needs `FFMPEG_PATH` / `FFPROBE_PATH` (FFmpeg is **not installed** on the
-  laptop as of 2026-11-27). `GEMINI_API_KEY` in `backend/.env` is optional.
+- Needs `FFMPEG_PATH` / `FFPROBE_PATH`. Set as user env vars (2026-11-28) to
+  the user's existing FFmpeg 9.0.2 LGPL build:
+  `C:\MovieStudio-Phase0\FFmpeg-9.0\ffmpeg-n9.0-latest-win64-lgpl-shared-9.0\bin`.
+  Use that copy; don't install a second one. It has libopenh264 + aac (what
+  export needs; no libx264) plus volume/amix/drawtext filters. Real upload,
+  thumbnail, analyze and export verified with it. `GEMINI_API_KEY` in
+  `backend/.env` is optional.
 
 ## Key files
 | Area | File |

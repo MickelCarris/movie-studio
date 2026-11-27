@@ -60,18 +60,13 @@ import safety (no `../` paths, size caps), and temp-folder cleanup.
 
 ## 3. Install these two things (about 10 minutes)
 
-### FFmpeg (needed for upload, thumbnails and export)
-Without it, uploading and exporting fail with "Media tools are unavailable".
-1. Download **ffmpeg-release-essentials.zip** from
-   https://www.gyan.dev/ffmpeg/builds/ (the Windows build linked from ffmpeg.org).
-2. Extract it so this file exists: `D:\Tools\ffmpeg\bin\ffmpeg.exe`
-   (rename the extracted folder to `ffmpeg`).
-3. In PowerShell:
-   ```powershell
-   [Environment]::SetEnvironmentVariable('FFMPEG_PATH','D:\Tools\ffmpeg\bin\ffmpeg.exe','User')
-   [Environment]::SetEnvironmentVariable('FFPROBE_PATH','D:\Tools\ffmpeg\bin\ffprobe.exe','User')
-   ```
-4. Close and reopen your terminals.
+### FFmpeg: done, no install needed (2026-11-28)
+Your existing FFmpeg 9.0.2 in
+`C:\MovieStudio-Phase0\FFmpeg-9.0\ffmpeg-n9.0-latest-win64-lgpl-shared-9.0\bin`
+is now used through the `FFMPEG_PATH` / `FFPROBE_PATH` user variables. Real
+upload, thumbnail, scene analysis and a two-clip trimmed export were checked
+with it (H.264/AAC MP4 output). Close and reopen terminals so they see the
+variables. Don't move or delete that folder; if you do, update both variables.
 
 ### Ollama + the model (the free offline AI)
 1. Download and run the installer from https://ollama.com/download. The
