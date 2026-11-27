@@ -97,6 +97,8 @@ class StudioExportRequest(BaseModel):
     music: ExportMusic | None = None
     titles: list[ExportTitle] = Field(default_factory=list, max_length=MAX_TITLES)
     settings: ExportSettings = Field(default_factory=ExportSettings)
+    # Burned into the picture when present (edit them before exporting).
+    subtitles: list["SubtitleCue"] = Field(default_factory=list, max_length=2000)
 
 
 # --------------------------------------------------------------------------
@@ -318,9 +320,12 @@ def final_pass_filter(
     music_length: float,
     frame_height: int,
     font_file: str | None,
+    subtitle_filter: str | None = None,
 ) -> str:
     parts = []
-    video_chain = [title_filter(t, i, frame_height, font_file) for i, t in enumerate(titles)]
+    video_chain = ([subtitle_filter] if subtitle_filter else []) + [
+        title_filter(t, i, frame_height, font_file) for i, t in enumerate(titles)
+    ]
     parts.append(f"[0:v]{','.join(video_chain) if video_chain else 'null'}[vout]")
     if music is not None:
         music_part, _ = music_filter(music, movie_length, music_length)
@@ -458,3 +463,144 @@ def list_projects() -> list[ProjectSummary]:
         except (OSError, ValueError, KeyError):
             continue  # skip unreadable files rather than hiding all projects
     return sorted(summaries, key=lambda s: s.updated_at, reverse=True)
+
+
+# --------------------------------------------------------------------------
+# Subtitles: offline Whisper (whisper.cpp) and SRT
+# --------------------------------------------------------------------------
+
+MAX_SUBTITLES = 2000
+SUBTITLE_LANGUAGES = {"auto", "en", "ta", "hi", "te", "ml", "kn", "es", "fr", "de", "ja", "zh"}
+
+
+class SubtitleCue(BaseModel):
+    start_seconds: float = Field(ge=0)
+    end_seconds: float = Field(gt=0)
+    text: str = Field(min_length=1, max_length=500)
+
+    @field_validator("text")
+    @classmethod
+    def _clean(cls, value: str) -> str:
+        cleaned = " ".join(value.replace("\r", " ").split())
+        if not cleaned:
+            raise ValueError("Subtitle text is empty.")
+        return cleaned
+
+
+class TranscribeRequest(BaseModel):
+    clips: list[ExportClip]
+    language: str = "auto"
+
+    @field_validator("language")
+    @classmethod
+    def _language(cls, value: str) -> str:
+        value = value.strip().lower()
+        if value not in SUBTITLE_LANGUAGES:
+            raise ValueError("Unsupported language.")
+        return value
+
+
+class SrtRequest(BaseModel):
+    cues: list[SubtitleCue] = Field(max_length=MAX_SUBTITLES)
+
+
+def whisper_paths() -> tuple[Path, Path] | None:
+    """whisper-cli.exe and the model: WHISPER_CLI_PATH / WHISPER_MODEL_PATH,
+    else the D:/Tools/whisper install. None if either is missing."""
+    cli = os.getenv("WHISPER_CLI_PATH", "").strip()
+    model = os.getenv("WHISPER_MODEL_PATH", "").strip()
+    cli_path = Path(cli) if cli else Path(r"D:\Tools\whisper\bin\Release\whisper-cli.exe")
+    model_path = Path(model) if model else Path(r"D:\Tools\whisper\models\ggml-base.bin")
+    if cli_path.is_file() and model_path.is_file():
+        return cli_path, model_path
+    return None
+
+
+def transcription_audio_args(clips: list[dict[str, Any]], crossfades: list[float], output: str) -> list[str]:
+    """FFmpeg arguments (after the program name) that build the movie's
+    soundtrack as 16 kHz mono WAV, with the same trims and crossfades as the
+    export, so subtitle times match the finished movie."""
+    args: list[str] = []
+    for clip in clips:
+        duration = clip["end_seconds"] - clip["start_seconds"]
+        if clip["has_audio"]:
+            args += ["-ss", f"{clip['start_seconds']:.6f}", "-t", f"{duration:.6f}", "-i", str(clip["source_path"])]
+        else:
+            args += ["-f", "lavfi", "-t", f"{duration:.6f}", "-i", "anullsrc=channel_layout=mono:sample_rate=16000"]
+    parts = []
+    for index, clip in enumerate(clips):
+        duration = clip["end_seconds"] - clip["start_seconds"]
+        parts.append(
+            f"[{index}:a]aresample=16000,aformat=channel_layouts=mono,apad,atrim=0:{duration:.6f}[a{index}]"
+        )
+    current = "a0"
+    for index in range(1, len(clips)):
+        out = f"j{index}"
+        fade = crossfades[index - 1]
+        if fade > 0:
+            parts.append(f"[{current}][a{index}]acrossfade=d={fade:.3f}[{out}]")
+        else:
+            parts.append(f"[{current}][a{index}]concat=n=2:v=0:a=1[{out}]")
+        current = out
+    parts.append(f"[{current}]anull[out]")
+    return args + ["-filter_complex", ";".join(parts), "-map", "[out]", "-c:a", "pcm_s16le", output]
+
+
+_SRT_TIME = re.compile(r"(\d+):(\d{2}):(\d{2})[,.](\d{3})")
+
+
+def _srt_seconds(text: str) -> float:
+    match = _SRT_TIME.search(text)
+    if not match:
+        raise ValueError("bad time")
+    h, m, s, ms = (int(g) for g in match.groups())
+    return h * 3600 + m * 60 + s + ms / 1000
+
+
+def parse_srt(text: str) -> list[SubtitleCue]:
+    cues = []
+    for block in re.split(r"\r?\n\s*\r?\n", text.strip()):
+        lines = [line for line in block.splitlines() if line.strip()]
+        timing = next((i for i, line in enumerate(lines) if "-->" in line), None)
+        if timing is None:
+            continue
+        start_text, end_text = lines[timing].split("-->", 1)
+        words = " ".join(lines[timing + 1:]).strip()
+        if not words or words in {"[BLANK_AUDIO]", "(silence)"}:
+            continue
+        try:
+            start, end = _srt_seconds(start_text), _srt_seconds(end_text)
+        except ValueError:
+            continue
+        if end > start:
+            cues.append(SubtitleCue(start_seconds=round(start, 3), end_seconds=round(end, 3), text=words))
+    return cues[:MAX_SUBTITLES]
+
+
+def _srt_time(seconds: float) -> str:
+    total_ms = int(round(seconds * 1000))
+    h, rest = divmod(total_ms, 3_600_000)
+    m, rest = divmod(rest, 60_000)
+    s, ms = divmod(rest, 1000)
+    return f"{h:02d}:{m:02d}:{s:02d},{ms:03d}"
+
+
+def to_srt(cues: list[SubtitleCue]) -> str:
+    ordered = sorted(cues, key=lambda c: c.start_seconds)
+    return "".join(
+        f"{i}\n{_srt_time(c.start_seconds)} --> {_srt_time(c.end_seconds)}\n{c.text}\n\n"
+        for i, c in enumerate(ordered, start=1)
+    )
+
+
+def subtitles_filter(frame_height: int) -> str:
+    """Burn subs.srt (in the work folder) with readable boxed white text."""
+    size = 18 if frame_height <= 1280 else 16
+    style = (
+        f"FontName=Arial,FontSize={size},PrimaryColour=&H00FFFFFF,"
+        "BackColour=&H80000000,BorderStyle=3,Outline=1,Shadow=0,MarginV=28"
+    )
+    return f"subtitles=subs.srt:fontsdir=fonts:force_style='{style}'"
+
+
+StudioExportRequest.model_rebuild()

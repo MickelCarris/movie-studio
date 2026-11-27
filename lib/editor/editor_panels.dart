@@ -39,11 +39,12 @@ Widget _dropdown<T>({
   required ValueChanged<T> onChanged,
 }) {
   return SizedBox(
-    width: 150,
+    width: 160,
     child: DropdownButtonFormField<T>(
       key: key,
       initialValue: items.contains(value) ? value : items.first,
       isDense: true,
+      isExpanded: true,
       decoration: InputDecoration(labelText: label, isDense: true),
       items: [
         for (final item in items)
@@ -501,7 +502,8 @@ class TitlesPanel extends StatelessWidget {
                       fontSize: 13,
                       fontWeight: FontWeight.bold,
                       letterSpacing: 1.1,
-                    )),
+                    ),
+                  ),
                 ),
                 TextButton.icon(
                   key: const Key('addTitleButton'),
@@ -861,6 +863,316 @@ class ExportPresetPicker extends StatelessWidget {
               : null,
         ),
       ],
+    );
+  }
+}
+
+/// Offline subtitles: generate with Whisper, edit, burn in or download .srt.
+class SubtitlesPanel extends StatelessWidget {
+  const SubtitlesPanel({
+    super.key,
+    required this.lines,
+    required this.language,
+    required this.burnIn,
+    required this.busy,
+    required this.status,
+    required this.statusIsError,
+    required this.enabled,
+    required this.onLanguage,
+    required this.onGenerate,
+    required this.onDownload,
+    required this.onAddLine,
+    required this.onBurnIn,
+    required this.onDelete,
+    required this.actions,
+  });
+
+  final List<SubtitleLine> lines;
+  final String language;
+  final bool burnIn;
+  final bool busy;
+  final String status;
+  final bool statusIsError;
+  final bool enabled;
+  final ValueChanged<String> onLanguage;
+  final VoidCallback onGenerate;
+  final VoidCallback onDownload;
+  final VoidCallback onAddLine;
+  final ValueChanged<bool> onBurnIn;
+  final ValueChanged<SubtitleLine> onDelete;
+  final EditActions actions;
+
+  @override
+  Widget build(BuildContext context) {
+    final sorted = [...lines]
+      ..sort((a, b) => a.startSeconds.compareTo(b.startSeconds));
+    return Card(
+      margin: const EdgeInsets.only(top: 12),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Row(
+              children: [
+                Icon(Icons.closed_caption_outlined),
+                SizedBox(width: 8),
+                Text(
+                  'SUBTITLES',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.bold,
+                    letterSpacing: 1.1,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            const Text(
+              'Made offline on this computer with Whisper (free). Check and edit '
+              'the lines, then burn them into the video or download an .srt file.',
+              style: TextStyle(fontSize: 12, color: Colors.white60),
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 12,
+              runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                SizedBox(
+                  width: 210,
+                  child: DropdownButtonFormField<String>(
+                    key: const Key('subtitleLanguage'),
+                    initialValue: language,
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Spoken language',
+                      isDense: true,
+                    ),
+                    items: [
+                      for (final entry in subtitleLanguages.entries)
+                        DropdownMenuItem(
+                          value: entry.key,
+                          child: Text(entry.value),
+                        ),
+                    ],
+                    onChanged: busy
+                        ? null
+                        : (value) => onLanguage(value ?? 'auto'),
+                  ),
+                ),
+                FilledButton.icon(
+                  key: const Key('generateSubtitles'),
+                  onPressed: enabled && !busy ? onGenerate : null,
+                  icon: busy
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.subtitles_outlined, size: 18),
+                  label: Text(
+                    busy
+                        ? 'Listening...'
+                        : (lines.isEmpty ? 'Make subtitles' : 'Make again'),
+                  ),
+                ),
+                OutlinedButton.icon(
+                  key: const Key('downloadSrt'),
+                  onPressed: lines.isEmpty || busy ? null : onDownload,
+                  icon: const Icon(Icons.download, size: 18),
+                  label: const Text('Download .srt'),
+                ),
+              ],
+            ),
+            if (busy)
+              const Padding(
+                padding: EdgeInsets.only(top: 8),
+                child: Text(
+                  'Whisper is listening to the movie. On this laptop that takes '
+                  'about as long as the movie itself.',
+                  style: TextStyle(fontSize: 11, color: Colors.white60),
+                ),
+              ),
+            if (status.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text(
+                  status,
+                  key: const Key('subtitleStatus'),
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: statusIsError
+                        ? Theme.of(context).colorScheme.error
+                        : Colors.green.shade300,
+                  ),
+                ),
+              ),
+            if (lines.isNotEmpty) ...[
+              Row(
+                children: [
+                  Switch(
+                    key: const Key('burnSubtitles'),
+                    value: burnIn,
+                    onChanged: onBurnIn,
+                  ),
+                  const Expanded(
+                    child: Text('Burn subtitles into the exported video'),
+                  ),
+                ],
+              ),
+              for (final line in sorted)
+                _SubtitleLineTile(
+                  key: ObjectKey(line),
+                  line: line,
+                  actions: actions,
+                  onDelete: () => onDelete(line),
+                ),
+            ],
+            if (enabled)
+              TextButton.icon(
+                key: const Key('addSubtitleLine'),
+                onPressed: busy ? null : onAddLine,
+                icon: const Icon(Icons.add, size: 18),
+                label: const Text('Add a line'),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SubtitleLineTile extends StatefulWidget {
+  const _SubtitleLineTile({
+    super.key,
+    required this.line,
+    required this.actions,
+    required this.onDelete,
+  });
+
+  final SubtitleLine line;
+  final EditActions actions;
+  final VoidCallback onDelete;
+
+  @override
+  State<_SubtitleLineTile> createState() => _SubtitleLineTileState();
+}
+
+class _SubtitleLineTileState extends State<_SubtitleLineTile> {
+  late final TextEditingController _text = TextEditingController(
+    text: widget.line.text,
+  );
+  late final TextEditingController _start = TextEditingController(
+    text: widget.line.startSeconds.toStringAsFixed(1),
+  );
+  late final TextEditingController _end = TextEditingController(
+    text: widget.line.endSeconds.toStringAsFixed(1),
+  );
+  final FocusNode _focus = FocusNode();
+
+  @override
+  void initState() {
+    super.initState();
+    _focus.addListener(() {
+      if (!_focus.hasFocus) _commit();
+    });
+  }
+
+  void _commit() {
+    final text = _text.text.trim();
+    final start = double.tryParse(_start.text.trim());
+    final end = double.tryParse(_end.text.trim());
+    final line = widget.line;
+    if (text.isEmpty ||
+        start == null ||
+        end == null ||
+        start < 0 ||
+        end <= start) {
+      _text.text = line.text;
+      _start.text = line.startSeconds.toStringAsFixed(1);
+      _end.text = line.endSeconds.toStringAsFixed(1);
+      return;
+    }
+    if (text == line.text &&
+        start == line.startSeconds &&
+        end == line.endSeconds) {
+      return;
+    }
+    widget.actions.commit(() {
+      line.text = text;
+      line.startSeconds = start;
+      line.endSeconds = end;
+    });
+  }
+
+  @override
+  void dispose() {
+    _text.dispose();
+    _start.dispose();
+    _end.dispose();
+    _focus.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Focus(
+      focusNode: _focus,
+      child: Padding(
+        padding: const EdgeInsets.only(top: 6),
+        child: Row(
+          children: [
+            SizedBox(
+              width: 58,
+              child: TextField(
+                controller: _start,
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                decoration: const InputDecoration(
+                  labelText: 'From',
+                  isDense: true,
+                ),
+                onSubmitted: (_) => _commit(),
+              ),
+            ),
+            const SizedBox(width: 6),
+            SizedBox(
+              width: 58,
+              child: TextField(
+                controller: _end,
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                decoration: const InputDecoration(
+                  labelText: 'To',
+                  isDense: true,
+                ),
+                onSubmitted: (_) => _commit(),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: TextField(
+                key: ValueKey('subtitleText-${widget.line.hashCode}'),
+                controller: _text,
+                maxLength: 500,
+                decoration: const InputDecoration(
+                  isDense: true,
+                  counterText: '',
+                ),
+                onSubmitted: (_) => _commit(),
+              ),
+            ),
+            IconButton(
+              tooltip: 'Delete line',
+              onPressed: widget.onDelete,
+              icon: const Icon(Icons.delete_outline, size: 18),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

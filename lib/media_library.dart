@@ -73,6 +73,14 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
   bool _projectDirty = false;
   bool _projectBusy = false;
 
+  // Offline subtitles (Whisper).
+  final List<SubtitleLine> _subtitles = [];
+  bool _burnSubtitles = true;
+  String _subtitleLanguage = 'auto';
+  bool _subtitlesBusy = false;
+  String _subtitleStatus = '';
+  bool _subtitleStatusIsError = false;
+
   // Movie Brain v1 state.
   final TextEditingController _movieBrainController = TextEditingController();
 
@@ -81,21 +89,28 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
   // Movie Brain's visible state is shared with the panel on every screen.
   final MovieBrainHub _hub = MovieBrainHub.instance;
   MovieBrainPlan? get _pendingPlan => _hub.pendingPlan;
-  set _pendingPlan(MovieBrainPlan? value) => _hub.update(() => _hub.pendingPlan = value);
+  set _pendingPlan(MovieBrainPlan? value) =>
+      _hub.update(() => _hub.pendingPlan = value);
   String get _movieBrainStatus => _hub.status;
   set _movieBrainStatus(String value) => _hub.update(() => _hub.status = value);
   bool get _movieBrainStatusIsError => _hub.statusIsError;
-  set _movieBrainStatusIsError(bool value) => _hub.update(() => _hub.statusIsError = value);
+  set _movieBrainStatusIsError(bool value) =>
+      _hub.update(() => _hub.statusIsError = value);
   bool get _movieBrainIsExecuting => _hub.isExecuting;
-  set _movieBrainIsExecuting(bool value) => _hub.update(() => _hub.isExecuting = value);
+  set _movieBrainIsExecuting(bool value) =>
+      _hub.update(() => _hub.isExecuting = value);
   bool get _movieBrainIsThinking => _hub.isThinking;
-  set _movieBrainIsThinking(bool value) => _hub.update(() => _hub.isThinking = value);
+  set _movieBrainIsThinking(bool value) =>
+      _hub.update(() => _hub.isThinking = value);
   String? get _movieBrainNotice => _hub.notice;
-  set _movieBrainNotice(String? value) => _hub.update(() => _hub.notice = value);
+  set _movieBrainNotice(String? value) =>
+      _hub.update(() => _hub.notice = value);
   BrainProvider get _brainProvider => _hub.provider;
-  set _brainProvider(BrainProvider value) => _hub.update(() => _hub.provider = value);
+  set _brainProvider(BrainProvider value) =>
+      _hub.update(() => _hub.provider = value);
   BrainAiStatus? get _brainAiStatus => _hub.aiStatus;
-  set _brainAiStatus(BrainAiStatus? value) => _hub.update(() => _hub.aiStatus = value);
+  set _brainAiStatus(BrainAiStatus? value) =>
+      _hub.update(() => _hub.aiStatus = value);
 
   void _onHubChanged() {
     if (mounted) setState(() {});
@@ -524,6 +539,8 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
     'music': _music?.toJson(),
     'titles': [for (final title in _titles) title.toJson()],
     'export': _exportPreset.toJson(),
+    'subtitles': [for (final line in _subtitles) line.toJson()],
+    'burn_subtitles': _burnSubtitles,
   };
 
   /// Rebuild the editor from a snapshot. Returns file names of clips whose
@@ -581,6 +598,13 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
       }
     }
     _exportPreset = ExportPreset.fromJson(snapshot['export']);
+    _subtitles
+      ..clear()
+      ..addAll([
+        for (final raw in (snapshot['subtitles'] as List?) ?? const [])
+          ?SubtitleLine.fromJson(raw),
+      ]);
+    _burnSubtitles = snapshot['burn_subtitles'] != false;
     return missing;
   }
 
@@ -678,6 +702,10 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
     'music': ?_music?.toExportJson(),
     'titles': [for (final title in _titles) title.toExportJson()],
     'settings': _exportPreset.toJson(),
+    'subtitles': [
+      if (_burnSubtitles)
+        for (final line in _subtitles) line.toJson(),
+    ],
   };
 
   // --------------------------------------------------------------------------
@@ -954,6 +982,137 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
         audioDurationSeconds: audio.durationSeconds,
       );
     });
+  }
+
+  // --------------------------------------------------------------------------
+  // Subtitles (offline Whisper)
+  // --------------------------------------------------------------------------
+
+  void _setSubtitleStatus(String message, {bool isError = false}) {
+    if (!mounted) return;
+    setState(() {
+      _subtitleStatus = message;
+      _subtitleStatusIsError = isError;
+    });
+  }
+
+  Future<void> _generateSubtitles() async {
+    if (_subtitlesBusy || _timeline.isEmpty) return;
+    if (_timeline.any((clip) => !_isValidTrim(clip))) {
+      _setSubtitleStatus('Correct the trim values first.', isError: true);
+      return;
+    }
+    setState(() {
+      _subtitlesBusy = true;
+      _subtitleStatus = '';
+    });
+    try {
+      final response = await _client
+          .post(
+            ApiConfig.subtitlesTranscribeUri,
+            headers: const {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'clips': _exportRequestBody()['clips'],
+              'language': _subtitleLanguage,
+            }),
+          )
+          .timeout(const Duration(minutes: 31));
+      if (response.statusCode != 200) {
+        throw _MediaRequestException(_responseError(response));
+      }
+      final decoded = jsonDecode(response.body);
+      if (decoded is! Map<String, dynamic> || decoded['cues'] is! List) {
+        throw const FormatException('Unexpected subtitles response.');
+      }
+      final lines = [
+        for (final raw in decoded['cues'] as List) ?SubtitleLine.fromJson(raw),
+      ];
+      if (!mounted) return;
+      _edit(() {
+        _subtitles
+          ..clear()
+          ..addAll(lines);
+      });
+      _setSubtitleStatus(
+        lines.isEmpty
+            ? 'Whisper heard no speech in this movie.'
+            : 'Made ${lines.length} subtitle line(s) in ${decoded['seconds_taken']} s. '
+                  'Check them, then export or download the .srt.',
+        isError: lines.isEmpty,
+      );
+    } on _MediaRequestException catch (error) {
+      _setSubtitleStatus(error.message, isError: true);
+    } on http.ClientException {
+      _setSubtitleStatus('Could not reach the backend.', isError: true);
+    } on TimeoutException {
+      _setSubtitleStatus('Making subtitles took too long.', isError: true);
+    } on FormatException {
+      _setSubtitleStatus(
+        'The backend returned an unreadable reply.',
+        isError: true,
+      );
+    } finally {
+      if (mounted) setState(() => _subtitlesBusy = false);
+    }
+  }
+
+  Future<void> _downloadSrt() async {
+    try {
+      final response = await _client
+          .post(
+            ApiConfig.subtitlesSrtUri,
+            headers: const {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'cues': [for (final line in _subtitles) line.toJson()],
+            }),
+          )
+          .timeout(const Duration(seconds: 30));
+      if (response.statusCode != 201) {
+        throw _MediaRequestException(_responseError(response));
+      }
+      final url =
+          (jsonDecode(response.body) as Map<String, dynamic>)['download_url'];
+      if (url is! String) throw const FormatException('No download link.');
+      final opened = await launchUrl(
+        ApiConfig.resolve(url),
+        mode: LaunchMode.externalApplication,
+      );
+      _setSubtitleStatus(
+        opened
+            ? 'Subtitle file (.srt) downloaded.'
+            : 'The .srt file could not be opened.',
+        isError: !opened,
+      );
+    } on _MediaRequestException catch (error) {
+      _setSubtitleStatus(error.message, isError: true);
+    } on PlatformException {
+      _setSubtitleStatus('The .srt file could not be opened.', isError: true);
+    } on http.ClientException {
+      _setSubtitleStatus('Could not reach the backend.', isError: true);
+    } on TimeoutException {
+      _setSubtitleStatus('Saving the .srt timed out.', isError: true);
+    } on FormatException {
+      _setSubtitleStatus(
+        'The backend returned an unreadable reply.',
+        isError: true,
+      );
+    }
+  }
+
+  void _addSubtitleLine() {
+    final last = _subtitles.isEmpty
+        ? 0.0
+        : _subtitles.map((l) => l.endSeconds).reduce((a, b) => a > b ? a : b);
+    final start = last < _movieSeconds ? last : 0.0;
+    _edit(
+      () => _subtitles.add(
+        SubtitleLine(
+          startSeconds: start,
+          endSeconds: start + 2,
+          text: 'New line',
+        ),
+      ),
+    );
   }
 
   // --------------------------------------------------------------------------
@@ -2556,6 +2715,23 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
                       () => _titles.removeWhere((t) => t.id == title.id),
                     ),
                   ),
+                  SubtitlesPanel(
+                    lines: _subtitles,
+                    language: _subtitleLanguage,
+                    burnIn: _burnSubtitles,
+                    busy: _subtitlesBusy,
+                    status: _subtitleStatus,
+                    statusIsError: _subtitleStatusIsError,
+                    enabled: _timeline.isNotEmpty,
+                    onLanguage: (value) =>
+                        setState(() => _subtitleLanguage = value),
+                    onGenerate: () => unawaited(_generateSubtitles()),
+                    onDownload: () => unawaited(_downloadSrt()),
+                    onAddLine: _addSubtitleLine,
+                    onBurnIn: (value) => _edit(() => _burnSubtitles = value),
+                    onDelete: (line) => _edit(() => _subtitles.remove(line)),
+                    actions: _editActions,
+                  ),
                   _buildMovieBrainPanel(),
                   _buildAutomaticEditingPanel(),
                   _buildExportPanel(),
@@ -2672,7 +2848,8 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
             Text(
               'MP4 · H.264 · AAC · 24 fps · ${_exportPreset.label}'
               '${_music != null ? ' · with music' : ''}'
-              '${_titles.isNotEmpty ? ' · ${_titles.length} title(s)' : ''}',
+              '${_titles.isNotEmpty ? ' · ${_titles.length} title(s)' : ''}'
+              '${_burnSubtitles && _subtitles.isNotEmpty ? ' · subtitles burned in' : ''}',
               key: const Key('exportSummary'),
             ),
             if (isRunning && job != null) ...[

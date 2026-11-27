@@ -357,3 +357,54 @@ String formatBytes(int bytes) {
   if (bytes >= 1024) return '${(bytes / 1024).toStringAsFixed(0)} KB';
   return '$bytes bytes';
 }
+
+/// One subtitle line, in movie time.
+class SubtitleLine {
+  SubtitleLine({
+    required this.startSeconds,
+    required this.endSeconds,
+    required this.text,
+  });
+
+  double startSeconds;
+  double endSeconds;
+  String text;
+
+  Map<String, dynamic> toJson() => {
+    'start_seconds': startSeconds,
+    'end_seconds': endSeconds,
+    'text': text,
+  };
+
+  static SubtitleLine? fromJson(Object? json) {
+    if (json is! Map<String, dynamic>) return null;
+    final start = json['start_seconds'];
+    final end = json['end_seconds'];
+    final text = json['text'];
+    if (start is! num || end is! num || text is! String || text.trim().isEmpty) {
+      return null;
+    }
+    if (end <= start) return null;
+    return SubtitleLine(
+      startSeconds: start.toDouble(),
+      endSeconds: end.toDouble(),
+      text: text,
+    );
+  }
+}
+
+/// Languages offered for offline subtitles (Whisper "base" is multilingual).
+const subtitleLanguages = <String, String>{
+  'auto': 'Detect automatically',
+  'en': 'English',
+  'ta': 'Tamil',
+  'hi': 'Hindi',
+  'te': 'Telugu',
+  'ml': 'Malayalam',
+  'kn': 'Kannada',
+  'es': 'Spanish',
+  'fr': 'French',
+  'de': 'German',
+  'ja': 'Japanese',
+  'zh': 'Chinese',
+};

@@ -759,6 +759,7 @@ def _run_export_job(
         settings = studio.ExportSettings.model_validate(extras.get("settings") or {})
         titles = [studio.ExportTitle.model_validate(t) for t in extras.get("titles") or []]
         music = extras.get("music")
+        subtitles = [studio.SubtitleCue.model_validate(c) for c in extras.get("subtitles") or []]
         export_clips = [
             studio.ExportClip.model_validate(
                 {k: v for k, v in clip.items() if k not in {"source_path", "has_audio"}}
@@ -769,7 +770,7 @@ def _run_export_job(
         fades = studio.effective_fades(export_clips)
         crossfades = studio.crossfade_lengths(export_clips)
         expected_duration = total_duration - sum(crossfades)
-        final_pass = bool(titles) or music is not None
+        final_pass = bool(titles) or bool(subtitles) or music is not None
         # Share of the progress bar for the clip pass; the rest is joining
         # and the titles/music pass.
         clip_share = 70 if final_pass or any(crossfades) else 89
@@ -910,12 +911,22 @@ def _run_export_job(
         result_path = combined_path
         if final_pass:
             final_start = join_start + join_share
-            set_progress(final_start, "Adding titles and music")
+            set_progress(final_start, "Adding titles, subtitles and music")
             font = studio.find_font_file()
             font_name = None
             if font is not None and titles:
                 shutil.copy2(font, work_directory / "font.ttf")
                 font_name = "font.ttf"
+            subtitle_filter = None
+            if subtitles:
+                (work_directory / "subs.srt").write_text(
+                    studio.to_srt(subtitles), encoding="utf-8"
+                )
+                fonts = work_directory / "fonts"
+                fonts.mkdir(exist_ok=True)
+                if font is not None:
+                    shutil.copy2(font, fonts / font.name)
+                subtitle_filter = studio.subtitles_filter(height)
             for index, title in enumerate(titles):
                 (work_directory / f"title_{index}.txt").write_text(title.text, encoding="utf-8")
             command = _ffmpeg_base(ffmpeg_path) + ["-i", combined_path.name]
@@ -934,7 +945,13 @@ def _run_export_job(
                 [
                     "-filter_complex",
                     studio.final_pass_filter(
-                        titles, music_model, expected_duration, music_length, height, font_name
+                        titles,
+                        music_model,
+                        expected_duration,
+                        music_length,
+                        height,
+                        font_name,
+                        subtitle_filter,
                     ),
                     "-map",
                     "[vout]",
@@ -1825,6 +1842,11 @@ def create_export(
     extras: dict[str, Any] = {
         "settings": request.settings.model_dump(),
         "titles": [],
+        "subtitles": [
+            cue.model_dump()
+            for cue in request.subtitles
+            if cue.start_seconds < movie_length
+        ],
     }
     for title in request.titles:
         if title.start_seconds >= movie_length:
@@ -2127,3 +2149,138 @@ def get_project(project_id: str):
         raise HTTPException(status_code=404, detail="Project not found.") from None
     except (OSError, ValueError):
         raise HTTPException(status_code=422, detail="The project file is damaged or not a Movie Studio project.") from None
+
+
+# ---------------------------------------------------------------------------
+# Subtitles: offline Whisper (whisper.cpp, free) and .srt download
+# ---------------------------------------------------------------------------
+
+WHISPER_LOCK = threading.Lock()
+WHISPER_TIMEOUT_SECONDS = 30 * 60
+SRT_MAX_AGE_SECONDS = 24 * 60 * 60
+
+
+def _resolve_timeline(clips: list[studio.ExportClip]) -> list[dict[str, Any]]:
+    if not clips or len(clips) > MAX_EXPORT_CLIPS:
+        raise HTTPException(status_code=422, detail=f"Select between 1 and {MAX_EXPORT_CLIPS} clips.")
+    resolved = []
+    for clip in clips:
+        if clip.end_seconds <= clip.start_seconds:
+            raise HTTPException(status_code=422, detail="Each clip must have a valid start and end trim range.")
+        asset, source_path = _load_export_source(clip.asset_id)
+        if clip.end_seconds > asset.duration_seconds + 0.01:
+            raise HTTPException(status_code=422, detail=f"The trim range for {asset.filename} exceeds its duration.")
+        resolved.append(
+            {
+                **clip.model_dump(),
+                "source_path": source_path,
+                "has_audio": asset.audio_codec is not None,
+            }
+        )
+    return resolved
+
+
+@app.get("/subtitles/status")
+def subtitles_status():
+    paths = studio.whisper_paths()
+    return {
+        "available": paths is not None,
+        "model": paths[1].name if paths else None,
+        "message": (
+            "Offline subtitles are ready."
+            if paths
+            else "Offline subtitles need whisper.cpp: set WHISPER_CLI_PATH and WHISPER_MODEL_PATH (see README)."
+        ),
+    }
+
+
+@app.post("/subtitles/transcribe")
+def transcribe_subtitles(request: studio.TranscribeRequest):
+    """Make subtitles for the movie's sound with Whisper, offline on the CPU.
+    Nothing is changed; the app shows the lines for editing first."""
+    paths = studio.whisper_paths()
+    if paths is None:
+        raise HTTPException(status_code=503, detail=subtitles_status()["message"])
+    cli_path, model_path = paths
+    clips = _resolve_timeline(request.clips)
+    if sum(c["end_seconds"] - c["start_seconds"] for c in clips) > MAX_EXPORT_DURATION_SECONDS:
+        raise HTTPException(status_code=422, detail="Subtitles can be made for up to 10 minutes of video.")
+    try:
+        ffmpeg_path = _media_engine_path("FFMPEG_PATH")
+    except MediaEngineUnavailable:
+        raise HTTPException(status_code=503, detail="FFmpeg is unavailable. Configure FFMPEG_PATH.") from None
+    if not WHISPER_LOCK.acquire(blocking=False):
+        raise HTTPException(status_code=409, detail="Subtitles are already being made. Wait for them to finish.")
+    work = None
+    started = time.monotonic()
+    try:
+        work = Path(tempfile.mkdtemp(prefix=".work-", dir=str(_temp_root())))
+        crossfades = studio.crossfade_lengths(request.clips)
+        audio = subprocess.run(
+            _ffmpeg_base(ffmpeg_path) + studio.transcription_audio_args(clips, crossfades, "speech.wav"),
+            cwd=work, capture_output=True, text=True, timeout=FFMPEG_TIMEOUT_SECONDS * 5, check=False,
+        )
+        if audio.returncode != 0 or not (work / "speech.wav").is_file():
+            logger.error("Subtitle audio failed: %s", audio.stderr[-2000:])
+            raise HTTPException(status_code=422, detail="The clips' sound could not be prepared for subtitles.")
+        whisper = subprocess.run(
+            [
+                str(cli_path), "-m", str(model_path), "-f", "speech.wav",
+                "-l", request.language, "-t", str(max(1, min(4, os.cpu_count() or 2))),
+                "-osrt", "-of", "speech", "-np",
+            ],
+            cwd=work, capture_output=True, text=True, encoding="utf-8", errors="replace",
+            timeout=WHISPER_TIMEOUT_SECONDS, check=False,
+        )
+        srt_path = work / "speech.srt"
+        if whisper.returncode != 0 or not srt_path.is_file():
+            logger.error("Whisper failed: %s", whisper.stderr[-2000:])
+            raise HTTPException(status_code=502, detail="Whisper could not make subtitles for this audio.")
+        cues = studio.parse_srt(srt_path.read_text(encoding="utf-8", errors="replace"))
+        return {
+            "cues": [c.model_dump() for c in cues],
+            "language": request.language,
+            "model": model_path.name,
+            "seconds_taken": round(time.monotonic() - started, 1),
+        }
+    except subprocess.TimeoutExpired:
+        raise HTTPException(status_code=504, detail="Making subtitles took too long. Try a shorter movie.") from None
+    except OSError:
+        logger.exception("Subtitle job failed")
+        raise HTTPException(status_code=503, detail="Whisper or FFmpeg could not start.") from None
+    finally:
+        if work is not None:
+            shutil.rmtree(work, ignore_errors=True)
+        WHISPER_LOCK.release()
+
+
+def _srt_dir() -> Path:
+    directory = _temp_root() / "srt"
+    directory.mkdir(parents=True, exist_ok=True)
+    now = time.time()
+    for old in directory.glob("*.srt"):
+        try:
+            if now - old.stat().st_mtime > SRT_MAX_AGE_SECONDS:
+                old.unlink()
+        except OSError:
+            pass
+    return directory
+
+
+@app.post("/subtitles/srt", status_code=201)
+def create_srt(request: studio.SrtRequest):
+    if not request.cues:
+        raise HTTPException(status_code=422, detail="There are no subtitles to save.")
+    file_id = uuid.uuid4().hex
+    (_srt_dir() / f"{file_id}.srt").write_text(studio.to_srt(request.cues), encoding="utf-8")
+    return {"id": file_id, "download_url": f"/subtitles/srt/{file_id}"}
+
+
+@app.get("/subtitles/srt/{file_id}")
+def download_srt(file_id: str):
+    if not re.fullmatch(r"[0-9a-f]{32}", file_id):
+        raise HTTPException(status_code=404, detail="Subtitle file not found.")
+    path = _srt_dir() / f"{file_id}.srt"
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="Subtitle file not found.")
+    return FileResponse(path, media_type="application/x-subrip", filename="MovieStudio-subtitles.srt")

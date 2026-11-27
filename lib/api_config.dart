@@ -75,6 +75,11 @@ abstract final class ApiConfig {
   static Uri projectUri(String projectId) =>
       Uri.parse('$baseUrl/projects/$projectId');
 
+  static Uri get subtitlesTranscribeUri =>
+      Uri.parse('$baseUrl/subtitles/transcribe');
+
+  static Uri get subtitlesSrtUri => Uri.parse('$baseUrl/subtitles/srt');
+
   static Uri get exportCollectionUri => Uri.parse('$baseUrl/exports');
 
   static Uri exportStatusUri(String jobId) =>
