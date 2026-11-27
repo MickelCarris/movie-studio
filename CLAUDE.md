@@ -136,6 +136,30 @@ them in shells started earlier. Backend temp: `D:\movie_studio\temp`
 - Flutter: `flutter test` — 123 pass, 1 skipped (web-only).
 - `flutter analyze`: 0 errors, 0 warnings, 19 infos. `flutter build web` OK.
 
+## Cloud development (Claude Code on the web)
+**Rule: cloud = code and mocked tests; laptop = final tests with the real
+Ollama, Whisper and FFmpeg.** Never report a feature as verified from the
+cloud alone. Real-AI and real-Whisper checks always go in `LAPTOP_TEST.md`.
+
+Setup (Linux container, ~2 min first time; `scripts/cloud_setup.sh`, safe to rerun):
+1. FFmpeg: Ubuntu's `ffmpeg` (6.x). It has **libx264, not libopenh264**; the
+   backend prefers libopenh264 (laptop) and falls back to libx264
+   (`main._verify_export_encoders`).
+2. Flutter 3.50.1 (Dart 3.14) in `/opt/flutter`, linked into `/usr/local/bin`.
+3. `pip install -r backend/requirements-dev.txt`, then `flutter pub get`.
+4. Environment setup script: `if [ -f movie-studio/scripts/cloud_setup.sh ]; then bash movie-studio/scripts/cloud_setup.sh; fi`
+
+Run tests in the cloud:
+- `FFMPEG_PATH=/usr/bin/ffmpeg FFPROBE_PATH=/usr/bin/ffprobe python3 -m unittest discover -s backend -p "test*.py"`
+  (without the two variables the real-FFmpeg tests skip).
+- `flutter test`; the web-only test: `CHROME_EXECUTABLE=/usr/bin/google-chrome flutter test --platform chrome test/character_studio_web_test.dart`.
+- What runs where: everything runs in the cloud except **Whisper** (no
+  whisper.cpp/model; the speech test also needs the Windows voice) and
+  **Ollama** (mocked/simulated AI only; `backend/brain_live_check.py` is laptop-only).
+- GitHub downloads outside this repo are blocked, so the laptop's BtbN FFmpeg
+  build can't be fetched here. Cloud has 4 cores / 15 GB; the laptop has 2 / 8 GB,
+  so CPU-heavy defaults must be tuned for the laptop, not the cloud.
+
 ## Backups
 `D:\MovieStudio_Backups\movie_studio_20261127_221245_before` (untouched
 original), `Before_Night_2026-11-27`, `After_Night_2026-11-27`,
