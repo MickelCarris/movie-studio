@@ -68,6 +68,13 @@ abstract final class ApiConfig {
   static Uri mediaAnalyzeUri(String assetId, {required String style}) =>
       Uri.parse('$baseUrl/media/$assetId/analyze?style=$style');
 
+  static Uri get audioCollectionUri => Uri.parse('$baseUrl/audio');
+
+  static Uri get projectCollectionUri => Uri.parse('$baseUrl/projects');
+
+  static Uri projectUri(String projectId) =>
+      Uri.parse('$baseUrl/projects/$projectId');
+
   static Uri get exportCollectionUri => Uri.parse('$baseUrl/exports');
 
   static Uri exportStatusUri(String jobId) =>

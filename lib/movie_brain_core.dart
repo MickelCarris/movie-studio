@@ -26,7 +26,16 @@ enum ExecutionStatus {
 }
 
 /// Which capability module a step targets.
-enum BrainModule { story, character, editor, autoEdit, export, timeline, shotlist }
+enum BrainModule {
+  story,
+  character,
+  editor,
+  autoEdit,
+  export,
+  timeline,
+  shotlist,
+  project,
+}
 
 extension BrainModuleName on BrainModule {
   String get label {
@@ -45,6 +54,8 @@ extension BrainModuleName on BrainModule {
         return 'timeline';
       case BrainModule.shotlist:
         return 'shotlist';
+      case BrainModule.project:
+        return 'project';
     }
   }
 }
@@ -477,6 +488,35 @@ class BrainTimelineStep extends BrainStep {
       music: music,
       text: text,
       durationSeconds: durationSeconds,
+      requiresApproval: requiresApproval,
+      status: status ?? this.status,
+    );
+  }
+}
+
+/// Project edits: sound, music, fades, titles, credits, transitions, export
+/// format, undo and redo. [op] is the backend action name (e.g. 'fade') and
+/// [args] its checked fields, applied by the editor through one callback.
+class BrainProjectEditStep extends BrainStep {
+  final String op;
+  final Map<String, dynamic> args;
+
+  const BrainProjectEditStep({
+    required super.id,
+    required super.description,
+    required this.op,
+    this.args = const {},
+    super.requiresApproval = true,
+    super.status,
+  }) : super(module: BrainModule.project);
+
+  @override
+  BrainProjectEditStep copyWith({ExecutionStatus? status}) {
+    return BrainProjectEditStep(
+      id: id,
+      description: description,
+      op: op,
+      args: args,
       requiresApproval: requiresApproval,
       status: status ?? this.status,
     );

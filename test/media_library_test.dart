@@ -106,10 +106,25 @@ void main() {
 
     expect(find.text('MP4 export is ready to download.'), findsOneWidget);
     expect(find.text('Download MP4'), findsOneWidget);
-    expect(submitted?['clips'], [
-      {'asset_id': 'b' * 32, 'start_seconds': 1.0, 'end_seconds': 2.5},
-      {'asset_id': 'a' * 32, 'start_seconds': 0.0, 'end_seconds': 5.0},
-    ]);
+    final clips = (submitted?['clips'] as List).cast<Map<String, dynamic>>();
+    expect(
+      clips.map((c) => {
+            'asset_id': c['asset_id'],
+            'start_seconds': c['start_seconds'],
+            'end_seconds': c['end_seconds'],
+          }),
+      [
+        {'asset_id': 'b' * 32, 'start_seconds': 1.0, 'end_seconds': 2.5},
+        {'asset_id': 'a' * 32, 'start_seconds': 0.0, 'end_seconds': 5.0},
+      ],
+    );
+    // Untouched clips export with normal sound, no fades and plain cuts.
+    expect(clips.first['volume_percent'], 100);
+    expect(clips.first['muted'], false);
+    expect(clips.first['transition'], 'cut');
+    expect(submitted?['titles'], isEmpty);
+    expect(submitted?.containsKey('music'), isFalse);
+    expect(submitted?['settings'], {'resolution': '720p', 'aspect': '16:9', 'fit': 'pad'});
   });
 }
 

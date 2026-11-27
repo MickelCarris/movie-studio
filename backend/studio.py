@@ -1,0 +1,460 @@
+"""Editing features on top of the basic export: music, per-clip volume and
+fades, titles and credits, transitions, YouTube presets, and saved projects.
+
+Everything here is plain FFmpeg (free, offline). The functions that build
+FFmpeg arguments are pure so they can be tested without running FFmpeg.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Literal
+
+from pydantic import BaseModel, Field, field_validator
+
+SUPPORTED_AUDIO_EXTENSIONS = {".mp3", ".wav", ".m4a", ".aac", ".ogg", ".oga", ".flac", ".opus", ".wma"}
+MAX_TITLES = 30
+MAX_TITLE_CHARS = 400
+MAX_FADE_SECONDS = 10.0
+MAX_TRANSITION_SECONDS = 3.0
+MAX_PROJECT_BYTES = 2_000_000
+EXPORT_FPS = 24
+
+# --------------------------------------------------------------------------
+# Export request
+# --------------------------------------------------------------------------
+
+Transition = Literal["cut", "crossfade", "fade_black"]
+Resolution = Literal["720p", "1080p"]
+Aspect = Literal["16:9", "9:16"]
+Fit = Literal["pad", "crop"]
+
+
+class ExportClip(BaseModel):
+    asset_id: str
+    start_seconds: float = Field(ge=0)
+    end_seconds: float = Field(gt=0)
+    volume_percent: float = Field(default=100, ge=0, le=200)
+    muted: bool = False
+    fade_in_seconds: float = Field(default=0, ge=0, le=MAX_FADE_SECONDS)
+    fade_out_seconds: float = Field(default=0, ge=0, le=MAX_FADE_SECONDS)
+    # How this clip joins the NEXT clip. Ignored on the last clip.
+    transition: Transition = "cut"
+    transition_seconds: float = Field(default=0.5, ge=0.1, le=MAX_TRANSITION_SECONDS)
+
+
+class ExportMusic(BaseModel):
+    audio_id: str
+    start_seconds: float = Field(default=0, ge=0)  # movie time the music starts
+    end_seconds: float | None = Field(default=None, gt=0)  # None = end of movie
+    volume_percent: float = Field(default=60, ge=0, le=200)
+    fade_in_seconds: float = Field(default=0, ge=0, le=MAX_FADE_SECONDS)
+    fade_out_seconds: float = Field(default=2, ge=0, le=MAX_FADE_SECONDS)
+    loop: bool = True
+
+
+HEX_COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
+
+
+class ExportTitle(BaseModel):
+    text: str = Field(min_length=1, max_length=MAX_TITLE_CHARS)
+    start_seconds: float = Field(default=0, ge=0)
+    duration_seconds: float = Field(default=3, gt=0, le=120)
+    position: Literal["top", "center", "bottom"] = "center"
+    size: Literal["small", "medium", "large"] = "medium"
+    color: str = "#FFFFFF"
+    fade_seconds: float = Field(default=0.5, ge=0, le=5)
+    kind: Literal["title", "credits"] = "title"
+
+    @field_validator("color")
+    @classmethod
+    def _check_color(cls, value: str) -> str:
+        if not HEX_COLOR.match(value):
+            raise ValueError("Colour must look like #FFFFFF.")
+        return value.upper()
+
+    @field_validator("text")
+    @classmethod
+    def _check_text(cls, value: str) -> str:
+        cleaned = "".join(ch for ch in value if ch.isprintable() or ch == "\n").strip()
+        if not cleaned:
+            raise ValueError("Title text is empty.")
+        return cleaned
+
+
+class ExportSettings(BaseModel):
+    resolution: Resolution = "720p"
+    aspect: Aspect = "16:9"
+    fit: Fit = "pad"
+
+
+class StudioExportRequest(BaseModel):
+    clips: list[ExportClip]
+    music: ExportMusic | None = None
+    titles: list[ExportTitle] = Field(default_factory=list, max_length=MAX_TITLES)
+    settings: ExportSettings = Field(default_factory=ExportSettings)
+
+
+# --------------------------------------------------------------------------
+# Presets
+# --------------------------------------------------------------------------
+
+
+def frame_size(settings: ExportSettings) -> tuple[int, int]:
+    short = 720 if settings.resolution == "720p" else 1080
+    long = 1280 if settings.resolution == "720p" else 1920
+    return (long, short) if settings.aspect == "16:9" else (short, long)
+
+
+def video_bitrate(settings: ExportSettings) -> str:
+    return "3M" if settings.resolution == "720p" else "6M"
+
+
+def scale_filter(settings: ExportSettings) -> str:
+    """Fit any source into the frame: 'pad' adds bars, 'crop' fills and trims
+    the edges (centred, so the middle of the picture stays safe)."""
+    width, height = frame_size(settings)
+    if settings.fit == "crop":
+        fit = (
+            f"scale={width}:{height}:force_original_aspect_ratio=increase,"
+            f"crop={width}:{height}"
+        )
+    else:
+        fit = (
+            f"scale={width}:{height}:force_original_aspect_ratio=decrease,"
+            f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2"
+        )
+    return f"{fit},setsar=1,fps={EXPORT_FPS},format=yuv420p"
+
+
+# --------------------------------------------------------------------------
+# Per-clip audio and video effects
+# --------------------------------------------------------------------------
+
+
+def effective_fades(clips: list[ExportClip]) -> list[tuple[float, float]]:
+    """(fade_in, fade_out) per clip, including fade-to-black transitions,
+    clamped so fades never overlap inside a short clip."""
+    fades = []
+    for index, clip in enumerate(clips):
+        fade_in = clip.fade_in_seconds
+        fade_out = clip.fade_out_seconds
+        if index > 0 and clips[index - 1].transition == "fade_black":
+            fade_in = max(fade_in, clips[index - 1].transition_seconds / 2)
+        if index < len(clips) - 1 and clip.transition == "fade_black":
+            fade_out = max(fade_out, clip.transition_seconds / 2)
+        duration = clip.end_seconds - clip.start_seconds
+        total = fade_in + fade_out
+        if total > duration and total > 0:
+            scale = duration / total
+            fade_in, fade_out = fade_in * scale, fade_out * scale
+        fades.append((round(fade_in, 3), round(fade_out, 3)))
+    return fades
+
+
+def clip_video_filter(settings: ExportSettings, duration: float, fade_in: float, fade_out: float) -> str:
+    parts = [scale_filter(settings)]
+    if fade_in > 0:
+        parts.append(f"fade=t=in:st=0:d={fade_in:.3f}")
+    if fade_out > 0:
+        parts.append(f"fade=t=out:st={max(duration - fade_out, 0):.3f}:d={fade_out:.3f}")
+    return ",".join(parts)
+
+
+def clip_audio_filter(clip: ExportClip, duration: float, fade_in: float, fade_out: float) -> str:
+    volume = 0.0 if clip.muted else clip.volume_percent / 100
+    parts = ["aresample=48000", f"volume={volume:.3f}"]
+    if fade_in > 0:
+        parts.append(f"afade=t=in:st=0:d={fade_in:.3f}")
+    if fade_out > 0:
+        parts.append(f"afade=t=out:st={max(duration - fade_out, 0):.3f}:d={fade_out:.3f}")
+    parts.append("apad")
+    return ",".join(parts)
+
+
+# --------------------------------------------------------------------------
+# Joining clips: plain cuts (fast copy) or crossfades (re-encode)
+# --------------------------------------------------------------------------
+
+
+def needs_crossfade(clips: list[ExportClip]) -> bool:
+    return any(c.transition == "crossfade" for c in clips[:-1])
+
+
+def crossfade_lengths(clips: list[ExportClip]) -> list[float]:
+    """Crossfade length into the next clip (0 for cuts / fade to black),
+    limited to just under half of the shorter neighbouring clip."""
+    lengths = []
+    for index, clip in enumerate(clips[:-1]):
+        if clip.transition != "crossfade":
+            lengths.append(0.0)
+            continue
+        nxt = clips[index + 1]
+        shortest = min(clip.end_seconds - clip.start_seconds, nxt.end_seconds - nxt.start_seconds)
+        lengths.append(round(min(clip.transition_seconds, shortest * 0.45), 3))
+    return lengths
+
+
+def movie_duration(clips: list[ExportClip]) -> float:
+    total = sum(c.end_seconds - c.start_seconds for c in clips)
+    return total - sum(crossfade_lengths(clips))
+
+
+def join_filter(durations: list[float], crossfades: list[float]) -> str:
+    """filter_complex joining inputs 0..n-1 (all normalised alike)."""
+    parts = []
+    for index in range(len(durations)):
+        parts.append(f"[{index}:v]settb=AVTB,fps={EXPORT_FPS}[v{index}]")
+        parts.append(f"[{index}:a]asettb=AVTB[a{index}]")
+    video, audio = "v0", "a0"
+    length = durations[0]
+    for index in range(1, len(durations)):
+        fade = crossfades[index - 1]
+        out_v, out_a = f"vj{index}", f"aj{index}"
+        if fade > 0:
+            parts.append(
+                f"[{video}][v{index}]xfade=transition=fade:duration={fade:.3f}:"
+                f"offset={max(length - fade, 0):.3f}[{out_v}]"
+            )
+            parts.append(f"[{audio}][a{index}]acrossfade=d={fade:.3f}[{out_a}]")
+            length += durations[index] - fade
+        else:
+            parts.append(f"[{video}][{audio}][v{index}][a{index}]concat=n=2:v=1:a=1[{out_v}][{out_a}]")
+            length += durations[index]
+        video, audio = out_v, out_a
+    parts.append(f"[{video}]null[vout]")
+    parts.append(f"[{audio}]anull[aout]")
+    return ";".join(parts)
+
+
+# --------------------------------------------------------------------------
+# Titles and music (final pass over the joined movie)
+# --------------------------------------------------------------------------
+
+TITLE_SIZE = {"small": 0.045, "medium": 0.07, "large": 0.1}
+CREDITS_SIZE = 0.045
+
+
+def _alpha_expression(start: float, end: float, fade: float) -> str:
+    if fade <= 0:
+        return "1"
+    fade = min(fade, (end - start) / 2)
+    return (
+        f"if(lt(t,{start:.3f}),0,if(lt(t,{start + fade:.3f}),(t-{start:.3f})/{fade:.3f},"
+        f"if(lt(t,{end - fade:.3f}),1,if(lt(t,{end:.3f}),({end:.3f}-t)/{fade:.3f},0))))"
+    )
+
+
+def title_filter(title: ExportTitle, index: int, frame_height: int, font_file: str | None) -> str:
+    """drawtext for one title. The text is read from title_<index>.txt in the
+    work folder, so no user text ever has to be escaped into the filter."""
+    start = title.start_seconds
+    end = start + title.duration_seconds
+    if title.kind == "credits":
+        size = max(12, int(frame_height * CREDITS_SIZE))
+        # Scroll from below the frame to above it over the duration.
+        y = f"h-(t-{start:.3f})/{title.duration_seconds:.3f}*(h+text_h)"
+    else:
+        size = max(12, int(frame_height * TITLE_SIZE[title.size]))
+        y = {
+            "top": "h*0.08",
+            "center": "(h-text_h)/2",
+            "bottom": "h*0.88-text_h",
+        }[title.position]
+    options = [
+        f"textfile=title_{index}.txt",
+        "reload=0",
+        f"fontsize={size}",
+        f"fontcolor=0x{title.color[1:]}",
+        "line_spacing=8",
+        "x=(w-text_w)/2",
+        f"y={y}",
+        "shadowcolor=black@0.7",
+        "shadowx=2",
+        "shadowy=2",
+        f"alpha='{_alpha_expression(start, end, title.fade_seconds if title.kind == 'title' else 0)}'",
+        f"enable='between(t,{start:.3f},{end:.3f})'",
+    ]
+    if font_file:
+        options.insert(0, f"fontfile={font_file}")
+    return "drawtext=" + ":".join(options)
+
+
+def music_filter(music: ExportMusic, movie_length: float, music_length: float) -> tuple[str, float]:
+    """Filter for input 1 (the music) producing [m]; returns (filter, seconds
+    of music actually placed). The caller loops the input if music.loop."""
+    start = min(music.start_seconds, movie_length)
+    end = min(music.end_seconds or movie_length, movie_length)
+    span = max(end - start, 0.0)
+    if not music.loop:
+        span = min(span, music_length)
+    fade_in = min(music.fade_in_seconds, span / 2)
+    fade_out = min(music.fade_out_seconds, span / 2)
+    delay_ms = int(round(start * 1000))
+    parts = [
+        f"atrim=0:{span:.3f}",
+        "asetpts=N/SR/TB",
+        "aresample=48000",
+        "aformat=channel_layouts=stereo",
+        f"volume={music.volume_percent / 100:.3f}",
+    ]
+    if fade_in > 0:
+        parts.append(f"afade=t=in:st=0:d={fade_in:.3f}")
+    if fade_out > 0:
+        parts.append(f"afade=t=out:st={max(span - fade_out, 0):.3f}:d={fade_out:.3f}")
+    if delay_ms > 0:
+        parts.append(f"adelay={delay_ms}|{delay_ms}")
+    return f"[1:a]{','.join(parts)}[m]", span
+
+
+def final_pass_filter(
+    titles: list[ExportTitle],
+    music: ExportMusic | None,
+    movie_length: float,
+    music_length: float,
+    frame_height: int,
+    font_file: str | None,
+) -> str:
+    parts = []
+    video_chain = [title_filter(t, i, frame_height, font_file) for i, t in enumerate(titles)]
+    parts.append(f"[0:v]{','.join(video_chain) if video_chain else 'null'}[vout]")
+    if music is not None:
+        music_part, _ = music_filter(music, movie_length, music_length)
+        parts.append(music_part)
+        parts.append("[0:a][m]amix=inputs=2:duration=first:normalize=0:dropout_transition=0[aout]")
+    else:
+        parts.append("[0:a]anull[aout]")
+    return ";".join(parts)
+
+
+def find_font_file() -> Path | None:
+    """A TrueType font for titles. Windows always has Arial; on other systems
+    FFmpeg's fontconfig default is used."""
+    configured = os.getenv("MOVIE_TITLE_FONT", "").strip()
+    candidates = [Path(configured)] if configured else []
+    windows = Path(os.environ.get("WINDIR", r"C:\Windows")) / "Fonts"
+    candidates += [windows / "arialbd.ttf", windows / "arial.ttf", windows / "segoeui.ttf"]
+    candidates += [Path("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf")]
+    for candidate in candidates:
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+# --------------------------------------------------------------------------
+# Music library (audio files)
+# --------------------------------------------------------------------------
+
+
+class AudioAsset(BaseModel):
+    id: str
+    filename: str
+    file_size_bytes: int
+    duration_seconds: float
+    audio_codec: str
+    created_at: datetime
+
+
+def audio_metadata_from_probe(probe: dict[str, Any]) -> dict[str, Any]:
+    """Pick duration and codec out of ffprobe JSON; ValueError if no audio."""
+    streams = probe.get("streams") or []
+    audio = next((s for s in streams if s.get("codec_type") == "audio"), None)
+    if audio is None or not audio.get("codec_name"):
+        raise ValueError("no audio stream")
+    duration = float((probe.get("format") or {}).get("duration") or audio.get("duration") or 0)
+    if not duration > 0:
+        raise ValueError("no duration")
+    return {"duration_seconds": round(duration, 3), "audio_codec": str(audio["codec_name"])}
+
+
+# --------------------------------------------------------------------------
+# Saved projects (JSON files on D:)
+# --------------------------------------------------------------------------
+
+PROJECT_ID = re.compile(r"^[0-9a-f]{32}$")
+
+
+def projects_root() -> Path:
+    """Saved projects folder. MOVIE_PROJECTS_DIR, else D:\\MovieStudio\\projects
+    when a D: drive exists, else next to the media library."""
+    configured = os.getenv("MOVIE_PROJECTS_DIR", "").strip()
+    if configured:
+        root = Path(configured).expanduser()
+        if not root.is_absolute():
+            raise OSError("MOVIE_PROJECTS_DIR must be an absolute path")
+    elif os.name == "nt" and Path("D:/").exists():
+        root = Path("D:/MovieStudio/projects")
+    else:
+        root = Path.home() / "Videos" / "MovieStudio" / "projects"
+    root.mkdir(parents=True, exist_ok=True)
+    return root.resolve()
+
+
+class ProjectSummary(BaseModel):
+    id: str
+    name: str
+    updated_at: datetime
+    clip_count: int = 0
+
+
+class SaveProjectRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    project: dict[str, Any]
+
+
+def project_path(project_id: str) -> Path:
+    if not PROJECT_ID.match(project_id):
+        raise FileNotFoundError(project_id)
+    return projects_root() / f"{project_id}.json"
+
+
+def write_project(project_id: str, request: SaveProjectRequest) -> ProjectSummary:
+    data = {
+        "format": "movie-studio-project/1",
+        "id": project_id,
+        "name": request.name.strip(),
+        "updated_at": datetime.now(timezone.utc).isoformat(),
+        "project": request.project,
+    }
+    text = json.dumps(data, ensure_ascii=False, indent=1)
+    if len(text.encode("utf-8")) > MAX_PROJECT_BYTES:
+        raise ValueError("project too large")
+    path = project_path(project_id)
+    temporary = path.with_name(f".{project_id}.tmp")
+    temporary.write_text(text, encoding="utf-8")
+    os.replace(temporary, path)
+    return summary_of(data)
+
+
+def summary_of(data: dict[str, Any]) -> ProjectSummary:
+    project = data.get("project") or {}
+    clips = project.get("timeline") if isinstance(project, dict) else None
+    return ProjectSummary(
+        id=data["id"],
+        name=data.get("name") or "Untitled",
+        updated_at=data["updated_at"],
+        clip_count=len(clips) if isinstance(clips, list) else 0,
+    )
+
+
+def read_project(project_id: str) -> dict[str, Any]:
+    data = json.loads(project_path(project_id).read_text("utf-8"))
+    if not isinstance(data, dict) or data.get("format") != "movie-studio-project/1":
+        raise ValueError("not a project file")
+    return data
+
+
+def list_projects() -> list[ProjectSummary]:
+    summaries = []
+    for path in projects_root().glob("*.json"):
+        if not PROJECT_ID.match(path.stem):
+            continue
+        try:
+            summaries.append(summary_of(read_project(path.stem)))
+        except (OSError, ValueError, KeyError):
+            continue  # skip unreadable files rather than hiding all projects
+    return sorted(summaries, key=lambda s: s.updated_at, reverse=True)

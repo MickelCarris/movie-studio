@@ -25,6 +25,9 @@ import 'movie_brain/brain_ai_client.dart';
 import 'movie_brain/shotlist_adapter.dart';
 import 'movie_brain/timeline_adapter.dart';
 import 'movie_brain_session.dart';
+import 'movie_brain/project_edit_adapter.dart';
+import 'editor/editor_panels.dart';
+import 'editor/project_model.dart';
 
 class MediaLibraryScreen extends StatefulWidget {
   const MediaLibraryScreen({super.key, this.client});
@@ -51,6 +54,22 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen> {
   String? _exportError;
   String? _pollingExportId;
   int _nextTimelineId = 0;
+
+  // Music, titles, export format, undo/redo and saved projects.
+  List<AudioAsset> _audioAssets = [];
+  bool _isUploadingAudio = false;
+  MusicTrack? _music;
+  final List<TitleOverlay> _titles = [];
+  int _nextTitleId = 0;
+  ExportPreset _exportPreset = ExportPreset();
+  final EditHistory _history = EditHistory();
+  bool _historySuspended = false;
+  Map<String, dynamic>? _beforeTrimEdit;
+  bool _trimEditRecorded = false;
+  String? _projectId;
+  String _projectName = 'Untitled project';
+  bool _projectDirty = false;
+  bool _projectBusy = false;
 
   // Movie Brain v1 state.
   final TextEditingController _movieBrainController = TextEditingController();
@@ -100,6 +119,7 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen> {
     _client = widget.client ?? http.Client();
     unawaited(_loadAssets());
     unawaited(_loadExports());
+    unawaited(_loadAudio());
     unawaited(_loadCharacterRepositoryCharacters());
     unawaited(_refreshBrainAiStatus());
     unawaited(_loadSavedProjectContext());
@@ -247,6 +267,7 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen> {
       return;
     }
     setState(() {
+      _recordHistory();
       _timeline.add(_TimelineClip(id: _nextTimelineId++, asset: asset));
       _successMessage = '${asset.filename} added to the edit sequence.';
     });
@@ -254,6 +275,7 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen> {
 
   void _removeFromTimeline(_TimelineClip clip) {
     setState(() {
+      _recordHistory();
       _timeline.removeWhere((item) => item.id == clip.id);
       clip.dispose();
     });
@@ -261,6 +283,7 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen> {
 
   void _reorderTimeline(int oldIndex, int newIndex) {
     setState(() {
+      _recordHistory();
       final clip = _timeline.removeAt(oldIndex);
       _timeline.insert(newIndex, clip);
     });
@@ -309,17 +332,7 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen> {
           .post(
             ApiConfig.exportCollectionUri,
             headers: const {'Content-Type': 'application/json'},
-            body: jsonEncode({
-              'clips': _timeline
-                  .map(
-                    (clip) => {
-                      'asset_id': clip.asset.id,
-                      'start_seconds': double.parse(clip.startController.text),
-                      'end_seconds': double.parse(clip.endController.text),
-                    },
-                  )
-                  .toList(),
-            }),
+            body: jsonEncode(_exportRequestBody()),
           )
           .timeout(const Duration(seconds: 30));
       if (response.statusCode != 202) {
@@ -424,6 +437,760 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen> {
   }
 
   // --------------------------------------------------------------------------
+  // Project state: snapshot / restore, undo / redo
+  // --------------------------------------------------------------------------
+
+  double _clipStart(_TimelineClip clip) =>
+      double.tryParse(clip.startController.text) ?? 0;
+
+  double _clipEnd(_TimelineClip clip) =>
+      double.tryParse(clip.endController.text) ?? clip.asset.durationSeconds;
+
+  /// Length of the finished movie: all trims, minus crossfade overlaps.
+  double get _movieSeconds {
+    var total = 0.0;
+    for (var i = 0; i < _timeline.length; i++) {
+      final clip = _timeline[i];
+      final length = (_clipEnd(clip) - _clipStart(clip)).clamp(
+        0,
+        double.infinity,
+      );
+      total += length;
+      if (i < _timeline.length - 1 &&
+          clip.effects.transition == ClipTransition.crossfade) {
+        final next = _timeline[i + 1];
+        final shortest = [
+          length,
+          _clipEnd(next) - _clipStart(next),
+        ].reduce((a, b) => a < b ? a : b);
+        total -= [
+          clip.effects.transitionSeconds,
+          shortest * 0.45,
+        ].reduce((a, b) => a < b ? a : b).clamp(0, double.infinity);
+      }
+    }
+    return total;
+  }
+
+  /// Everything the user edits, as plain JSON (for undo and project files).
+  Map<String, dynamic> _snapshot() => {
+    'timeline': [
+      for (final clip in _timeline)
+        {
+          'id': clip.id,
+          'asset_id': clip.asset.id,
+          'filename': clip.asset.filename,
+          'start': clip.startController.text,
+          'end': clip.endController.text,
+          'effects': clip.effects.toJson(),
+        },
+    ],
+    'music': _music?.toJson(),
+    'titles': [for (final title in _titles) title.toJson()],
+    'export': _exportPreset.toJson(),
+  };
+
+  /// Rebuild the editor from a snapshot. Returns file names of clips whose
+  /// videos are no longer in the media library (they are left out).
+  List<String> _restore(Map<String, dynamic> snapshot) {
+    final missing = <String>[];
+    for (final clip in _timeline) {
+      clip.dispose();
+    }
+    _timeline.clear();
+    final entries = snapshot['timeline'];
+    var maxId = _nextTimelineId - 1;
+    if (entries is List) {
+      for (final entry in entries.whereType<Map<String, dynamic>>()) {
+        final assetId = entry['asset_id'];
+        final asset = _assets.cast<MediaAsset?>().firstWhere(
+          (a) => a?.id == assetId,
+          orElse: () => null,
+        );
+        if (asset == null) {
+          missing.add('${entry['filename'] ?? assetId}');
+          continue;
+        }
+        final rawId = entry['id'];
+        final id = rawId is int && !_timeline.any((c) => c.id == rawId)
+            ? rawId
+            : ++maxId;
+        if (id > maxId) maxId = id;
+        final effects = entry['effects'];
+        final clip = _TimelineClip(
+          id: id,
+          asset: asset,
+          effects: effects is Map<String, dynamic>
+              ? ClipEffects.fromJson(effects)
+              : ClipEffects(),
+        );
+        final start = entry['start'];
+        final end = entry['end'];
+        if (start != null) clip.startController.text = '$start';
+        if (end != null) clip.endController.text = '$end';
+        _timeline.add(clip);
+      }
+    }
+    _nextTimelineId = maxId + 1;
+
+    _music = MusicTrack.fromJson(snapshot['music']);
+    _titles.clear();
+    final titles = snapshot['titles'];
+    if (titles is List) {
+      for (final raw in titles) {
+        final title = TitleOverlay.fromJson(raw, _nextTitleId);
+        if (title == null) continue;
+        _titles.add(title);
+        if (title.id >= _nextTitleId) _nextTitleId = title.id + 1;
+      }
+    }
+    _exportPreset = ExportPreset.fromJson(snapshot['export']);
+    return missing;
+  }
+
+  /// Save the current state for undo. Call *before* changing anything.
+  void _recordHistory() {
+    _projectDirty = true;
+    if (_historySuspended) return;
+    _history.record(_snapshot());
+    _beforeTrimEdit = null;
+    _trimEditRecorded = false;
+  }
+
+  /// Apply a change as one undo step.
+  void _edit(VoidCallback change) {
+    setState(() {
+      _recordHistory();
+      change();
+    });
+  }
+
+  EditActions get _editActions => EditActions(
+    commit: _edit,
+    begin: () => setState(_recordHistory),
+    live: (change) => setState(() {
+      change();
+      _projectDirty = true;
+    }),
+  );
+
+  /// A trim field got focus: remember the state before typing starts.
+  void _beginTrimEdit() {
+    _beforeTrimEdit = _snapshot();
+    _trimEditRecorded = false;
+  }
+
+  /// Typing in a trim field: the whole edit of that field is one undo step.
+  void _onTrimChanged() {
+    setState(() {
+      final before = _beforeTrimEdit;
+      if (!_trimEditRecorded && before != null && !_historySuspended) {
+        _history.record(before);
+        _trimEditRecorded = true;
+      }
+      _projectDirty = true;
+    });
+  }
+
+  String? _undo() {
+    final previous = _history.undo(_snapshot());
+    if (previous == null) return 'There is nothing to undo.';
+    setState(() {
+      final missing = _restore(previous);
+      _projectDirty = true;
+      _successMessage = missing.isEmpty
+          ? 'Undone.'
+          : 'Undone. Left out clips no longer in the library: ${missing.join(', ')}.';
+    });
+    return null;
+  }
+
+  String? _redo() {
+    final next = _history.redo(_snapshot());
+    if (next == null) return 'There is nothing to redo.';
+    setState(() {
+      final missing = _restore(next);
+      _projectDirty = true;
+      _successMessage = missing.isEmpty
+          ? 'Redone.'
+          : 'Redone. Left out clips no longer in the library: ${missing.join(', ')}.';
+    });
+    return null;
+  }
+
+  void _undoFromUi() {
+    final error = _undo();
+    if (error != null) setState(() => _successMessage = error);
+  }
+
+  void _redoFromUi() {
+    final error = _redo();
+    if (error != null) setState(() => _successMessage = error);
+  }
+
+  /// The export request: trims plus effects, music, titles and the preset.
+  Map<String, dynamic> _exportRequestBody() => {
+    'clips': [
+      for (final clip in _timeline)
+        {
+          'asset_id': clip.asset.id,
+          'start_seconds': double.parse(clip.startController.text),
+          'end_seconds': double.parse(clip.endController.text),
+          ...clip.effects.toJson(),
+        },
+    ],
+    'music': ?_music?.toExportJson(),
+    'titles': [for (final title in _titles) title.toExportJson()],
+    'settings': _exportPreset.toJson(),
+  };
+
+  // --------------------------------------------------------------------------
+  // Movie Brain project edits (music, volume, fades, titles, transitions,
+  // export format, undo/redo). Returns null on success or an error message.
+  // --------------------------------------------------------------------------
+
+  String? _applyProjectEdit(String op, Map<String, dynamic> a) {
+    double? number(String key) => (a[key] as num?)?.toDouble();
+    String? text(String key) {
+      final value = a[key];
+      return value is String && value.trim().isNotEmpty ? value.trim() : null;
+    }
+
+    _TimelineClip? clipAt(Object? position) {
+      if (position is! num) return null;
+      final index = _currentIndexForPlanIndex(position.toInt() - 1);
+      return index < 0 ? null : _timeline[index];
+    }
+
+    final target = text('target') ?? (a['clip'] == null ? 'movie' : 'clip');
+    switch (op) {
+      case 'undo':
+        return _undo();
+      case 'redo':
+        return _redo();
+      case 'set_volume':
+        final volume = clampDouble(number('volume_percent') ?? 100, 0, 200);
+        if (target == 'music') {
+          final music = _music;
+          if (music == null) return 'There is no music in the movie yet.';
+          _edit(() => music.volumePercent = volume);
+          return null;
+        }
+        final clips = target == 'clip' ? [clipAt(a['clip'])] : _timeline;
+        if (clips.isEmpty || clips.contains(null)) {
+          return 'That clip is no longer in the sequence.';
+        }
+        _edit(() {
+          for (final clip in clips.whereType<_TimelineClip>()) {
+            clip.effects.muted = volume == 0;
+            if (volume > 0) clip.effects.volumePercent = volume;
+          }
+        });
+        return null;
+      case 'add_music':
+        final name = (text('music') ?? '').toLowerCase();
+        final audio =
+            _audioAssets.cast<AudioAsset?>().firstWhere(
+              (x) => x!.filename.toLowerCase() == name,
+              orElse: () => null,
+            ) ??
+            (_audioAssets.length == 1 ? _audioAssets.first : null);
+        if (audio == null) {
+          return "I can't find the music file '${text('music')}'. Import it first.";
+        }
+        _edit(() {
+          _music = MusicTrack(
+            audioId: audio.id,
+            filename: audio.filename,
+            audioDurationSeconds: audio.durationSeconds,
+            startSeconds: number('start') ?? 0,
+            endSeconds: number('end'),
+            volumePercent: clampDouble(number('volume_percent') ?? 40, 0, 200),
+          );
+        });
+        return null;
+      case 'fade':
+        final direction = text('direction') ?? 'out';
+        final seconds = clampDouble(number('seconds') ?? 2, 0.1, 10);
+        final fadeIn = direction == 'in' || direction == 'both';
+        final fadeOut = direction == 'out' || direction == 'both';
+        if (target == 'music') {
+          final music = _music;
+          if (music == null) return 'There is no music in the movie yet.';
+          _edit(() {
+            if (fadeIn) music.fadeInSeconds = seconds;
+            if (fadeOut) music.fadeOutSeconds = seconds;
+          });
+          return null;
+        }
+        if (_timeline.isEmpty) return 'The sequence is empty.';
+        if (target == 'clip') {
+          final clip = clipAt(a['clip']);
+          if (clip == null) return 'That clip is no longer in the sequence.';
+          _edit(() {
+            if (fadeIn) clip.effects.fadeInSeconds = seconds;
+            if (fadeOut) clip.effects.fadeOutSeconds = seconds;
+          });
+          return null;
+        }
+        // The whole movie: first clip fades in, last clip (and the music)
+        // fade out.
+        _edit(() {
+          if (fadeIn) _timeline.first.effects.fadeInSeconds = seconds;
+          if (fadeOut) {
+            _timeline.last.effects.fadeOutSeconds = seconds;
+            final music = _music;
+            if (music != null && music.fadeOutSeconds < seconds) {
+              music.fadeOutSeconds = seconds;
+            }
+          }
+        });
+        return null;
+      case 'add_title':
+      case 'add_credits':
+        final words = text('text');
+        if (words == null) return 'The title has no text.';
+        final length = _movieSeconds;
+        if (length <= 0) return 'Add clips to the sequence first.';
+        final credits = op == 'add_credits';
+        final duration = clampDouble(
+          number('duration_seconds') ?? (credits ? 8 : 3),
+          0.5,
+          length,
+        );
+        final start = number('at') ?? (credits ? length - duration : 0);
+        if (start < 0 || start >= length) {
+          return 'The movie is ${length.toStringAsFixed(1)} seconds long, so a '
+              'title cannot start at ${start.toStringAsFixed(1)} seconds.';
+        }
+        _edit(() {
+          _titles.add(
+            TitleOverlay(
+              id: _nextTitleId++,
+              text: words,
+              startSeconds: start,
+              durationSeconds: duration,
+              position: text('screen_position') ?? 'center',
+              size: text('size') ?? 'medium',
+              color: text('color') ?? '#FFFFFF',
+              kind: credits ? 'credits' : 'title',
+            ),
+          );
+        });
+        return null;
+      case 'add_transition':
+        if (_timeline.length < 2) return 'Transitions need at least two clips.';
+        final style = ClipTransitionWire.parse(text('style') ?? 'crossfade');
+        final seconds = clampDouble(number('seconds') ?? 1, 0.1, 3);
+        final List<_TimelineClip> clips;
+        if (a['clip'] == null) {
+          clips = _timeline.sublist(0, _timeline.length - 1);
+        } else {
+          final clip = clipAt(a['clip']);
+          if (clip == null || clip == _timeline.last) {
+            return 'There is no clip after that one to transition into.';
+          }
+          clips = [clip];
+        }
+        _edit(() {
+          for (final clip in clips) {
+            clip.effects.transition = style;
+            clip.effects.transitionSeconds = seconds;
+          }
+        });
+        return null;
+      case 'set_export':
+        _edit(() {
+          _exportPreset = ExportPreset(
+            resolution: text('resolution') ?? _exportPreset.resolution,
+            aspect: text('aspect') ?? _exportPreset.aspect,
+            fit: text('fit') ?? _exportPreset.fit,
+          );
+        });
+        return null;
+    }
+    return "Movie Brain can't do '$op' yet. Nothing was changed.";
+  }
+
+  // --------------------------------------------------------------------------
+  // Music library
+  // --------------------------------------------------------------------------
+
+  Future<void> _loadAudio() async {
+    try {
+      final response = await _client
+          .get(ApiConfig.audioCollectionUri)
+          .timeout(const Duration(seconds: 30));
+      if (response.statusCode != 200) return;
+      final decoded = jsonDecode(response.body);
+      if (decoded is! List) return;
+      final audio = decoded
+          .whereType<Map<String, dynamic>>()
+          .map(AudioAsset.fromJson)
+          .toList();
+      if (mounted) setState(() => _audioAssets = audio);
+    } on Object {
+      // The music list is optional; the editor works without it.
+    }
+  }
+
+  Future<void> _pickAndUploadAudio() async {
+    if (_isUploadingAudio) return;
+    try {
+      final result = await FilePicker.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: const [
+          'mp3',
+          'wav',
+          'm4a',
+          'aac',
+          'ogg',
+          'flac',
+          'opus',
+        ],
+      );
+      if (result.isEmpty) return;
+      final file = result.single;
+      final size = await file.length();
+      if (size == null || size == 0) {
+        _setError('The selected music file is empty or could not be read.');
+        return;
+      }
+      if (size > MediaLibraryScreen.maxUploadBytes) {
+        _setError('Choose a music file smaller than 250 MB.');
+        return;
+      }
+      setState(() {
+        _isUploadingAudio = true;
+        _errorMessage = null;
+      });
+      final request =
+          http.MultipartRequest('POST', ApiConfig.audioCollectionUri)
+            ..files.add(
+              http.MultipartFile(
+                'file',
+                file.readAsByteStream(),
+                size,
+                filename: file.name,
+              ),
+            );
+      final streamed = await _client
+          .send(request)
+          .timeout(const Duration(minutes: 5));
+      final response = await http.Response.fromStream(streamed)
+          .timeout(const Duration(seconds: 30));
+      if (response.statusCode != 201) {
+        throw _MediaRequestException(_responseError(response));
+      }
+      final decoded = jsonDecode(response.body);
+      if (decoded is! Map<String, dynamic>) {
+        throw const FormatException('Unexpected music upload response.');
+      }
+      final audio = AudioAsset.fromJson(decoded);
+      if (!mounted) return;
+      setState(
+        () => _successMessage =
+            '${audio.filename} was added to the music library.',
+      );
+      await _loadAudio();
+    } on _MediaRequestException catch (error) {
+      _setError(error.message);
+    } on PlatformException {
+      _setError('The music file could not be selected.');
+    } on http.ClientException {
+      _setError(
+        'Could not reach the media service. Check that the backend is running.',
+      );
+    } on TimeoutException {
+      _setError('The music upload took too long.');
+    } on FormatException {
+      _setError('The media service returned an unreadable response.');
+    } finally {
+      if (mounted) setState(() => _isUploadingAudio = false);
+    }
+  }
+
+  void _useMusic(AudioAsset audio) {
+    _edit(() {
+      _music = MusicTrack(
+        audioId: audio.id,
+        filename: audio.filename,
+        audioDurationSeconds: audio.durationSeconds,
+      );
+    });
+  }
+
+  // --------------------------------------------------------------------------
+  // Titles
+  // --------------------------------------------------------------------------
+
+  Future<void> _addTitleFromUi(String kind) async {
+    final length = _movieSeconds;
+    if (length <= 0) return;
+    final credits = kind == 'credits';
+    final duration = credits
+        ? (length < 8 ? length : 8.0)
+        : (length < 3 ? length : 3.0);
+    final result = await showTitleEditor(
+      context,
+      movieSeconds: length,
+      initial: TitleOverlay(
+        id: _nextTitleId,
+        text: '',
+        startSeconds: credits ? length - duration : 0,
+        durationSeconds: duration,
+        kind: kind,
+      ),
+    );
+    if (result == null || !mounted) return;
+    _edit(() {
+      _titles.add(result);
+      _nextTitleId = result.id + 1;
+    });
+  }
+
+  Future<void> _editTitleFromUi(TitleOverlay title) async {
+    final result = await showTitleEditor(
+      context,
+      initial: title,
+      movieSeconds: _movieSeconds,
+    );
+    if (result == null || !mounted) return;
+    _edit(() {
+      final index = _titles.indexWhere((t) => t.id == title.id);
+      if (index >= 0) _titles[index] = result;
+    });
+  }
+
+  // --------------------------------------------------------------------------
+  // Saved projects (JSON files on D: through the backend)
+  // --------------------------------------------------------------------------
+
+  Future<String?> _askProjectName(String initial) {
+    final controller = TextEditingController(text: initial);
+    return showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Save project'),
+        content: TextField(
+          key: const Key('projectNameField'),
+          controller: controller,
+          autofocus: true,
+          maxLength: 120,
+          decoration: const InputDecoration(labelText: 'Project name'),
+          onSubmitted: (value) => Navigator.of(context).pop(value),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            key: const Key('confirmProjectName'),
+            onPressed: () => Navigator.of(context).pop(controller.text),
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _saveProject({bool saveAs = false}) async {
+    if (_projectBusy) return;
+    var name = _projectName;
+    if (_projectId == null || saveAs) {
+      final chosen = await _askProjectName(_projectName);
+      if (chosen == null || chosen.trim().isEmpty || !mounted) return;
+      name = chosen.trim();
+    }
+    setState(() => _projectBusy = true);
+    try {
+      final body = jsonEncode({
+        'name': name,
+        'project': {
+          ..._snapshot(),
+          'story': _projectContext.currentStory,
+          'shot_list': _projectContext.shotList,
+        },
+      });
+      final existing = saveAs ? null : _projectId;
+      final response =
+          await (existing == null
+                  ? _client.post(
+                      ApiConfig.projectCollectionUri,
+                      headers: const {'Content-Type': 'application/json'},
+                      body: body,
+                    )
+                  : _client.put(
+                      ApiConfig.projectUri(existing),
+                      headers: const {'Content-Type': 'application/json'},
+                      body: body,
+                    ))
+              .timeout(const Duration(seconds: 30));
+      if (response.statusCode != 200 && response.statusCode != 201) {
+        throw _MediaRequestException(_responseError(response));
+      }
+      final decoded = jsonDecode(response.body);
+      if (decoded is! Map<String, dynamic> || decoded['id'] is! String) {
+        throw const FormatException('Unexpected save response.');
+      }
+      if (!mounted) return;
+      setState(() {
+        _projectId = decoded['id'] as String;
+        _projectName = name;
+        _projectDirty = false;
+        _successMessage = 'Project "$name" saved.';
+      });
+    } on _MediaRequestException catch (error) {
+      _setError('Could not save the project: ${error.message}');
+    } on http.ClientException {
+      _setError(
+        'Could not save the project. Check that the backend is running.',
+      );
+    } on TimeoutException {
+      _setError('Saving the project timed out.');
+    } on FormatException {
+      _setError('The backend returned an unreadable reply while saving.');
+    } finally {
+      if (mounted) setState(() => _projectBusy = false);
+    }
+  }
+
+  Future<bool> _confirmDiscardChanges() async {
+    if (!_projectDirty) return true;
+    final answer = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Unsaved changes'),
+        content: const Text(
+          'Your current project has unsaved changes. Continue without saving?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            key: const Key('discardChanges'),
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Continue'),
+          ),
+        ],
+      ),
+    );
+    return answer == true;
+  }
+
+  Future<void> _openProject() async {
+    if (_projectBusy) return;
+    setState(() => _projectBusy = true);
+    try {
+      final response = await _client
+          .get(ApiConfig.projectCollectionUri)
+          .timeout(const Duration(seconds: 30));
+      if (response.statusCode != 200) {
+        throw _MediaRequestException(_responseError(response));
+      }
+      final decoded = jsonDecode(response.body);
+      final projects = decoded is List
+          ? decoded.whereType<Map<String, dynamic>>().toList()
+          : [];
+      if (!mounted) return;
+      setState(() => _projectBusy = false);
+      if (projects.isEmpty) {
+        setState(
+          () => _successMessage = 'No saved projects yet. Use Save first.',
+        );
+        return;
+      }
+      final chosen = await showDialog<String>(
+        context: context,
+        builder: (context) => SimpleDialog(
+          title: const Text('Open project'),
+          children: [
+            for (final project in projects)
+              SimpleDialogOption(
+                key: ValueKey('openProject-${project['id']}'),
+                onPressed: () =>
+                    Navigator.of(context).pop(project['id'] as String?),
+                child: ListTile(
+                  title: Text('${project['name']}'),
+                  subtitle: Text(
+                    '${project['clip_count']} clip(s) · saved '
+                    '${'${project['updated_at']}'.replaceFirst('T', ' ').split('.').first}',
+                  ),
+                ),
+              ),
+          ],
+        ),
+      );
+      if (chosen == null || !mounted) return;
+      if (!await _confirmDiscardChanges() || !mounted) return;
+      setState(() => _projectBusy = true);
+      final opened = await _client
+          .get(ApiConfig.projectUri(chosen))
+          .timeout(const Duration(seconds: 30));
+      if (opened.statusCode != 200) {
+        throw _MediaRequestException(_responseError(opened));
+      }
+      final data = jsonDecode(opened.body);
+      if (data is! Map<String, dynamic> ||
+          data['project'] is! Map<String, dynamic>) {
+        throw const FormatException('Unexpected project file.');
+      }
+      await _loadAssets(showLoading: false);
+      await _loadAudio();
+      if (!mounted) return;
+      final project = data['project'] as Map<String, dynamic>;
+      setState(() {
+        final missing = _restore(project);
+        _history.clear();
+        _projectId = chosen;
+        _projectName = '${data['name'] ?? 'Untitled project'}';
+        _projectDirty = false;
+        final story = project['story'];
+        final shots = project['shot_list'];
+        if (story is String || shots is List) {
+          _projectContext = _projectContext.copyWith(
+            currentStory: story is String ? story : null,
+            shotList: shots is List
+                ? shots.whereType<Map<String, dynamic>>().toList()
+                : null,
+          );
+          _shotList = _projectContext.shotList.map(BrainShot.fromJson).toList();
+        }
+        _successMessage = missing.isEmpty
+            ? 'Opened "$_projectName".'
+            : 'Opened "$_projectName". These clips are no longer in the media '
+                  'library and were left out: ${missing.join(', ')}.';
+      });
+    } on _MediaRequestException catch (error) {
+      _setError('Could not open the project: ${error.message}');
+    } on http.ClientException {
+      _setError('Could not open projects. Check that the backend is running.');
+    } on TimeoutException {
+      _setError('Opening the project timed out.');
+    } on FormatException {
+      _setError('That project file could not be read.');
+    } finally {
+      if (mounted) setState(() => _projectBusy = false);
+    }
+  }
+
+  Future<void> _newProject() async {
+    if (!await _confirmDiscardChanges() || !mounted) return;
+    setState(() {
+      _restore(const {});
+      _history.clear();
+      _projectId = null;
+      _projectName = 'Untitled project';
+      _projectDirty = false;
+      _successMessage =
+          'Started a new project. Your media library is unchanged.';
+    });
+  }
+
+  // --------------------------------------------------------------------------
   // Public API for Movie Brain central orchestration adapters
   // --------------------------------------------------------------------------
 
@@ -446,6 +1213,7 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen> {
     final index = _currentIndexForPlanIndex(planIndex);
     if (index < 0 || index >= _timeline.length) return;
     final clip = _timeline[index];
+    _recordHistory();
     clip.startController.text = startSeconds.toStringAsFixed(2);
     clip.endController.text = endSeconds.toStringAsFixed(2);
     setState(() {});
@@ -469,42 +1237,55 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen> {
   void _ensureOrchestrator() {
     if (_orchestrator != null) return;
     _orchestrator = MovieBrainOrchestrator()
-      ..registerAdapter(EditorAdapter(
-        client: _client,
-        resolveAsset: resolveMediaAsset,
-        addToTimeline: addMediaAssetToTimeline,
-        setClipTrim: setTimelineClipTrim,
-        startExport: performExport,
-      ))
-      ..registerAdapter(StoryAdapter(
-        client: _client,
-        onStoryGenerated: _onStoryGenerated,
-        timeoutSeconds: ApiConfig.storyWriterTimeout.inSeconds,
-        provider: () => _brainProvider.wireName,
-      ))
-      ..registerAdapter(CharacterAdapter(
-        repository: _characterRepository,
-        onCharacterCreated: _onCharacterCreated,
-      ))
-      ..registerAdapter(ExportAdapter(
-        client: _client,
-        startExport: performExport,
-        isTimelineEmpty: () => _timeline.isEmpty,
-      ))
-      ..registerAdapter(TimelineAdapter(
-        timelineLength: () => _planTimelineSnapshot.isEmpty
-            ? _timeline.length
-            : _planTimelineSnapshot.length,
-        removeClip: _brainRemoveClip,
-        moveClip: _brainMoveClip,
-        splitClip: _brainSplitClip,
-      ))
+      ..registerAdapter(
+        EditorAdapter(
+          client: _client,
+          resolveAsset: resolveMediaAsset,
+          addToTimeline: addMediaAssetToTimeline,
+          setClipTrim: setTimelineClipTrim,
+          startExport: performExport,
+        ),
+      )
+      ..registerAdapter(
+        StoryAdapter(
+          client: _client,
+          onStoryGenerated: _onStoryGenerated,
+          timeoutSeconds: ApiConfig.storyWriterTimeout.inSeconds,
+          provider: () => _brainProvider.wireName,
+        ),
+      )
+      ..registerAdapter(
+        CharacterAdapter(
+          repository: _characterRepository,
+          onCharacterCreated: _onCharacterCreated,
+        ),
+      )
+      ..registerAdapter(
+        ExportAdapter(
+          client: _client,
+          startExport: performExport,
+          isTimelineEmpty: () => _timeline.isEmpty,
+        ),
+      )
+      ..registerAdapter(
+        TimelineAdapter(
+          timelineLength: () => _planTimelineSnapshot.isEmpty
+              ? _timeline.length
+              : _planTimelineSnapshot.length,
+          removeClip: _brainRemoveClip,
+          moveClip: _brainMoveClip,
+          splitClip: _brainSplitClip,
+        ),
+      )
       ..registerAdapter(AutoEditAdapter(run: _brainRunAutoEdit))
-      ..registerAdapter(ShotlistAdapter(
-        ai: _brainAi,
-        provider: () => _brainProvider,
-        onShotList: _onShotList,
-      ));
+      ..registerAdapter(ProjectEditAdapter(apply: _applyProjectEdit))
+      ..registerAdapter(
+        ShotlistAdapter(
+          ai: _brainAi,
+          provider: () => _brainProvider,
+          onShotList: _onShotList,
+        ),
+      );
   }
 
   /// Current timeline index of the clip that was at [planIndex] when the
@@ -545,10 +1326,16 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen> {
           '${end.toStringAsFixed(2)} seconds.';
     }
     setState(() {
+      _recordHistory();
       clip.endController.text = atSeconds.toStringAsFixed(2);
-      final second = _TimelineClip(id: _nextTimelineId++, asset: clip.asset)
-        ..startController.text = atSeconds.toStringAsFixed(2)
-        ..endController.text = end.toStringAsFixed(2);
+      final second =
+          _TimelineClip(
+              id: _nextTimelineId++,
+              asset: clip.asset,
+              effects: clip.effects.copy(),
+            )
+            ..startController.text = atSeconds.toStringAsFixed(2)
+            ..endController.text = end.toStringAsFixed(2);
       _timeline.insert(index + 1, second);
     });
     return null;
@@ -589,10 +1376,12 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen> {
   Map<String, dynamic> _buildAiContext() {
     return {
       'assets': _assets
-          .map((a) => {
-                'filename': a.filename,
-                'duration_seconds': a.durationSeconds,
-              })
+          .map(
+            (a) => {
+              'filename': a.filename,
+              'duration_seconds': a.durationSeconds,
+            },
+          )
           .toList(),
       'timeline': [
         for (var i = 0; i < _timeline.length; i++)
@@ -601,13 +1390,24 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen> {
             'filename': _timeline[i].asset.filename,
             'start_seconds':
                 double.tryParse(_timeline[i].startController.text) ?? 0,
-            'end_seconds': double.tryParse(_timeline[i].endController.text) ??
+            'end_seconds':
+                double.tryParse(_timeline[i].endController.text) ??
                 _timeline[i].asset.durationSeconds,
             'source_duration_seconds': _timeline[i].asset.durationSeconds,
           },
       ],
       'characters': _characterRepositoryCharacters.map((c) => c.name).toList(),
       'has_story': (_projectContext.currentStory ?? '').trim().isNotEmpty,
+      'music_files': _audioAssets
+          .map(
+            (a) => {
+              'filename': a.filename,
+              'duration_seconds': a.durationSeconds,
+            },
+          )
+          .toList(),
+      'has_music': _music != null,
+      'title_count': _titles.length,
     };
   }
 
@@ -677,7 +1477,10 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen> {
   Future<void> _runMovieBrain() async {
     final input = _movieBrainController.text.trim();
     if (input.isEmpty) {
-      _showMovieBrainStatus('Please type an editing instruction.', isError: true);
+      _showMovieBrainStatus(
+        'Please type an editing instruction.',
+        isError: true,
+      );
       return;
     }
 
@@ -721,7 +1524,10 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen> {
 
     if (parseResult.stepResults.isNotEmpty) {
       // Immediate error from parsing (e.g. empty input).
-      _showMovieBrainStatus(parseResult.stepResults.first.message, isError: true);
+      _showMovieBrainStatus(
+        parseResult.stepResults.first.message,
+        isError: true,
+      );
       return;
     }
 
@@ -772,6 +1578,13 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen> {
       _movieBrainStatusIsError = false;
     });
 
+    // The whole plan becomes one undo step (unless the plan is itself an
+    // undo/redo), recorded only if it actually changed the project.
+    final before = _snapshot();
+    final isHistoryPlan = plan.steps.any(
+      (s) => s is BrainProjectEditStep && (s.op == 'undo' || s.op == 'redo'),
+    );
+    _historySuspended = true;
     try {
       final messages = <String>[];
       var anyBlocked = false;
@@ -805,11 +1618,17 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen> {
 
       setState(() {
         _movieBrainIsExecuting = false;
-        _movieBrainStatus =
-            messages.isEmpty ? 'Plan executed successfully.' : messages.join(' ');
+        _movieBrainStatus = messages.isEmpty
+            ? 'Plan executed successfully.'
+            : messages.join(' ');
         _movieBrainStatusIsError = anyBlocked;
       });
     } finally {
+      _historySuspended = false;
+      if (!isHistoryPlan && jsonEncode(before) != jsonEncode(_snapshot())) {
+        _history.record(before);
+        _projectDirty = true;
+      }
       if (mounted) {
         setState(() => _movieBrainIsExecuting = false);
       }
@@ -883,7 +1702,8 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen> {
               key: const Key('movieBrainInput'),
               controller: _movieBrainController,
               decoration: InputDecoration(
-                hintText: 'e.g. "Remove the last clip and save my movie" or '
+                hintText:
+                    'e.g. "Remove the last clip and save my movie" or '
                     '"Split clip 2 at 4 seconds"',
                 isDense: true,
               ),
@@ -893,8 +1713,9 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen> {
             Row(
               children: [
                 FilledButton.icon(
-                  onPressed:
-                      isExecuting || isThinking || pending ? null : _runMovieBrain,
+                  onPressed: isExecuting || isThinking || pending
+                      ? null
+                      : _runMovieBrain,
                   icon: isExecuting || isThinking
                       ? const SizedBox(
                           height: 18,
@@ -939,10 +1760,7 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen> {
                   padding: const EdgeInsets.only(top: 2),
                   child: Text(
                     '  • ${step.description}',
-                    style: const TextStyle(
-                      fontSize: 10,
-                      color: Colors.white60,
-                    ),
+                    style: const TextStyle(fontSize: 10, color: Colors.white60),
                   ),
                 );
               }),
@@ -952,7 +1770,7 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen> {
               Text(
                 _brainProvider == BrainProvider.ollama
                     ? 'The local AI is reading your request. On this laptop '
-                        'that can take up to a minute.'
+                          'that can take up to a minute.'
                     : 'Gemini is reading your request...',
                 style: const TextStyle(fontSize: 11, color: Colors.white60),
               ),
@@ -999,7 +1817,7 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen> {
       statusText = status.geminiConfigured
           ? 'Gemini selected (needs internet).'
           : 'Gemini is not set up (no GEMINI_API_KEY). Basic keyword '
-              'commands will be used.';
+                'commands will be used.';
       statusColor = status.geminiConfigured
           ? Colors.green.shade300
           : Colors.orange.shade300;
@@ -1067,7 +1885,9 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen> {
         throw _MediaRequestException(_responseError(response));
       }
       final decoded = jsonDecode(response.body);
-      final url = decoded is Map<String, dynamic> ? decoded['download_url'] : null;
+      final url = decoded is Map<String, dynamic>
+          ? decoded['download_url']
+          : null;
       if (url is! String) {
         throw const FormatException('Unexpected render package response.');
       }
@@ -1078,7 +1898,7 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen> {
       _setRenderStatus(
         opened
             ? 'Render package downloaded. Open README.txt inside it for the '
-                'free Kaggle steps, then import the result here.'
+                  'free Kaggle steps, then import the result here.'
             : 'The package was made but could not be opened for download.',
         isError: !opened,
       );
@@ -1091,7 +1911,10 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen> {
     } on TimeoutException {
       _setRenderStatus('Making the package timed out.', isError: true);
     } on FormatException {
-      _setRenderStatus('The backend returned an unreadable reply.', isError: true);
+      _setRenderStatus(
+        'The backend returned an unreadable reply.',
+        isError: true,
+      );
     } finally {
       if (mounted) setState(() => _renderBusy = false);
     }
@@ -1126,8 +1949,9 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen> {
             filename: file.name,
           ),
         );
-      final streamed =
-          await _client.send(request).timeout(const Duration(minutes: 15));
+      final streamed = await _client
+          .send(request)
+          .timeout(const Duration(minutes: 15));
       final response = await http.Response.fromStream(streamed)
           .timeout(const Duration(seconds: 60));
       if (response.statusCode != 200) {
@@ -1161,14 +1985,20 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen> {
     } on TimeoutException {
       _setRenderStatus('The import took too long.', isError: true);
     } on FormatException {
-      _setRenderStatus('The backend returned an unreadable reply.', isError: true);
+      _setRenderStatus(
+        'The backend returned an unreadable reply.',
+        isError: true,
+      );
     } finally {
       if (mounted) setState(() => _renderBusy = false);
     }
   }
 
   Widget _buildShotList() {
-    final total = _shotList.fold<double>(0, (sum, s) => sum + s.durationSeconds);
+    final total = _shotList.fold<double>(
+      0,
+      (sum, s) => sum + s.durationSeconds,
+    );
     return Padding(
       padding: const EdgeInsets.only(top: 12),
       child: ExpansionTile(
@@ -1275,7 +2105,9 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen> {
     final targetDuration = double.tryParse(
       _autoEditTargetDurationController.text.trim(),
     );
-    if (targetDuration == null || !targetDuration.isFinite || targetDuration <= 0) {
+    if (targetDuration == null ||
+        !targetDuration.isFinite ||
+        targetDuration <= 0) {
       setState(() {
         _autoEditStatus = 'Enter a valid target duration greater than zero.';
         _autoEditStatusIsError = true;
@@ -1326,8 +2158,7 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen> {
       if (!mounted) return;
       setState(() {
         _autoEditIsAnalyzing = false;
-        _autoEditStatus =
-            'Could not reach the media service. Check that the backend is running.';
+        _autoEditStatus = 'Could not reach the media service. Check that the backend is running.';
         _autoEditStatusIsError = true;
       });
     } on TimeoutException {
@@ -1383,8 +2214,7 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen> {
       }
       if (segment.endSeconds <= segment.startSeconds) {
         setState(() {
-          _autoEditStatus =
-              'Invalid trim range for "${segment.filename}".';
+          _autoEditStatus = 'Invalid trim range for "${segment.filename}".';
           _autoEditStatusIsError = true;
         });
         return;
@@ -1392,6 +2222,7 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen> {
     }
 
     setState(() {
+      _recordHistory();
       for (final segment in plan.segments) {
         final asset = _assets.firstWhere((a) => a.id == segment.assetId);
         if (_timeline.any((clip) => clip.asset.id == asset.id)) {
@@ -1515,117 +2346,199 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Movie Editor'),
-        actions: [
-          IconButton(
-            tooltip: 'Refresh editor',
-            onPressed: _isLoading ? null : _refreshLibrary,
-            icon: const Icon(Icons.refresh),
-          ),
-        ],
-      ),
-      body: RefreshIndicator(
-        onRefresh: _refreshLibrary,
-        child: SingleChildScrollView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-            if (_errorMessage != null)
-              _StatusMessage(
-                message: _errorMessage!,
-                color: Theme.of(context).colorScheme.error,
-                icon: Icons.error_outline,
-              ),
-            if (_successMessage != null)
-              _StatusMessage(
-                message: _successMessage!,
-                color: Colors.green.shade300,
-                icon: Icons.check_circle_outline,
-              ),
-            if (_exportError != null)
-              _StatusMessage(
-                message: _exportError!,
-                color: Theme.of(context).colorScheme.error,
-                icon: Icons.error_outline,
-              ),
-            _sectionHeading('MEDIA LIBRARY', '${_assets.length} videos'),
-            if (_isLoading && _assets.isEmpty)
-              const Padding(
-                padding: EdgeInsets.all(24),
-                child: Center(child: CircularProgressIndicator()),
-              )
-            else if (_assets.isEmpty)
-              const _EmptyLibrary()
-            else
-              for (final asset in _assets)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 10),
-                  child: _MediaAssetCard(
-                    asset: asset,
-                    inTimeline: _timeline.any(
-                      (clip) => clip.asset.id == asset.id,
-                    ),
-                    onAdd: () => _addToTimeline(asset),
-                  ),
-                ),
-            const SizedBox(height: 18),
-            _sectionHeading(
-              'EDIT SEQUENCE',
-              '${_timeline.length} clips · drag to reorder',
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.keyZ, control: true):
+            _undoFromUi,
+        const SingleActivator(LogicalKeyboardKey.keyY, control: true):
+            _redoFromUi,
+        const SingleActivator(
+          LogicalKeyboardKey.keyZ,
+          control: true,
+          shift: true,
+        ): _redoFromUi,
+        const SingleActivator(LogicalKeyboardKey.keyS, control: true): () =>
+            unawaited(_saveProject()),
+      },
+      child: Focus(
+        autofocus: true,
+        child: Scaffold(
+          appBar: AppBar(
+            title: Text(
+              'Movie Editor · $_projectName${_projectDirty ? ' *' : ''}',
+              overflow: TextOverflow.ellipsis,
             ),
-            if (_timeline.isEmpty)
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: 22),
-                child: Text(
-                  'Add clips from the Media Library to build your sequence.',
-                ),
-              )
-            else
-              ReorderableListView.builder(
-                shrinkWrap: true,
-                physics: const NeverScrollableScrollPhysics(),
-                buildDefaultDragHandles: false,
-                itemCount: _timeline.length,
-                onReorderItem: _reorderTimeline,
-                itemBuilder: (context, index) {
-                  final clip = _timeline[index];
-                  return Padding(
-                    key: ValueKey(clip.id),
-                    padding: const EdgeInsets.only(bottom: 10),
-                    child: _TimelineClipCard(
-                      index: index,
-                      clip: clip,
-                      trimIsValid: _isValidTrim(clip),
-                      onTrimChanged: () => setState(() {}),
-                      onRemove: () => _removeFromTimeline(clip),
-                    ),
-                  );
-                },
+            actions: [
+              IconButton(
+                key: const Key('undoButton'),
+                tooltip: 'Undo (Ctrl+Z)',
+                onPressed: _history.canUndo ? _undoFromUi : null,
+                icon: const Icon(Icons.undo),
               ),
-            _buildMovieBrainPanel(),
-            _buildAutomaticEditingPanel(),
-            _buildExportPanel(),
-            _buildExportHistory(),
-          ],
+              IconButton(
+                key: const Key('redoButton'),
+                tooltip: 'Redo (Ctrl+Y)',
+                onPressed: _history.canRedo ? _redoFromUi : null,
+                icon: const Icon(Icons.redo),
+              ),
+              IconButton(
+                key: const Key('saveProjectButton'),
+                tooltip: 'Save project (Ctrl+S)',
+                onPressed: _projectBusy
+                    ? null
+                    : () => unawaited(_saveProject()),
+                icon: const Icon(Icons.save_outlined),
+              ),
+              PopupMenuButton<String>(
+                key: const Key('projectMenu'),
+                tooltip: 'Project',
+                onSelected: (value) {
+                  switch (value) {
+                    case 'open':
+                      unawaited(_openProject());
+                    case 'saveAs':
+                      unawaited(_saveProject(saveAs: true));
+                    case 'new':
+                      unawaited(_newProject());
+                  }
+                },
+                itemBuilder: (context) => const [
+                  PopupMenuItem(value: 'open', child: Text('Open project...')),
+                  PopupMenuItem(value: 'saveAs', child: Text('Save as...')),
+                  PopupMenuItem(value: 'new', child: Text('New project')),
+                ],
+              ),
+              IconButton(
+                tooltip: 'Refresh editor',
+                onPressed: _isLoading ? null : _refreshLibrary,
+                icon: const Icon(Icons.refresh),
+              ),
+            ],
+          ),
+          body: RefreshIndicator(
+            onRefresh: _refreshLibrary,
+            child: SingleChildScrollView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (_errorMessage != null)
+                    _StatusMessage(
+                      message: _errorMessage!,
+                      color: Theme.of(context).colorScheme.error,
+                      icon: Icons.error_outline,
+                    ),
+                  if (_successMessage != null)
+                    _StatusMessage(
+                      message: _successMessage!,
+                      color: Colors.green.shade300,
+                      icon: Icons.check_circle_outline,
+                    ),
+                  if (_exportError != null)
+                    _StatusMessage(
+                      message: _exportError!,
+                      color: Theme.of(context).colorScheme.error,
+                      icon: Icons.error_outline,
+                    ),
+                  _sectionHeading('MEDIA LIBRARY', '${_assets.length} videos'),
+                  if (_isLoading && _assets.isEmpty)
+                    const Padding(
+                      padding: EdgeInsets.all(24),
+                      child: Center(child: CircularProgressIndicator()),
+                    )
+                  else if (_assets.isEmpty)
+                    const _EmptyLibrary()
+                  else
+                    for (final asset in _assets)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: _MediaAssetCard(
+                          asset: asset,
+                          inTimeline: _timeline.any(
+                            (clip) => clip.asset.id == asset.id,
+                          ),
+                          onAdd: () => _addToTimeline(asset),
+                        ),
+                      ),
+                  const SizedBox(height: 18),
+                  _sectionHeading(
+                    'EDIT SEQUENCE',
+                    '${_timeline.length} clips · drag to reorder',
+                  ),
+                  if (_timeline.isEmpty)
+                    const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 22),
+                      child: Text(
+                        'Add clips from the Media Library to build your sequence.',
+                      ),
+                    )
+                  else
+                    ReorderableListView.builder(
+                      shrinkWrap: true,
+                      physics: const NeverScrollableScrollPhysics(),
+                      buildDefaultDragHandles: false,
+                      itemCount: _timeline.length,
+                      onReorderItem: _reorderTimeline,
+                      itemBuilder: (context, index) {
+                        final clip = _timeline[index];
+                        return Padding(
+                          key: ValueKey(clip.id),
+                          padding: const EdgeInsets.only(bottom: 10),
+                          child: _TimelineClipCard(
+                            index: index,
+                            clip: clip,
+                            isLast: index == _timeline.length - 1,
+                            trimIsValid: _isValidTrim(clip),
+                            onTrimFocus: _beginTrimEdit,
+                            onTrimChanged: _onTrimChanged,
+                            onRemove: () => _removeFromTimeline(clip),
+                            actions: _editActions,
+                          ),
+                        );
+                      },
+                    ),
+                  MusicPanel(
+                    audioAssets: _audioAssets,
+                    music: _music,
+                    movieSeconds: _movieSeconds,
+                    isUploading: _isUploadingAudio,
+                    onImport: () => unawaited(_pickAndUploadAudio()),
+                    onUse: _useMusic,
+                    onRemove: () => _edit(() => _music = null),
+                    actions: _editActions,
+                  ),
+                  TitlesPanel(
+                    titles: _titles,
+                    enabled: _timeline.isNotEmpty,
+                    onAdd: (kind) => unawaited(_addTitleFromUi(kind)),
+                    onEdit: (title) => unawaited(_editTitleFromUi(title)),
+                    onDelete: (title) => _edit(
+                      () => _titles.removeWhere((t) => t.id == title.id),
+                    ),
+                  ),
+                  _buildMovieBrainPanel(),
+                  _buildAutomaticEditingPanel(),
+                  _buildExportPanel(),
+                  _buildExportHistory(),
+                ],
+              ),
+            ),
+          ),
+          floatingActionButton: FloatingActionButton.extended(
+            onPressed: _isUploading ? null : _pickAndUpload,
+            icon: _isUploading
+                ? const SizedBox(
+                    height: 18,
+                    width: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.video_file_outlined),
+            label: Text(_isUploading ? 'Importing...' : 'Import video'),
+          ),
         ),
       ),
-    ),
-  floatingActionButton: FloatingActionButton.extended(
-    onPressed: _isUploading ? null : _pickAndUpload,
-    icon: _isUploading
-        ? const SizedBox(
-            height: 18,
-            width: 18,
-            child: CircularProgressIndicator(strokeWidth: 2),
-          )
-        : const Icon(Icons.video_file_outlined),
-    label: Text(_isUploading ? 'Importing...' : 'Import video'),
-  ),
-);
+    );
   }
 
   Widget _sectionHeading(String title, String subtitle) {
@@ -1711,7 +2624,18 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen> {
           children: [
             Text('EXPORT', style: Theme.of(context).textTheme.titleMedium),
             const SizedBox(height: 8),
-            const Text('MP4 · H.264 video · AAC audio · 720p · 24 fps'),
+            ExportPresetPicker(
+              preset: _exportPreset,
+              enabled: !isRunning,
+              onChanged: (preset) => _edit(() => _exportPreset = preset),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'MP4 · H.264 · AAC · 24 fps · ${_exportPreset.label}'
+              '${_music != null ? ' · with music' : ''}'
+              '${_titles.isNotEmpty ? ' · ${_titles.length} title(s)' : ''}',
+              key: const Key('exportSummary'),
+            ),
             if (isRunning && job != null) ...[
               const SizedBox(height: 16),
               LinearProgressIndicator(
@@ -1721,15 +2645,22 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen> {
               const SizedBox(height: 8),
               Text(
                 '${job.status == 'queued' ? 'Queued' : 'Exporting'} · '
-                '${job.progressPercent}%',
+                '${job.progressPercent}%'
+                '${job.stage != null ? ' · ${job.stage}' : ''}',
               ),
             ],
             if (job?.status == 'completed' && job?.downloadUrl != null) ...[
               const SizedBox(height: 12),
-              const Text('Export complete and verified.'),
+              Text(
+                'Export complete and verified'
+                '${job!.width != null ? ' · ${job.width}×${job.height}' : ''}'
+                '${job.durationSeconds != null ? ' · ${job.durationSeconds!.toStringAsFixed(1)} s' : ''}'
+                '${job.fileSizeBytes != null ? ' · ${formatBytes(job.fileSizeBytes!)}' : ''}.',
+                key: const Key('exportDoneSummary'),
+              ),
               const SizedBox(height: 8),
               FilledButton.icon(
-                onPressed: () => _downloadExport(job!),
+                onPressed: () => _downloadExport(job),
                 icon: const Icon(Icons.download),
                 label: const Text('Download MP4'),
               ),
@@ -1770,6 +2701,7 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen> {
               subtitle: Text(
                 job.status == 'completed'
                     ? '${job.durationSeconds?.toStringAsFixed(1) ?? '—'} seconds'
+                          '${job.fileSizeBytes != null ? ' · ${formatBytes(job.fileSizeBytes!)}' : ''}'
                     : job.errorMessage ??
                           '${job.status} · ${job.progressPercent}%',
               ),
@@ -1859,6 +2791,10 @@ class ExportJob {
     required this.errorMessage,
     required this.downloadUrl,
     required this.durationSeconds,
+    this.fileSizeBytes,
+    this.stage,
+    this.width,
+    this.height,
   });
 
   final String id;
@@ -1867,6 +2803,10 @@ class ExportJob {
   final String? errorMessage;
   final String? downloadUrl;
   final double? durationSeconds;
+  final int? fileSizeBytes;
+  final String? stage;
+  final int? width;
+  final int? height;
 
   factory ExportJob.fromJson(Map<String, dynamic> json) {
     final id = json['id'];
@@ -1891,19 +2831,27 @@ class ExportJob {
       errorMessage: error as String?,
       downloadUrl: downloadUrl as String?,
       durationSeconds: (duration as num?)?.toDouble(),
+      fileSizeBytes: json['file_size_bytes'] is int
+          ? json['file_size_bytes'] as int
+          : null,
+      stage: json['stage'] is String ? json['stage'] as String : null,
+      width: json['width'] is int ? json['width'] as int : null,
+      height: json['height'] is int ? json['height'] as int : null,
     );
   }
 }
 
 class _TimelineClip {
-  _TimelineClip({required this.id, required this.asset})
-    : startController = TextEditingController(text: '0.00'),
+  _TimelineClip({required this.id, required this.asset, ClipEffects? effects})
+    : effects = effects ?? ClipEffects(),
+      startController = TextEditingController(text: '0.00'),
       endController = TextEditingController(
         text: asset.durationSeconds.toStringAsFixed(2),
       );
 
   final int id;
   final MediaAsset asset;
+  final ClipEffects effects;
   final TextEditingController startController;
   final TextEditingController endController;
 
@@ -2005,16 +2953,22 @@ class _TimelineClipCard extends StatelessWidget {
   const _TimelineClipCard({
     required this.index,
     required this.clip,
+    required this.isLast,
     required this.trimIsValid,
+    required this.onTrimFocus,
     required this.onTrimChanged,
     required this.onRemove,
+    required this.actions,
   });
 
   final int index;
   final _TimelineClip clip;
+  final bool isLast;
   final bool trimIsValid;
+  final VoidCallback onTrimFocus;
   final VoidCallback onTrimChanged;
   final VoidCallback onRemove;
+  final EditActions actions;
 
   @override
   Widget build(BuildContext context) {
@@ -2080,32 +3034,42 @@ class _TimelineClipCard extends StatelessWidget {
             Row(
               children: [
                 Expanded(
-                  child: TextField(
-                    key: ValueKey('trim-start-${clip.id}'),
-                    controller: clip.startController,
-                    keyboardType: const TextInputType.numberWithOptions(
-                      decimal: true,
+                  child: Focus(
+                    onFocusChange: (focused) {
+                      if (focused) onTrimFocus();
+                    },
+                    child: TextField(
+                      key: ValueKey('trim-start-${clip.id}'),
+                      controller: clip.startController,
+                      keyboardType: const TextInputType.numberWithOptions(
+                        decimal: true,
+                      ),
+                      decoration: const InputDecoration(
+                        labelText: 'Start (seconds)',
+                        isDense: true,
+                      ),
+                      onChanged: (_) => onTrimChanged(),
                     ),
-                    decoration: const InputDecoration(
-                      labelText: 'Start (seconds)',
-                      isDense: true,
-                    ),
-                    onChanged: (_) => onTrimChanged(),
                   ),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
-                  child: TextField(
-                    key: ValueKey('trim-end-${clip.id}'),
-                    controller: clip.endController,
-                    keyboardType: const TextInputType.numberWithOptions(
-                      decimal: true,
+                  child: Focus(
+                    onFocusChange: (focused) {
+                      if (focused) onTrimFocus();
+                    },
+                    child: TextField(
+                      key: ValueKey('trim-end-${clip.id}'),
+                      controller: clip.endController,
+                      keyboardType: const TextInputType.numberWithOptions(
+                        decimal: true,
+                      ),
+                      decoration: const InputDecoration(
+                        labelText: 'End (seconds)',
+                        isDense: true,
+                      ),
+                      onChanged: (_) => onTrimChanged(),
                     ),
-                    decoration: const InputDecoration(
-                      labelText: 'End (seconds)',
-                      isDense: true,
-                    ),
-                    onChanged: (_) => onTrimChanged(),
                   ),
                 ),
               ],
@@ -2118,6 +3082,12 @@ class _TimelineClipCard extends StatelessWidget {
                   style: TextStyle(color: Theme.of(context).colorScheme.error),
                 ),
               ),
+            ClipEffectsEditor(
+              clipId: clip.id,
+              effects: clip.effects,
+              isLast: isLast,
+              actions: actions,
+            ),
           ],
         ),
       ),

@@ -148,16 +148,11 @@ void main() {
 
       // Success only after the backend reports completed.
       expect(find.text('MP4 export is ready to download.'), findsOneWidget);
-      expect(
-        submitted['clips'],
-        [
-          {
-            'asset_id': 'a' * 32,
-            'start_seconds': 0.0,
-            'end_seconds': 5.0,
-          },
-        ],
-      );
+      final clips = (submitted['clips'] as List).cast<Map<String, dynamic>>();
+      expect(clips, hasLength(1));
+      expect(clips.single['asset_id'], 'a' * 32);
+      expect(clips.single['start_seconds'], 0.0);
+      expect(clips.single['end_seconds'], 5.0);
     });
 
     testWidgets('invalid command shows an error and does not execute',

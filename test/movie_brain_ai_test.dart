@@ -15,6 +15,34 @@ const _ctx = MovieBrainProjectContext(assetIds: ['a', 'b']);
 
 void main() {
   group('stepsFromAiActions', () {
+    test('maps the new project actions to project edit steps', () {
+      final steps = stepsFromAiActions([
+        {'action': 'set_volume', 'target': 'music', 'volume_percent': 30},
+        {'action': 'set_volume', 'target': 'clip', 'clip': 2, 'volume_percent': 0},
+        {'action': 'fade', 'target': 'movie', 'direction': 'out', 'seconds': 2},
+        {'action': 'add_credits', 'text': 'Directed by Maya'},
+        {'action': 'add_transition', 'style': 'fade_black', 'seconds': 1},
+        {'action': 'set_export', 'resolution': '1080p', 'aspect': '9:16'},
+        {'action': 'undo'},
+        {'action': 'redo'},
+      ], context: _ctx);
+      expect(steps.every((s) => s is BrainProjectEditStep && s.requiresApproval), isTrue);
+      expect(
+        steps.map((s) => s.description).toList(),
+        [
+          'Set the volume of the music to 30%.',
+          'Mute clip 2.',
+          'Fade out the movie over 2 seconds.',
+          'Add end credits: "Directed by Maya".',
+          'Use a fade-to-black between all clips.',
+          'Set the export format to 1080p, 9:16 (Shorts).',
+          'Undo the last change.',
+          'Redo the last undone change.',
+        ],
+      );
+      expect((steps[1] as BrainProjectEditStep).args['clip'], 2);
+    });
+
     test('maps every action and asks approval for all but add_clip', () {
       final steps = stepsFromAiActions([
         {'action': 'add_clip', 'asset': 'beach.mp4'},
@@ -39,9 +67,9 @@ void main() {
         'BrainEditorStep',
         'BrainTimelineStep',
         'BrainTimelineStep',
-        'BrainTimelineStep',
-        'BrainTimelineStep',
-        'BrainTimelineStep',
+        'BrainProjectEditStep',
+        'BrainProjectEditStep',
+        'BrainProjectEditStep',
         'BrainExportStep',
         'BrainStoryStep',
         'BrainCharacterStep',

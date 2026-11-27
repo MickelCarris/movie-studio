@@ -14,6 +14,7 @@ void main() {
     http.Client fakeBackend({
       Map<String, List<Map<String, dynamic>>> aiReplies = const {},
       bool ollamaDown = false,
+      bool hasMusicFile = true,
     }) {
       exportsStarted = [];
       final client = MockClient((request) async {
@@ -24,6 +25,22 @@ void main() {
               _asset('a' * 32, 'first.mp4'),
               _asset('b' * 32, 'second.mp4'),
               _asset('c' * 32, 'third.mp4'),
+            ]),
+            200,
+          );
+        }
+        if (request.method == 'GET' && path == '/audio') {
+          return http.Response(
+            jsonEncode([
+              if (hasMusicFile)
+                {
+                  'id': 'd' * 32,
+                  'filename': 'calm_piano.mp3',
+                  'file_size_bytes': 2048,
+                  'duration_seconds': 95.0,
+                  'audio_codec': 'mp3',
+                  'created_at': '2026-11-27T00:00:00Z',
+                },
             ]),
             200,
           );
@@ -256,10 +273,126 @@ void main() {
       expect(find.text('1. A robot dips a brush'), findsOneWidget);
     });
 
-    testWidgets('unsupported features are blocked honestly', (tester) async {
+    testWidgets('music, volume, fades, titles, transitions and format reach the exporter',
+        (tester) async {
       await pumpWithThreeClips(
         tester,
         fakeBackend(aiReplies: {
+          'make it a quiet piano Short with a title and credits': [
+            {'action': 'add_music', 'music': 'calm_piano.mp3', 'volume_percent': 40},
+            {'action': 'set_volume', 'target': 'music', 'volume_percent': 20},
+            {'action': 'set_volume', 'target': 'clip', 'clip': 2, 'volume_percent': 0},
+            {'action': 'fade', 'target': 'movie', 'direction': 'out', 'seconds': 2},
+            {
+              'action': 'add_title',
+              'text': 'The Lost Dog',
+              'at': 0,
+              'duration_seconds': 3,
+              'screen_position': 'top',
+              'size': 'large',
+              'color': '#FFD60A',
+            },
+            {'action': 'add_credits', 'text': 'Directed by Maya', 'at': 5, 'duration_seconds': 8},
+            {'action': 'add_transition', 'style': 'crossfade', 'seconds': 1},
+            {'action': 'set_export', 'resolution': '1080p', 'aspect': '9:16'},
+          ],
+          'save my movie': [
+            {'action': 'export'},
+          ],
+        }),
+      );
+      await say(tester, 'make it a quiet piano Short with a title and credits');
+      expect(find.textContaining("Add 'calm_piano.mp3' as background music at 40%."), findsOneWidget);
+      expect(find.textContaining('Mute clip 2.'), findsOneWidget);
+      expect(find.textContaining('Fade out the movie over 2 seconds.'), findsOneWidget);
+      await confirm(tester);
+      expect(find.textContaining('Done: Set the export format'), findsOneWidget);
+      expect(find.textContaining('Music: calm_piano.mp3'), findsOneWidget);
+      expect(find.text('The Lost Dog'), findsOneWidget);
+
+      await say(tester, 'save my movie');
+      await confirm(tester);
+      final body = jsonDecode(exportsStarted.single) as Map<String, dynamic>;
+      final clips = (body['clips'] as List).cast<Map<String, dynamic>>();
+      expect(clips[1]['muted'], isTrue);
+      expect(clips[2]['fade_out_seconds'], 2);
+      expect([for (final c in clips) c['transition']], ['crossfade', 'crossfade', 'cut']);
+      expect(body['music'], {
+        'audio_id': 'd' * 32,
+        'start_seconds': 0.0,
+        'volume_percent': 20.0,
+        'fade_in_seconds': 0.0,
+        'fade_out_seconds': 2.0,
+        'loop': true,
+      });
+      final titles = (body['titles'] as List).cast<Map<String, dynamic>>();
+      expect(titles.first['text'], 'The Lost Dog');
+      expect(titles.first['color'], '#FFD60A');
+      expect(titles.first['position'], 'top');
+      expect(titles.last['kind'], 'credits');
+      expect(body['settings'], {'resolution': '1080p', 'aspect': '9:16', 'fit': 'pad'});
+    });
+
+    testWidgets('undo reverts a whole Movie Brain plan; redo brings it back',
+        (tester) async {
+      await pumpWithThreeClips(
+        tester,
+        fakeBackend(aiReplies: {
+          'remove clips 1 and 2': [
+            {'action': 'remove_clip', 'clip': 1},
+            {'action': 'remove_clip', 'clip': 2},
+          ],
+          'undo that': [
+            {'action': 'undo'},
+          ],
+        }),
+      );
+      await say(tester, 'remove clips 1 and 2');
+      await confirm(tester);
+      expect(find.text('1. third.mp4'), findsOneWidget);
+
+      await say(tester, 'undo that');
+      await confirm(tester);
+      expect(find.text('1. first.mp4'), findsOneWidget);
+      expect(find.text('3. third.mp4'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('redoButton')));
+      await tester.pumpAndSettle();
+      expect(find.text('1. third.mp4'), findsOneWidget);
+      expect(find.text('2. second.mp4'), findsNothing);
+
+      await tester.tap(find.byKey(const Key('undoButton')));
+      await tester.pumpAndSettle();
+      expect(find.text('2. second.mp4'), findsOneWidget);
+    });
+
+    testWidgets('editor undo covers adding clips and typing trims', (tester) async {
+      await pumpWithThreeClips(tester, fakeBackend());
+      final endField = find.byKey(const ValueKey('trim-end-0'));
+      await tester.tap(endField);
+      await tester.pumpAndSettle();
+      await tester.enterText(endField, '2.0');
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('undoButton')));
+      await tester.pumpAndSettle();
+      final field = tester.widget<TextField>(find.byKey(const ValueKey('trim-end-0')));
+      expect(field.controller!.text, '5.00');
+      // The three adds are undoable too.
+      for (var i = 0; i < 3; i++) {
+        await tester.tap(find.byKey(const Key('undoButton')));
+        await tester.pumpAndSettle();
+      }
+      expect(find.text('1. first.mp4'), findsNothing);
+      expect(
+        tester.widget<IconButton>(find.byKey(const Key('undoButton'))).onPressed,
+        isNull,
+      );
+    });
+
+    testWidgets('music that was never imported is reported honestly', (tester) async {
+      await pumpWithThreeClips(
+        tester,
+        fakeBackend(hasMusicFile: false, aiReplies: {
           'add calm piano music': [
             {'action': 'add_music', 'music': 'calm piano'},
           ],
@@ -267,7 +400,8 @@ void main() {
       );
       await say(tester, 'add calm piano music');
       await confirm(tester);
-      expect(find.textContaining("can't do it yet"), findsOneWidget);
+      expect(find.textContaining("can't find the music file"), findsOneWidget);
+      expect(find.textContaining('Music: '), findsNothing);
     });
   });
 }

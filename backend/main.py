@@ -24,10 +24,11 @@ from pydantic import BaseModel, Field
 from google import genai
 
 try:
-    from . import brain, cloud_render
+    from . import brain, cloud_render, studio
 except ImportError:  # Started as `uvicorn main:app` from inside backend/.
     import brain
     import cloud_render
+    import studio
 
 # Load optional settings (including the optional Gemini key) from .env.
 load_dotenv()
@@ -99,6 +100,7 @@ class MediaUploadLimitMiddleware:
     async def __call__(self, scope, receive, send):
         limits = {
             "/media": MAX_MEDIA_FILE_BYTES,
+            "/audio": MAX_MEDIA_FILE_BYTES,
             "/render/kaggle/import": MAX_RENDER_IMPORT_BYTES,
         }
         if (
@@ -194,14 +196,11 @@ class MediaAsset(BaseModel):
     created_at: datetime
 
 
-class ExportClipRequest(BaseModel):
-    asset_id: str
-    start_seconds: float = Field(ge=0)
-    end_seconds: float = Field(gt=0)
-
-
-class CreateExportRequest(BaseModel):
-    clips: list[ExportClipRequest]
+# Clips may carry volume, mute, fades and a transition; the request may add
+# music, titles and a YouTube preset. Old requests (clips with trims only)
+# keep working unchanged. See studio.py.
+ExportClipRequest = studio.ExportClip
+CreateExportRequest = studio.StudioExportRequest
 
 
 class ExportJob(BaseModel):
@@ -211,6 +210,10 @@ class ExportJob(BaseModel):
     error_message: str | None = None
     download_url: str | None = None
     duration_seconds: float | None = None
+    file_size_bytes: int | None = None
+    width: int | None = None
+    height: int | None = None
+    stage: str | None = None
     created_at: datetime
     updated_at: datetime
 
@@ -673,6 +676,7 @@ def _run_export_process(
                     progress_values.clear()
 
             reader.join()
+            process.stdout.close()
             return_code = process.wait(timeout=10)
     except subprocess.TimeoutExpired:
         process.kill()
@@ -693,6 +697,51 @@ def _run_export_process(
         raise ExportProcessingError
 
 
+def _ffmpeg_base(ffmpeg_path: Path) -> list[str]:
+    return [
+        str(ffmpeg_path),
+        "-nostdin",
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-y",
+        "-protocol_whitelist",
+        "file,pipe",
+    ]
+
+
+PROGRESS_ARGS = ["-progress", "pipe:1", "-stats_period", "0.5", "-nostats"]
+
+
+def _encode_args(settings: "studio.ExportSettings") -> list[str]:
+    return [
+        "-c:v",
+        "libopenh264",
+        "-b:v",
+        studio.video_bitrate(settings),
+        "-threads:v",
+        "1",
+        "-c:a",
+        "aac",
+        "-b:a",
+        "160k",
+        "-ar",
+        "48000",
+        "-ac",
+        "2",
+        "-movflags",
+        "+faststart",
+    ]
+
+
+def _read_export_extras(job_directory: Path) -> dict[str, Any]:
+    """Music, titles and settings saved next to the job by create_export."""
+    path = job_directory / "request.json"
+    if not path.is_file():
+        return {}
+    return json.loads(path.read_text("utf-8"))
+
+
 def _run_export_job(
     job_id: str,
     clips: list[dict[str, Any]],
@@ -706,6 +755,25 @@ def _run_export_job(
     try:
         ffmpeg_path = _media_engine_path("FFMPEG_PATH")
         ffprobe_path = _media_engine_path("FFPROBE_PATH")
+        extras = _read_export_extras(job_directory)
+        settings = studio.ExportSettings.model_validate(extras.get("settings") or {})
+        titles = [studio.ExportTitle.model_validate(t) for t in extras.get("titles") or []]
+        music = extras.get("music")
+        export_clips = [
+            studio.ExportClip.model_validate(
+                {k: v for k, v in clip.items() if k not in {"source_path", "has_audio"}}
+            )
+            for clip in clips
+        ]
+        width, height = studio.frame_size(settings)
+        fades = studio.effective_fades(export_clips)
+        crossfades = studio.crossfade_lengths(export_clips)
+        expected_duration = total_duration - sum(crossfades)
+        final_pass = bool(titles) or music is not None
+        # Share of the progress bar for the clip pass; the rest is joining
+        # and the titles/music pass.
+        clip_share = 70 if final_pass or any(crossfades) else 89
+
         work_directory = Path(
             tempfile.mkdtemp(prefix=".work-", dir=str(_temp_root()))
         )
@@ -713,28 +781,27 @@ def _run_export_job(
             job_path,
             status="processing",
             progress_percent=progress_percent,
+            stage="Preparing clips",
+            width=width,
+            height=height,
         )
+
+        def set_progress(value: int, stage: str | None = None) -> None:
+            nonlocal progress_percent
+            if value > progress_percent or stage:
+                progress_percent = max(progress_percent, min(value, 99))
+                updates: dict[str, Any] = {"progress_percent": progress_percent}
+                if stage:
+                    updates["stage"] = stage
+                _update_export_job(job_path, **updates)
 
         processed_duration = 0.0
         normalized_paths = []
-        scale_filter = (
-            "scale=1280:720:force_original_aspect_ratio=decrease,"
-            "pad=1280:720:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=24,"
-            "format=yuv420p"
-        )
-
         for index, clip in enumerate(clips):
             clip_duration = clip["end_seconds"] - clip["start_seconds"]
+            fade_in, fade_out = fades[index]
             normalized_path = work_directory / f"clip_{index:03d}.mp4"
-            command = [
-                str(ffmpeg_path),
-                "-nostdin",
-                "-hide_banner",
-                "-loglevel",
-                "error",
-                "-y",
-                "-protocol_whitelist",
-                "file,pipe",
+            command = _ffmpeg_base(ffmpeg_path) + [
                 "-filter_threads",
                 "1",
                 "-threads",
@@ -763,48 +830,20 @@ def _run_export_job(
                     "-t",
                     f"{clip_duration:.6f}",
                     "-vf",
-                    scale_filter,
+                    studio.clip_video_filter(settings, clip_duration, fade_in, fade_out),
                     "-af",
-                    "aresample=48000,apad",
-                    "-c:v",
-                    "libopenh264",
-                    "-b:v",
-                    "3M",
-                    "-threads:v",
-                    "1",
-                    "-c:a",
-                    "aac",
-                    "-b:a",
-                    "128k",
-                    "-ar",
-                    "48000",
-                    "-ac",
-                    "2",
-                    "-movflags",
-                    "+faststart",
-                    "-progress",
-                    "pipe:1",
-                    "-stats_period",
-                    "0.5",
-                    "-nostats",
+                    studio.clip_audio_filter(export_clips[index], clip_duration, fade_in, fade_out),
+                    *_encode_args(settings),
+                    *PROGRESS_ARGS,
                     str(normalized_path),
                 ]
             )
 
             def report_clip_progress(seconds: float) -> None:
-                nonlocal progress_percent
                 completed = processed_duration + min(seconds, clip_duration)
-                updated_percent = min(
-                    94,
-                    5 + int((completed / total_duration) * 89),
-                )
-                if updated_percent > progress_percent:
-                    progress_percent = updated_percent
-                    _update_export_job(
-                        job_path,
-                        progress_percent=progress_percent,
-                    )
+                set_progress(5 + int((completed / total_duration) * clip_share))
 
+            set_progress(progress_percent, f"Clip {index + 1} of {len(clips)}")
             _run_export_process(
                 command,
                 work_directory,
@@ -816,26 +855,35 @@ def _run_export_job(
             normalized_paths.append(normalized_path)
             processed_duration += clip_duration
 
-        concat_path = work_directory / "concat.txt"
-        concat_path.write_text(
-            "".join(
-                f"file 'clip_{index:03d}.mp4'\n"
-                for index in range(len(normalized_paths))
-            ),
-            encoding="utf-8",
-        )
         combined_path = work_directory / "combined.mp4"
-        _update_export_job(job_path, progress_percent=96)
-        _run_export_process(
-            [
-                str(ffmpeg_path),
-                "-nostdin",
-                "-hide_banner",
-                "-loglevel",
-                "error",
-                "-y",
-                "-protocol_whitelist",
-                "file,pipe",
+        join_start = 5 + clip_share
+        set_progress(join_start, "Joining clips")
+        if any(crossfades):
+            durations = [c["end_seconds"] - c["start_seconds"] for c in clips]
+            command = _ffmpeg_base(ffmpeg_path)
+            for path in normalized_paths:
+                command.extend(["-i", path.name])
+            command.extend(
+                [
+                    "-filter_complex",
+                    studio.join_filter(durations, crossfades),
+                    "-map",
+                    "[vout]",
+                    "-map",
+                    "[aout]",
+                    *_encode_args(settings),
+                    *PROGRESS_ARGS,
+                    str(combined_path),
+                ]
+            )
+            join_share = 10 if final_pass else 18
+        else:
+            concat_path = work_directory / "concat.txt"
+            concat_path.write_text(
+                "".join(f"file '{path.name}'\n" for path in normalized_paths),
+                encoding="utf-8",
+            )
+            command = _ffmpeg_base(ffmpeg_path) + [
                 "-f",
                 "concat",
                 "-safe",
@@ -846,43 +894,93 @@ def _run_export_job(
                 "copy",
                 "-movflags",
                 "+faststart",
-                "-progress",
-                "pipe:1",
-                "-stats_period",
-                "0.5",
-                "-nostats",
+                *PROGRESS_ARGS,
                 str(combined_path),
-            ],
+            ]
+            join_share = 2
+        _run_export_process(
+            command,
             work_directory,
             job_id,
-            lambda seconds: _update_export_job(
-                job_path,
-                progress_percent=min(
-                    98,
-                    96 + int((seconds / total_duration) * 2),
-                ),
+            lambda seconds: set_progress(
+                join_start + int((seconds / max(expected_duration, 0.1)) * join_share)
             ),
         )
 
-        details = _video_metadata(combined_path, ffprobe_path)
+        result_path = combined_path
+        if final_pass:
+            final_start = join_start + join_share
+            set_progress(final_start, "Adding titles and music")
+            font = studio.find_font_file()
+            font_name = None
+            if font is not None and titles:
+                shutil.copy2(font, work_directory / "font.ttf")
+                font_name = "font.ttf"
+            for index, title in enumerate(titles):
+                (work_directory / f"title_{index}.txt").write_text(title.text, encoding="utf-8")
+            command = _ffmpeg_base(ffmpeg_path) + ["-i", combined_path.name]
+            music_length = 0.0
+            if music is not None:
+                music_model = studio.ExportMusic.model_validate(music)
+                music_path = Path(extras["music_path"])
+                music_length = float(extras.get("music_duration") or 0)
+                if music_model.loop:
+                    command.extend(["-stream_loop", "-1"])
+                command.extend(["-i", str(music_path)])
+            else:
+                music_model = None
+            final_path_tmp = work_directory / "final.mp4"
+            command.extend(
+                [
+                    "-filter_complex",
+                    studio.final_pass_filter(
+                        titles, music_model, expected_duration, music_length, height, font_name
+                    ),
+                    "-map",
+                    "[vout]",
+                    "-map",
+                    "[aout]",
+                    "-t",
+                    f"{expected_duration:.6f}",
+                    *_encode_args(settings),
+                    *PROGRESS_ARGS,
+                    str(final_path_tmp),
+                ]
+            )
+            _run_export_process(
+                command,
+                work_directory,
+                job_id,
+                lambda seconds: set_progress(
+                    final_start + int((seconds / max(expected_duration, 0.1)) * (98 - final_start))
+                ),
+            )
+            result_path = final_path_tmp
+
+        set_progress(98, "Checking the file")
+        details = _video_metadata(result_path, ffprobe_path)
         duration_tolerance = max(0.5, len(clips) / 24 + 0.1)
         if (
             details["video_codec"] != "h264"
             or details["audio_codec"] != "aac"
-            or abs(details["duration_seconds"] - total_duration)
+            or details["width"] != width
+            or details["height"] != height
+            or abs(details["duration_seconds"] - expected_duration)
             > duration_tolerance
         ):
             raise ExportProcessingError
 
         final_path = job_directory / "output.mp4"
-        _move_into_place(combined_path, final_path)
+        _move_into_place(result_path, final_path)
         _update_export_job(
             job_path,
             status="completed",
             progress_percent=100,
             error_message=None,
+            stage="Done",
             download_url=f"/exports/{job_id}/download",
             duration_seconds=details["duration_seconds"],
+            file_size_bytes=final_path.stat().st_size,
             updated_at=datetime.now(timezone.utc).isoformat(),
         )
     except MediaEngineUnavailable:
@@ -1711,9 +1809,8 @@ def create_export(
         total_duration += clip_duration
         export_clips.append(
             {
+                **clip.model_dump(),
                 "source_path": source_path,
-                "start_seconds": clip.start_seconds,
-                "end_seconds": clip.end_seconds,
                 "has_audio": asset.audio_codec is not None,
             }
         )
@@ -1723,6 +1820,40 @@ def create_export(
             status_code=422,
             detail="The total export duration cannot exceed 10 minutes.",
         )
+
+    movie_length = studio.movie_duration(request.clips)
+    extras: dict[str, Any] = {
+        "settings": request.settings.model_dump(),
+        "titles": [],
+    }
+    for title in request.titles:
+        if title.start_seconds >= movie_length:
+            raise HTTPException(
+                status_code=422,
+                detail=(
+                    f"The title '{title.text[:40]}' starts at {title.start_seconds:g}s, "
+                    f"after the movie ends ({movie_length:.1f}s)."
+                ),
+            )
+        extras["titles"].append(title.model_dump())
+    if request.music is not None:
+        audio, audio_path = _load_audio_source(request.music.audio_id)
+        if request.music.start_seconds >= movie_length:
+            raise HTTPException(
+                status_code=422,
+                detail="The music starts after the movie ends.",
+            )
+        if (
+            request.music.end_seconds is not None
+            and request.music.end_seconds <= request.music.start_seconds
+        ):
+            raise HTTPException(
+                status_code=422,
+                detail="The music must end after it starts.",
+            )
+        extras["music"] = request.music.model_dump()
+        extras["music_path"] = str(audio_path)
+        extras["music_duration"] = audio.duration_seconds
 
     try:
         ffmpeg_path = _media_engine_path("FFMPEG_PATH")
@@ -1757,6 +1888,9 @@ def create_export(
         )
         job_path = job_directory / "job.json"
         _write_export_job(job_path, job.model_dump(mode="json"))
+        (job_directory / "request.json").write_text(
+            json.dumps(extras), encoding="utf-8"
+        )
         background_tasks.add_task(
             _run_export_job,
             job_id,
@@ -1805,3 +1939,191 @@ def download_export(job_id: str):
         media_type="video/mp4",
         filename=f"MovieStudio-{job_id}.mp4",
     )
+
+
+# ---------------------------------------------------------------------------
+# Music library (audio files for background music)
+# ---------------------------------------------------------------------------
+
+
+def _audio_root() -> Path:
+    return _media_root() / "audio"
+
+
+def _probe_audio(audio_path: Path, ffprobe_path: Path) -> dict[str, Any]:
+    try:
+        result = subprocess.run(
+            [
+                str(ffprobe_path),
+                "-v",
+                "error",
+                "-protocol_whitelist",
+                "file,pipe",
+                "-show_entries",
+                "format=duration:stream=codec_type,codec_name,duration",
+                "-of",
+                "json",
+                str(audio_path),
+            ],
+            capture_output=True,
+            text=True,
+            timeout=FFPROBE_TIMEOUT_SECONDS,
+            check=False,
+        )
+    except subprocess.TimeoutExpired:
+        raise MediaProcessingTimeout from None
+    except OSError:
+        raise MediaEngineUnavailable from None
+    if result.returncode != 0:
+        raise InvalidVideoFile
+    try:
+        return studio.audio_metadata_from_probe(json.loads(result.stdout))
+    except (ValueError, TypeError):
+        raise InvalidVideoFile from None
+
+
+def _load_audio_source(audio_id: str) -> tuple[studio.AudioAsset, Path]:
+    if not re.fullmatch(r"[0-9a-f]{32}", audio_id):
+        raise HTTPException(status_code=422, detail="The selected music ID is invalid.")
+    directory = _audio_root() / audio_id
+    try:
+        asset = studio.AudioAsset.model_validate_json(
+            (directory / "metadata.json").read_text("utf-8")
+        )
+    except (OSError, ValueError):
+        raise HTTPException(status_code=404, detail="The selected music was not found.") from None
+    source = directory / f"original{Path(asset.filename).suffix.lower()}"
+    if asset.id != audio_id or not source.is_file():
+        raise HTTPException(status_code=404, detail="The selected music was not found.")
+    return asset, source
+
+
+@app.get("/audio", response_model=list[studio.AudioAsset])
+def list_audio():
+    root = _audio_root()
+    if not root.exists():
+        return []
+    assets = []
+    for directory in root.iterdir():
+        if not directory.is_dir() or not re.fullmatch(r"[0-9a-f]{32}", directory.name):
+            continue
+        try:
+            assets.append(
+                studio.AudioAsset.model_validate_json(
+                    (directory / "metadata.json").read_text("utf-8")
+                )
+            )
+        except (OSError, ValueError):
+            logger.warning("Skipping unreadable audio item %s", directory.name)
+    return sorted(assets, key=lambda a: a.created_at, reverse=True)
+
+
+@app.post("/audio", response_model=studio.AudioAsset, status_code=201)
+async def upload_audio(file: UploadFile = File(...)):
+    display_filename = _safe_display_filename(file.filename or "")
+    extension = Path(display_filename).suffix.lower()
+    if not display_filename or extension not in studio.SUPPORTED_AUDIO_EXTENSIONS:
+        raise HTTPException(
+            status_code=415,
+            detail="Choose a supported audio file (MP3, WAV, M4A, AAC, OGG, FLAC or OPUS).",
+        )
+    try:
+        ffprobe_path = _media_engine_path("FFPROBE_PATH")
+    except MediaEngineUnavailable:
+        raise HTTPException(
+            status_code=503,
+            detail="Media tools are unavailable. Configure FFPROBE_PATH and FFMPEG_PATH.",
+        ) from None
+
+    temporary_directory = None
+    try:
+        temporary_directory = Path(
+            tempfile.mkdtemp(prefix=".upload-", dir=str(_temp_root()))
+        )
+        audio_path = temporary_directory / f"original{extension}"
+        file_size = 0
+        with audio_path.open("xb") as destination:
+            while chunk := await file.read(1024 * 1024):
+                file_size += len(chunk)
+                if file_size > MAX_MEDIA_FILE_BYTES:
+                    raise UploadTooLarge
+                destination.write(chunk)
+        if file_size == 0:
+            raise InvalidVideoFile
+        details = _probe_audio(audio_path, ffprobe_path)
+        audio_id = uuid.uuid4().hex
+        asset = studio.AudioAsset(
+            id=audio_id,
+            filename=display_filename,
+            file_size_bytes=file_size,
+            created_at=datetime.now(timezone.utc),
+            **details,
+        )
+        (temporary_directory / "metadata.json").write_text(
+            asset.model_dump_json(), encoding="utf-8"
+        )
+        root = _audio_root()
+        root.mkdir(parents=True, exist_ok=True)
+        _move_into_place(temporary_directory, root / audio_id)
+        temporary_directory = None
+        return asset
+    except UploadTooLarge:
+        raise HTTPException(status_code=413, detail="The audio file exceeds the 250 MB upload limit.") from None
+    except MediaEngineUnavailable:
+        raise HTTPException(status_code=503, detail="Media tools could not start.") from None
+    except MediaProcessingTimeout:
+        raise HTTPException(status_code=504, detail="Reading the audio file took too long.") from None
+    except InvalidVideoFile:
+        raise HTTPException(status_code=422, detail="The selected file is not a readable audio file.") from None
+    except OSError:
+        logger.exception("Could not store an uploaded audio file")
+        raise HTTPException(status_code=500, detail="Could not store the audio file. Check disk space.") from None
+    finally:
+        await file.close()
+        if temporary_directory is not None:
+            shutil.rmtree(temporary_directory, ignore_errors=True)
+
+
+# ---------------------------------------------------------------------------
+# Saved projects (timeline, music, titles, settings) as JSON files on D:
+# ---------------------------------------------------------------------------
+
+
+@app.get("/projects", response_model=list[studio.ProjectSummary])
+def list_projects():
+    try:
+        return studio.list_projects()
+    except OSError:
+        raise HTTPException(status_code=500, detail="The projects folder could not be read.") from None
+
+
+@app.post("/projects", response_model=studio.ProjectSummary, status_code=201)
+def create_project(request: studio.SaveProjectRequest):
+    return _save_project(uuid.uuid4().hex, request)
+
+
+@app.put("/projects/{project_id}", response_model=studio.ProjectSummary)
+def update_project(project_id: str, request: studio.SaveProjectRequest):
+    if not studio.PROJECT_ID.match(project_id):
+        raise HTTPException(status_code=404, detail="Project not found.")
+    return _save_project(project_id, request)
+
+
+def _save_project(project_id: str, request: studio.SaveProjectRequest) -> studio.ProjectSummary:
+    try:
+        return studio.write_project(project_id, request)
+    except ValueError:
+        raise HTTPException(status_code=413, detail="The project is too large to save.") from None
+    except OSError:
+        logger.exception("Could not save project %s", project_id)
+        raise HTTPException(status_code=500, detail="Could not save the project. Check disk space.") from None
+
+
+@app.get("/projects/{project_id}")
+def get_project(project_id: str):
+    try:
+        return studio.read_project(project_id)
+    except FileNotFoundError:
+        raise HTTPException(status_code=404, detail="Project not found.") from None
+    except (OSError, ValueError):
+        raise HTTPException(status_code=422, detail="The project file is damaged or not a Movie Studio project.") from None

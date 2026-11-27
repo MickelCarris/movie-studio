@@ -47,7 +47,8 @@ class BrainAiStatus {
 
   static const unreachable = BrainAiStatus(
     backendReachable: false,
-    message: 'Movie Brain can\'t reach the backend. Start it with '
+    message:
+        'Movie Brain can\'t reach the backend. Start it with '
         '"python -m uvicorn main:app" in the backend folder.',
   );
 }
@@ -71,23 +72,23 @@ class BrainShot {
   final List<String> characters;
 
   factory BrainShot.fromJson(Map<String, dynamic> json) => BrainShot(
-        number: (json['number'] as num?)?.toInt() ?? 0,
-        scene: json['scene'] as String? ?? '',
-        description: json['description'] as String? ?? '',
-        camera: json['camera'] as String? ?? '',
-        durationSeconds: (json['duration_seconds'] as num?)?.toDouble() ?? 4,
-        characters: (json['characters'] as List?)?.whereType<String>().toList() ??
-            const [],
-      );
+    number: (json['number'] as num?)?.toInt() ?? 0,
+    scene: json['scene'] as String? ?? '',
+    description: json['description'] as String? ?? '',
+    camera: json['camera'] as String? ?? '',
+    durationSeconds: (json['duration_seconds'] as num?)?.toDouble() ?? 4,
+    characters:
+        (json['characters'] as List?)?.whereType<String>().toList() ?? const [],
+  );
 
   Map<String, dynamic> toJson() => {
-        'number': number,
-        'scene': scene,
-        'description': description,
-        'camera': camera,
-        'duration_seconds': durationSeconds,
-        'characters': characters,
-      };
+    'number': number,
+    'scene': scene,
+    'description': description,
+    'camera': camera,
+    'duration_seconds': durationSeconds,
+    'characters': characters,
+  };
 }
 
 class BrainAiClient {
@@ -164,10 +165,16 @@ class BrainAiClient {
         code: 'ai_bad_output',
       );
     }
-    return shots.whereType<Map<String, dynamic>>().map(BrainShot.fromJson).toList();
+    return shots
+        .whereType<Map<String, dynamic>>()
+        .map(BrainShot.fromJson)
+        .toList();
   }
 
-  Future<Map<String, dynamic>> _post(Uri uri, Map<String, dynamic> payload) async {
+  Future<Map<String, dynamic>> _post(
+    Uri uri,
+    Map<String, dynamic> payload,
+  ) async {
     final http.Response response;
     try {
       response = await client
@@ -212,7 +219,9 @@ class BrainAiClient {
       );
     }
     throw BrainInterpreterException(
-      detail is String ? detail : 'The AI request failed (HTTP ${response.statusCode}).',
+      detail is String
+          ? detail
+          : 'The AI request failed (HTTP ${response.statusCode}).',
     );
   }
 }
@@ -221,7 +230,8 @@ class BrainAiClient {
 // Mapping checked AI actions to plan steps
 // ----------------------------------------------------------------------------
 
-double? _num(Map<String, dynamic> a, String key) => (a[key] as num?)?.toDouble();
+double? _num(Map<String, dynamic> a, String key) =>
+    (a[key] as num?)?.toDouble();
 int? _int(Map<String, dynamic> a, String key) => (a[key] as num?)?.toInt();
 String? _str(Map<String, dynamic> a, String key) {
   final value = a[key];
@@ -258,139 +268,257 @@ List<BrainStep> stepsFromAiActions(
     final clip = _int(a, 'clip');
     switch (a['action']) {
       case 'add_clip':
-        steps.add(BrainEditorStep(
-          id: id,
-          description: "Add '${_str(a, 'asset')}' to the sequence.",
-          commandType: MovieBrainCommandType.addClip,
-          assetReference: _str(a, 'asset'),
-          requiresApproval: false,
-        ));
+        steps.add(
+          BrainEditorStep(
+            id: id,
+            description: "Add '${_str(a, 'asset')}' to the sequence.",
+            commandType: MovieBrainCommandType.addClip,
+            assetReference: _str(a, 'asset'),
+            requiresApproval: false,
+          ),
+        );
       case 'trim_clip':
         final start = _num(a, 'start') ?? 0;
         final end = _num(a, 'end') ?? 0;
-        steps.add(BrainEditorStep(
-          id: id,
-          description: 'Trim clip $clip to ${_secs(start)}–${_secs(end)} seconds.',
-          commandType: MovieBrainCommandType.trimClip,
-          clipReference: 'ordinal:$clip',
-          startSeconds: start,
-          endSeconds: end,
-          requiresApproval: true,
-        ));
+        steps.add(
+          BrainEditorStep(
+            id: id,
+            description:
+                'Trim clip $clip to ${_secs(start)}–${_secs(end)} seconds.',
+            commandType: MovieBrainCommandType.trimClip,
+            clipReference: 'ordinal:$clip',
+            startSeconds: start,
+            endSeconds: end,
+            requiresApproval: true,
+          ),
+        );
       case 'export':
-        steps.add(BrainExportStep(
-          id: id,
-          description: 'Export the current sequence as MP4.',
-        ));
+        steps.add(
+          BrainExportStep(
+            id: id,
+            description: 'Export the current sequence as MP4.',
+          ),
+        );
       case 'remove_clip':
-        steps.add(BrainTimelineStep(
-          id: id,
-          description: 'Remove clip $clip from the sequence.',
-          op: TimelineOp.remove,
-          clipPosition: clip,
-        ));
+        steps.add(
+          BrainTimelineStep(
+            id: id,
+            description: 'Remove clip $clip from the sequence.',
+            op: TimelineOp.remove,
+            clipPosition: clip,
+          ),
+        );
       case 'reorder_clip':
         final to = _int(a, 'to_position');
-        steps.add(BrainTimelineStep(
-          id: id,
-          description: 'Move clip $clip to position $to.',
-          op: TimelineOp.reorder,
-          clipPosition: clip,
-          toPosition: to,
-        ));
+        steps.add(
+          BrainTimelineStep(
+            id: id,
+            description: 'Move clip $clip to position $to.',
+            op: TimelineOp.reorder,
+            clipPosition: clip,
+            toPosition: to,
+          ),
+        );
       case 'split_clip':
         final at = _num(a, 'at') ?? 0;
-        steps.add(BrainTimelineStep(
-          id: id,
-          description: 'Split clip $clip at ${_secs(at)} seconds.',
-          op: TimelineOp.split,
-          clipPosition: clip,
-          atSeconds: at,
-        ));
+        steps.add(
+          BrainTimelineStep(
+            id: id,
+            description: 'Split clip $clip at ${_secs(at)} seconds.',
+            op: TimelineOp.split,
+            clipPosition: clip,
+            atSeconds: at,
+          ),
+        );
       case 'set_volume':
         final volume = _num(a, 'volume_percent') ?? 100;
-        steps.add(BrainTimelineStep(
-          id: id,
-          description: clip == null
-              ? 'Set the movie volume to ${_secs(volume)}%.'
-              : 'Set clip $clip volume to ${_secs(volume)}%.',
-          op: TimelineOp.setVolume,
-          clipPosition: clip,
-          volumePercent: volume,
-        ));
+        final target = _str(a, 'target') ?? (clip == null ? 'movie' : 'clip');
+        final what = switch (target) {
+          'music' => 'the music',
+          'clip' => 'clip $clip',
+          _ => 'all clips',
+        };
+        steps.add(
+          BrainProjectEditStep(
+            id: id,
+            description: volume == 0
+                ? 'Mute $what.'
+                : 'Set the volume of $what to ${_secs(volume)}%.',
+            op: 'set_volume',
+            args: a,
+          ),
+        );
       case 'add_music':
-        steps.add(BrainTimelineStep(
-          id: id,
-          description: "Add music: ${_str(a, 'music')}.",
-          op: TimelineOp.addMusic,
-          music: _str(a, 'music'),
-          volumePercent: _num(a, 'volume_percent'),
-        ));
+        final volume = _num(a, 'volume_percent');
+        steps.add(
+          BrainProjectEditStep(
+            id: id,
+            description:
+                "Add '${_str(a, 'music')}' as background music"
+                '${volume != null ? ' at ${_secs(volume)}%' : ''}.',
+            op: 'add_music',
+            args: a,
+          ),
+        );
+      case 'fade':
+        final target = _str(a, 'target') ?? 'movie';
+        final direction = _str(a, 'direction') ?? 'out';
+        final seconds = _num(a, 'seconds') ?? 2;
+        final what = switch (target) {
+          'music' => 'the music',
+          'clip' => 'clip $clip',
+          _ => 'the movie',
+        };
+        final how = switch (direction) {
+          'in' => 'Fade in',
+          'both' => 'Fade in and out',
+          _ => 'Fade out',
+        };
+        steps.add(
+          BrainProjectEditStep(
+            id: id,
+            description: '$how $what over ${_secs(seconds)} seconds.',
+            op: 'fade',
+            args: a,
+          ),
+        );
       case 'add_title':
         final at = _num(a, 'at') ?? 0;
         final duration = _num(a, 'duration_seconds') ?? 3;
-        steps.add(BrainTimelineStep(
-          id: id,
-          description: "Add title \"${_str(a, 'text')}\" at ${_secs(at)}s for "
-              '${_secs(duration)}s.',
-          op: TimelineOp.addTitle,
-          text: _str(a, 'text'),
-          atSeconds: at,
-          durationSeconds: duration,
-        ));
+        steps.add(
+          BrainProjectEditStep(
+            id: id,
+            description:
+                "Add title \"${_str(a, 'text')}\" at ${_secs(at)}s for "
+                '${_secs(duration)}s.',
+            op: 'add_title',
+            args: a,
+          ),
+        );
+      case 'add_credits':
+        steps.add(
+          BrainProjectEditStep(
+            id: id,
+            description: "Add end credits: \"${_str(a, 'text')}\".",
+            op: 'add_credits',
+            args: a,
+          ),
+        );
+      case 'add_transition':
+        final style = _str(a, 'style') ?? 'crossfade';
+        final label = switch (style) {
+          'fade_black' => 'fade-to-black',
+          'cut' => 'plain cut',
+          _ => 'crossfade',
+        };
+        steps.add(
+          BrainProjectEditStep(
+            id: id,
+            description: clip == null
+                ? 'Use a $label between all clips.'
+                : 'Use a $label after clip $clip.',
+            op: 'add_transition',
+            args: a,
+          ),
+        );
+      case 'set_export':
+        final parts = [
+          ?_str(a, 'resolution'),
+          if (_str(a, 'aspect') == '9:16') '9:16 (Shorts)',
+          if (_str(a, 'aspect') == '16:9') '16:9 (YouTube)',
+          if (_str(a, 'fit') == 'crop') 'crop to fill',
+          if (_str(a, 'fit') == 'pad') 'bars to fit',
+        ];
+        steps.add(
+          BrainProjectEditStep(
+            id: id,
+            description: 'Set the export format to ${parts.join(', ')}.',
+            op: 'set_export',
+            args: a,
+          ),
+        );
+      case 'undo':
+        steps.add(
+          BrainProjectEditStep(
+            id: id,
+            description: 'Undo the last change.',
+            op: 'undo',
+          ),
+        );
+      case 'redo':
+        steps.add(
+          BrainProjectEditStep(
+            id: id,
+            description: 'Redo the last undone change.',
+            op: 'redo',
+          ),
+        );
       case 'write_story':
         final idea = _str(a, 'idea') ?? '';
         final genre = _str(a, 'genre');
-        steps.add(BrainStoryStep(
-          id: id,
-          description: 'Write a ${genre != null ? '$genre ' : ''}story: $idea',
-          idea: idea,
-          genre: genre,
-          title: _str(a, 'title'),
-        ));
+        steps.add(
+          BrainStoryStep(
+            id: id,
+            description:
+                'Write a ${genre != null ? '$genre ' : ''}story: $idea',
+            idea: idea,
+            genre: genre,
+            title: _str(a, 'title'),
+          ),
+        );
       case 'create_character':
         final name = _str(a, 'name') ?? '';
         final role = _str(a, 'role');
-        steps.add(BrainCharacterStep(
-          id: id,
-          description: 'Create character: $name${role != null ? ' ($role)' : ''}',
-          name: name,
-          fields: {
-            if (role != null) 'storyRole': role,
-            'background': ?_str(a, 'description'),
-          },
-        ));
+        steps.add(
+          BrainCharacterStep(
+            id: id,
+            description:
+                'Create character: $name${role != null ? ' ($role)' : ''}',
+            name: name,
+            fields: {
+              'storyRole': ?role,
+              'background': ?_str(a, 'description'),
+            },
+          ),
+        );
       case 'auto_edit':
-        final target = _num(a, 'target_seconds') ??
+        final target =
+            _num(a, 'target_seconds') ??
             double.tryParse(
               (context.targetDuration ?? '').replaceAll(RegExp(r'[^0-9.]'), ''),
             ) ??
             30;
         final style = _style(_str(a, 'style'));
-        steps.add(BrainAutoEditStep(
-          id: id,
-          description:
-              'Create automatic first cut (${_secs(target)}s, ${style.label}).',
-          clipIds: context.assetIds,
-          targetDuration: target,
-          style: style,
-        ));
+        steps.add(
+          BrainAutoEditStep(
+            id: id,
+            description:
+                'Create automatic first cut (${_secs(target)}s, ${style.label}).',
+            clipIds: context.assetIds,
+            targetDuration: target,
+            style: style,
+          ),
+        );
       case 'generate_shotlist':
         final idea = _str(a, 'idea');
-        steps.add(BrainShotlistStep(
-          id: id,
-          description: idea == null
-              ? 'Make a shot list from the current story.'
-              : 'Make a shot list for: $idea',
-          idea: idea,
-          maxShots: _int(a, 'max_shots') ?? 8,
-        ));
+        steps.add(
+          BrainShotlistStep(
+            id: id,
+            description: idea == null
+                ? 'Make a shot list from the current story.'
+                : 'Make a shot list for: $idea',
+            idea: idea,
+            maxShots: _int(a, 'max_shots') ?? 8,
+          ),
+        );
       case 'clarify':
       default:
-        steps.add(BrainClarificationStep(
-          id: id,
-          question: _str(a, 'question') ?? 'Could you say that another way?',
-        ));
+        steps.add(
+          BrainClarificationStep(
+            id: id,
+            question: _str(a, 'question') ?? 'Could you say that another way?',
+          ),
+        );
     }
   }
   return steps;
