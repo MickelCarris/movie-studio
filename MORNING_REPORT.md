@@ -48,7 +48,7 @@ simulated AI, and the Kaggle GPU render was never run.
 | Flutter `flutter test` | **114 passed**, 1 skipped (a web-only test) |
 | Backend `python -m unittest discover -s backend -p "test*.py"` | **72 passed** |
 | `flutter analyze` | **0 errors, 0 warnings**, 20 style hints |
-| Android `flutter build apk --debug` | **Built** (`buildppoutputslutter-apkpp-debug.apk`), using only the D: caches |
+| Android `flutter build apk --debug` | **Built** (`buildpp\outputslutter-apkpp-debug.apk`), using only the D: caches |
 | Real backend start + endpoint smoke test | Passed |
 | Kaggle script dry run, real Python + real MP4 + import check | Passed (832×480, 16 fps clip; importer accepted the zip) |
 
