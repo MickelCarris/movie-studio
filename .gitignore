@@ -60,3 +60,6 @@ __pycache__/
 .kilo/
 /android/.kotlin/
 android/build/
+
+# Backend temporary work files
+/temp/

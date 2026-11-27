@@ -66,6 +66,13 @@ EXPORT_LOCK = threading.Lock()
 
 app = FastAPI(title="AI Movie Studio Backend")
 
+
+@app.on_event("startup")
+def _remove_leftover_temp_files() -> None:
+    removed = _clean_stale_temp()
+    if removed:
+        logger.info("Removed %d leftover temp folder(s)", removed)
+
 allowed_cors_origins = [
     origin.strip()
     for origin in os.getenv("CORS_ALLOWED_ORIGINS", "").split(",")
@@ -234,6 +241,75 @@ def _media_root() -> Path:
     if not root.is_absolute():
         raise OSError("MOVIE_MEDIA_DIR must be an absolute path")
     return root.resolve()
+
+
+def _temp_root() -> Path:
+    """Folder for temporary upload/export work (default: <project>/temp).
+
+    Kept off the C: drive by default; override with MOVIE_TEMP_DIR. Every job
+    deletes its own folder when it finishes, and leftovers from a crash are
+    removed when the backend starts.
+    """
+    configured = os.getenv("MOVIE_TEMP_DIR", "").strip()
+    root = (
+        Path(configured).expanduser()
+        if configured
+        else Path(__file__).resolve().parent.parent / "temp"
+    )
+    if not root.is_absolute():
+        raise OSError("MOVIE_TEMP_DIR must be an absolute path")
+    root.mkdir(parents=True, exist_ok=True)
+    return root.resolve()
+
+
+def _clean_stale_temp(max_age_seconds: float = 6 * 60 * 60) -> int:
+    """Delete temp job folders older than max_age_seconds; return how many."""
+    try:
+        root = _temp_root()
+    except OSError:
+        return 0
+    removed = 0
+    now = time.time()
+    for entry in root.iterdir():
+        if not entry.name.startswith((".upload-", ".work-")):
+            continue
+        try:
+            if now - entry.stat().st_mtime > max_age_seconds:
+                shutil.rmtree(entry) if entry.is_dir() else entry.unlink()
+                removed += 1
+        except OSError:
+            logger.warning("Could not remove stale temp entry %s", entry)
+    return removed
+
+
+def _same_drive(a: Path, b: Path) -> bool:
+    return a.drive.lower() == b.drive.lower()
+
+
+def _move_into_place(source: Path, destination: Path) -> None:
+    """Move a file or folder, also across drives, without exposing a partial
+    copy: copy to a hidden staging name next to the destination, then rename."""
+    try:
+        os.replace(source, destination)
+        return
+    except OSError:
+        if _same_drive(source, destination):
+            raise
+    staging = destination.with_name(f".incoming-{uuid.uuid4().hex}")
+    try:
+        if source.is_dir():
+            shutil.copytree(source, staging)
+        else:
+            shutil.copy2(source, staging)
+        os.replace(staging, destination)
+    except OSError:
+        if staging.exists():
+            shutil.rmtree(staging, ignore_errors=True) if staging.is_dir() else staging.unlink(missing_ok=True)
+        raise
+    if source.is_dir():
+        shutil.rmtree(source, ignore_errors=True)
+    else:
+        source.unlink(missing_ok=True)
 
 
 def _media_engine_path(variable_name: str) -> Path:
@@ -617,7 +693,7 @@ def _run_export_job(
         ffmpeg_path = _media_engine_path("FFMPEG_PATH")
         ffprobe_path = _media_engine_path("FFPROBE_PATH")
         work_directory = Path(
-            tempfile.mkdtemp(prefix=".work-", dir=str(job_directory))
+            tempfile.mkdtemp(prefix=".work-", dir=str(_temp_root()))
         )
         _update_export_job(
             job_path,
@@ -785,7 +861,7 @@ def _run_export_job(
             raise ExportProcessingError
 
         final_path = job_directory / "output.mp4"
-        os.replace(combined_path, final_path)
+        _move_into_place(combined_path, final_path)
         _update_export_job(
             job_path,
             status="completed",
@@ -1043,7 +1119,7 @@ async def upload_media(file: UploadFile = File(...)):
         root = _media_root()
         root.mkdir(parents=True, exist_ok=True)
         temporary_directory = Path(
-            tempfile.mkdtemp(prefix=".upload-", dir=str(root))
+            tempfile.mkdtemp(prefix=".upload-", dir=str(_temp_root()))
         )
         video_path = temporary_directory / f"original{extension}"
         file_size = 0
@@ -1083,7 +1159,7 @@ async def upload_media(file: UploadFile = File(...)):
             encoding="utf-8",
         )
         final_directory = root / asset_id
-        os.replace(temporary_directory, final_directory)
+        _move_into_place(temporary_directory, final_directory)
         temporary_directory = None
         return asset
     except UploadTooLarge:
@@ -1115,7 +1191,7 @@ async def upload_media(file: UploadFile = File(...)):
     finally:
         await file.close()
         if temporary_directory is not None:
-            shutil.rmtree(temporary_directory)
+            shutil.rmtree(temporary_directory, ignore_errors=True)
 
 
 @app.get("/media", response_model=list[MediaAsset])
