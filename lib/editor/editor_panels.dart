@@ -6,6 +6,7 @@
 /// - [EditActions.live] for each slider tick (not recorded).
 library;
 
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 
 import 'project_model.dart';
@@ -370,8 +371,9 @@ class MusicPanel extends StatelessWidget {
             value: track.loop,
             onChanged: (value) => actions.commit(() => track.loop = value),
           ),
-          const Text('Repeat the music if it is shorter than the movie'),
-          const Spacer(),
+          const Expanded(
+            child: Text('Repeat the music if it is shorter than the movie'),
+          ),
           TextButton.icon(
             key: const Key('removeMusic'),
             onPressed: onRemove,
@@ -486,19 +488,20 @@ class TitlesPanel extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
+            Wrap(
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 const Icon(Icons.title),
                 const SizedBox(width: 8),
-                const Expanded(
-                  child: Text(
+                Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: const Text(
                     'TITLES & CREDITS',
                     style: TextStyle(
                       fontSize: 13,
                       fontWeight: FontWeight.bold,
                       letterSpacing: 1.1,
-                    ),
-                  ),
+                    )),
                 ),
                 TextButton.icon(
                   key: const Key('addTitleButton'),

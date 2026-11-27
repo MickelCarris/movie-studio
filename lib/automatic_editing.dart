@@ -515,6 +515,7 @@ class AutomaticEditingPanel extends StatelessWidget {
                       DropdownButtonFormField<EditingStyle>(
                         value: style,
                         isDense: true,
+                        isExpanded: true,
                         decoration: const InputDecoration(
                           isDense: true,
                           contentPadding:

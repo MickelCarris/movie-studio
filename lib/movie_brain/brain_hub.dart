@@ -1,0 +1,133 @@
+/// One Movie Brain session shared by every screen.
+///
+/// The Movie Editor owns the project, so it is the [MovieBrainHost] that turns
+/// sentences into plans and runs them. The hub holds the visible state (plan,
+/// status, AI choice) so the editor's own panel and the global panel (side
+/// panel on PC, bottom sheet on phone) always show the same thing. If the user
+/// asks something from another screen, the hub opens the editor first.
+library;
+
+import 'dart:async';
+
+// ignore: deprecated_member_use
+import 'package:flutter/material.dart';
+
+import '../movie_brain_core.dart';
+import 'brain_ai_client.dart';
+
+abstract class MovieBrainHost {
+  /// Interpret [text] and either show a plan or run it (add_clip only).
+  Future<void> run(String text);
+  void confirm();
+  void cancel();
+  Future<void> refreshStatus();
+}
+
+class MovieBrainHub extends ChangeNotifier {
+  MovieBrainHub._();
+
+  static final MovieBrainHub instance = MovieBrainHub._();
+
+  final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
+
+  /// Builds the editor when a request arrives from another screen. Set by
+  /// main.dart (and by tests, to inject a fake backend).
+  Widget Function()? editorBuilder;
+
+  final List<MovieBrainHost> _hosts = [];
+  Completer<MovieBrainHost>? _hostWaiter;
+
+  // Shared, visible state.
+  MovieBrainPlan? pendingPlan;
+  String status = '';
+  bool statusIsError = false;
+  bool isThinking = false;
+  bool isExecuting = false;
+  String? notice;
+  BrainProvider provider = BrainProvider.ollama;
+  BrainAiStatus? aiStatus;
+
+  /// Whether the global panel is showing (so it is never opened twice).
+  bool panelOpen = false;
+
+  MovieBrainHost? get host => _hosts.isEmpty ? null : _hosts.last;
+  bool get busy => isThinking || isExecuting;
+
+  void update(VoidCallback change) {
+    change();
+    notifyListeners();
+  }
+
+  void attach(MovieBrainHost newHost) {
+    if (_hosts.isEmpty && !busy) {
+      // A fresh editor starts with a clean conversation (the AI choice stays).
+      pendingPlan = null;
+      status = '';
+      statusIsError = false;
+      notice = null;
+    }
+    _hosts.add(newHost);
+    final waiter = _hostWaiter;
+    _hostWaiter = null;
+    if (waiter != null && !waiter.isCompleted) waiter.complete(newHost);
+    _notifyLater();
+  }
+
+  void detach(MovieBrainHost oldHost) {
+    _hosts.remove(oldHost);
+    if (_hosts.isEmpty) {
+      // A plan made against a closed editor must not run later.
+      pendingPlan = null;
+      isThinking = false;
+      isExecuting = false;
+    }
+    _notifyLater();
+  }
+
+  /// attach/detach run while widgets are being built or disposed, when
+  /// listeners must not rebuild; tell them right after instead.
+  void _notifyLater() => scheduleMicrotask(notifyListeners);
+
+  /// The editor, opening it on top of the current screen if needed.
+  Future<MovieBrainHost?> ensureEditor() async {
+    final existing = host;
+    if (existing != null) return existing;
+    final navigator = navigatorKey.currentState;
+    final builder = editorBuilder;
+    if (navigator == null || builder == null) return null;
+    final waiter = _hostWaiter ??= Completer<MovieBrainHost>();
+    unawaited(navigator.push(MaterialPageRoute<void>(builder: (_) => builder())));
+    try {
+      return await waiter.future.timeout(const Duration(seconds: 10));
+    } on TimeoutException {
+      _hostWaiter = null;
+      return null;
+    }
+  }
+
+  /// Send a sentence from any screen.
+  Future<String?> send(String text) async {
+    if (text.trim().isEmpty) return 'Please type an instruction.';
+    if (busy) return 'Movie Brain is still working on the last request.';
+    final target = await ensureEditor();
+    if (target == null) return 'The Movie Editor could not be opened.';
+    await target.run(text.trim());
+    return null;
+  }
+
+  @visibleForTesting
+  void resetForTest() {
+    _hosts.clear();
+    _hostWaiter = null;
+    pendingPlan = null;
+    status = '';
+    statusIsError = false;
+    isThinking = false;
+    isExecuting = false;
+    notice = null;
+    provider = BrainProvider.ollama;
+    aiStatus = null;
+    panelOpen = false;
+    editorBuilder = null;
+  }
+}

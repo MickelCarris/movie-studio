@@ -5,6 +5,8 @@ import 'package:material_ui/material_ui.dart';
 import 'story_writer.dart';
 import 'character_studio.dart';
 import 'media_library.dart';
+import 'movie_brain/brain_everywhere.dart';
+import 'movie_brain/brain_hub.dart';
 
 void main() {
   runApp(const MovieStudioApp());
@@ -20,7 +22,13 @@ class MovieStudioApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    MovieBrainHub.instance.editorBuilder ??= () => const MediaLibraryScreen();
     return MaterialApp(
+      navigatorKey: MovieBrainHub.instance.navigatorKey,
+      // Movie Brain on every screen (a tab on the right edge); the
+      // dashboard layout itself is unchanged.
+      builder: (context, child) =>
+          MovieBrainEverywhere(child: child ?? const SizedBox.shrink()),
       title: 'AI Movie Studio',
       debugShowCheckedModeBanner: false,
       localizationsDelegates: const [

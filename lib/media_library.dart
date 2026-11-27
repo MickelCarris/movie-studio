@@ -26,6 +26,7 @@ import 'movie_brain/shotlist_adapter.dart';
 import 'movie_brain/timeline_adapter.dart';
 import 'movie_brain_session.dart';
 import 'movie_brain/project_edit_adapter.dart';
+import 'movie_brain/brain_hub.dart';
 import 'editor/editor_panels.dart';
 import 'editor/project_model.dart';
 
@@ -40,7 +41,8 @@ class MediaLibraryScreen extends StatefulWidget {
   State<MediaLibraryScreen> createState() => _MediaLibraryScreenState();
 }
 
-class _MediaLibraryScreenState extends State<MediaLibraryScreen> {
+class _MediaLibraryScreenState extends State<MediaLibraryScreen>
+    implements MovieBrainHost {
   late final http.Client _client;
   late final bool _ownsClient;
   List<MediaAsset> _assets = [];
@@ -73,21 +75,51 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen> {
 
   // Movie Brain v1 state.
   final TextEditingController _movieBrainController = TextEditingController();
-  MovieBrainPlan? _pendingPlan;
-  String _movieBrainStatus = '';
-  bool _movieBrainStatusIsError = false;
-  bool _movieBrainIsExecuting = false;
 
   MovieBrainOrchestrator? _orchestrator;
+
+  // Movie Brain's visible state is shared with the panel on every screen.
+  final MovieBrainHub _hub = MovieBrainHub.instance;
+  MovieBrainPlan? get _pendingPlan => _hub.pendingPlan;
+  set _pendingPlan(MovieBrainPlan? value) => _hub.update(() => _hub.pendingPlan = value);
+  String get _movieBrainStatus => _hub.status;
+  set _movieBrainStatus(String value) => _hub.update(() => _hub.status = value);
+  bool get _movieBrainStatusIsError => _hub.statusIsError;
+  set _movieBrainStatusIsError(bool value) => _hub.update(() => _hub.statusIsError = value);
+  bool get _movieBrainIsExecuting => _hub.isExecuting;
+  set _movieBrainIsExecuting(bool value) => _hub.update(() => _hub.isExecuting = value);
+  bool get _movieBrainIsThinking => _hub.isThinking;
+  set _movieBrainIsThinking(bool value) => _hub.update(() => _hub.isThinking = value);
+  String? get _movieBrainNotice => _hub.notice;
+  set _movieBrainNotice(String? value) => _hub.update(() => _hub.notice = value);
+  BrainProvider get _brainProvider => _hub.provider;
+  set _brainProvider(BrainProvider value) => _hub.update(() => _hub.provider = value);
+  BrainAiStatus? get _brainAiStatus => _hub.aiStatus;
+  set _brainAiStatus(BrainAiStatus? value) => _hub.update(() => _hub.aiStatus = value);
+
+  void _onHubChanged() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  Future<void> run(String text) async {
+    _movieBrainController.text = text;
+    await _runMovieBrain();
+  }
+
+  @override
+  void confirm() => _confirmMovieBrainPlan();
+
+  @override
+  void cancel() => _cancelMovieBrainPlan();
+
+  @override
+  Future<void> refreshStatus() => _refreshBrainAiStatus();
   MovieBrainProjectContext _projectContext = const MovieBrainProjectContext();
 
   // Movie Brain AI state. The local AI (Ollama) is the default; Gemini is
   // used only when the user picks it.
   late final BrainAiClient _brainAi = BrainAiClient(_client);
-  BrainProvider _brainProvider = BrainProvider.ollama;
-  BrainAiStatus? _brainAiStatus;
-  bool _movieBrainIsThinking = false;
-  String? _movieBrainNotice;
   List<BrainShot> _shotList = const [];
 
   // Cloud Render (Kaggle) state.
@@ -117,6 +149,8 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen> {
     super.initState();
     _ownsClient = widget.client == null;
     _client = widget.client ?? http.Client();
+    _hub.attach(this);
+    _hub.addListener(_onHubChanged);
     unawaited(_loadAssets());
     unawaited(_loadExports());
     unawaited(_loadAudio());
@@ -153,6 +187,8 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen> {
 
   @override
   void dispose() {
+    _hub.removeListener(_onHubChanged);
+    _hub.detach(this);
     for (final clip in _timeline) {
       clip.dispose();
     }
@@ -1710,7 +1746,10 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen> {
               onSubmitted: (_) => _runMovieBrain(),
             ),
             const SizedBox(height: 10),
-            Row(
+            Wrap(
+              spacing: 4,
+              runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 FilledButton.icon(
                   onPressed: isExecuting || isThinking || pending
