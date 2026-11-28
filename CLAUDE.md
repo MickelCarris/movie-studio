@@ -172,12 +172,12 @@ them in shells started earlier. Backend temp: `D:\movie_studio\temp`
 - Phone: `scripts/start_backend_lan.ps1` + `scripts/run_on_phone.ps1`.
 - `flutter build apk --debug` OK 2026-11-28 (117 s, D: caches).
 
-## Tests (2026-11-28, end of MVP session)
-- Backend: `python -m unittest discover -s backend -p "test*.py"` — 109 pass
-  (includes real FFmpeg export, real Whisper and burn-in tests; skipped
-  automatically when the tools are missing).
-- Flutter: `flutter test` — 123 pass, 1 skipped (web-only).
-- `flutter analyze`: 0 errors, 0 warnings, 19 infos. `flutter build web` OK.
+## Tests
+- 2026-11-28 laptop (end of MVP): backend 109, Flutter 123 + 1 skipped.
+- 2026-11-28 cloud (subtitles action, speed, preview): backend **143** with
+  real Ubuntu FFmpeg (2 Whisper tests skipped); Flutter **146** + 1 skipped
+  (that one passes in Chrome); `flutter analyze` 0 errors/warnings, 19 infos;
+  `flutter build web` OK. Laptop checks still to do: `LAPTOP_TEST.md`.
 
 ## Cloud development (Claude Code on the web)
 **Rule: cloud = code and mocked tests; laptop = final tests with the real
