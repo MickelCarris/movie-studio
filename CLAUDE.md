@@ -93,14 +93,17 @@ Realistic scope of "free AI that does everything":
 2. `brain.py` asks the AI for JSON from a fixed action list: add_clip,
    remove_clip, trim_clip, split_clip, reorder_clip, set_volume (target clip/
    music/movie), add_music, fade, add_title (placement start/end/at, position,
-   size, colour), add_credits, add_transition, set_export, export, undo, redo,
+   size, colour), add_credits, add_transition, set_speed (clip, speed 0.25–4, reverse),
+   make_subtitles (language), set_export, export,
+   undo, redo,
    write_story, create_character, auto_edit, generate_shotlist, clarify.
    Worked examples in the prompt; a test forbids copying check sentences.
 3. Every action is validated against the real project; problems become a
    `clarify` question. Small-model slips are repaired deterministically
    (no-op trims ask, invented music names map to the real file, "at the end"
-   computed, clip number read from the sentence, music added earlier in a
-   plan counts for later steps). Nothing executes in the backend.
+   computed from the sped-up length, clip number read from the sentence,
+   music added earlier in a plan counts for later steps, speed numbers from
+   "slow motion"/"2x"/"50%", subtitle language from the sentence). Nothing executes in the backend.
 4. App maps actions to steps (new ones are `BrainProjectEditStep`, applied
    by the editor's `_applyProjectEdit`); shows the plan; only `add_clip` runs
    without approval. Positions snapshotted at plan time. A whole plan is one
@@ -110,10 +113,14 @@ Realistic scope of "free AI that does everything":
 6. If the AI is unreachable, falls back to the keyword parser with a notice.
 - Live check (2026-11-28): original 12 sentences 12/12 (was 7/12), new 8/8,
   ~20 s per sentence (first ~40 s). 4B model not needed.
-- Not a Movie Brain action yet: making subtitles (button only).
+- `make_subtitles` runs the same Whisper call as the button, after Confirm
+  (keyword fallback too: "add subtitles in Tamil"). Project-edit handlers may
+  be async (`FutureOr<String?>`).
 
 ## Export pipeline (backend/studio.py + main.py)
-Per clip: trim, scale to preset (720p/1080p, 16:9 or 9:16, pad or crop),
+Per clip: trim (input `-ss`/`-t`), scale to preset (720p/1080p, 16:9 or 9:16,
+pad or crop), reverse/areverse, speed (setpts + fps, atempo chain; pitch kept;
+0.25–4×; reversed clips ≤ 20 s because reverse buffers every frame),
 volume/mute, video+audio fades (fade-to-black transitions add fades) →
 join (concat copy, or xfade/acrossfade when any crossfade) → final pass when
 titles/subtitles/music: libass subtitles (subs.srt + fonts dir), drawtext
@@ -121,6 +128,17 @@ titles (text from files, size from short side, text_align=C), music
 (stream_loop, atrim, volume, fades, adelay, amix normalize=0). Extras are
 saved as `request.json` next to the job. Job reports stage, width/height,
 file size. Verified by real-FFmpeg tests and frame inspection.
+
+## Live preview (editor, PREVIEW section)
+- `POST /media/{id}/proxy[?reverse=true]` makes a proxy once (≤640 px, 15 fps,
+  keyframe every 1 s, mono AAC; `-tune fastdecode` with libx264, 600k with
+  openh264; reversed proxies for videos ≤ 60 s), saved next to the original;
+  `GET /media/{id}/proxy.mp4` serves it with HTTP Range (seeking).
+- `lib/editor/preview_player.dart`: plays clips one after another (cuts) with
+  trims, speed, reverse, clip volume; titles/subtitles drawn on top. Music,
+  fades, transitions only in the export. `video_player` package (web + Android;
+  no Windows desktop player, which shows a message). Tests use a fake
+  `PreviewVideo`.
 
 ## Saved projects and subtitles
 - `/projects` (POST/PUT/GET) JSON files in `D:\MovieStudio\projects`
@@ -148,12 +166,40 @@ them in shells started earlier. Backend temp: `D:\movie_studio\temp`
 - Phone: `scripts/start_backend_lan.ps1` + `scripts/run_on_phone.ps1`.
 - `flutter build apk --debug` OK 2026-11-28 (117 s, D: caches).
 
-## Tests (2026-11-28, end of MVP session)
-- Backend: `python -m unittest discover -s backend -p "test*.py"` — 109 pass
-  (includes real FFmpeg export, real Whisper and burn-in tests; skipped
-  automatically when the tools are missing).
-- Flutter: `flutter test` — 123 pass, 1 skipped (web-only).
-- `flutter analyze`: 0 errors, 0 warnings, 19 infos. `flutter build web` OK.
+## Tests
+- 2026-11-28 laptop (end of MVP): backend 109, Flutter 123 + 1 skipped.
+- 2026-11-28 cloud (subtitles action, speed, preview): backend **143** with
+  real Ubuntu FFmpeg (2 Whisper tests skipped); Flutter **146** + 1 skipped
+  (that one passes in Chrome); `flutter analyze` 0 errors/warnings, 19 infos;
+  `flutter build web` OK. Laptop checks still to do: `LAPTOP_TEST.md`.
+
+## Cloud development (Claude Code on the web)
+**Rule: cloud = code and mocked tests; laptop = final tests with the real
+Ollama, Whisper and FFmpeg.** Never report a feature as verified from the
+cloud alone. Real-AI and real-Whisper checks always go in `LAPTOP_TEST.md`.
+
+Setup (Linux container, ~2 min first time; `scripts/cloud_setup.sh`, safe to rerun):
+1. FFmpeg: Ubuntu's `ffmpeg` (6.x). It has **libx264, not libopenh264**; the
+   backend prefers libopenh264 (laptop) and falls back to libx264
+   (`main._verify_export_encoders`).
+2. Flutter 3.50.1 (Dart 3.14) in `/opt/flutter`, linked into `/usr/local/bin`.
+3. `pip install -r backend/requirements-dev.txt`, then `flutter pub get`.
+4. Environment setup script: `if [ -f movie-studio/scripts/cloud_setup.sh ]; then bash movie-studio/scripts/cloud_setup.sh; fi`
+
+Run tests in the cloud:
+- `FFMPEG_PATH=/usr/bin/ffmpeg FFPROBE_PATH=/usr/bin/ffprobe python3 -m unittest discover -s backend -p "test*.py"`
+  (without the two variables the real-FFmpeg tests skip).
+- `flutter test`; the web-only test: `CHROME_EXECUTABLE=/usr/bin/google-chrome flutter test --platform chrome test/character_studio_web_test.dart`.
+- What runs where: everything runs in the cloud except **Whisper** (no
+  whisper.cpp/model; the speech test also needs the Windows voice) and
+  **Ollama** (mocked/simulated AI only; `backend/brain_live_check.py` is laptop-only).
+- Driving the real app in headless Chrome works: `flutter build web --profile
+  --no-web-resources-cdn` (release needs API_BASE_URL; the CDN for CanvasKit is
+  blocked), serve `build/web` on :8080, backend on :8000, Playwright clicks by
+  screenshot coordinates. Preview playback was checked this way.
+- GitHub downloads outside this repo are blocked, so the laptop's BtbN FFmpeg
+  build can't be fetched here. Cloud has 4 cores / 15 GB; the laptop has 2 / 8 GB,
+  so CPU-heavy defaults must be tuned for the laptop, not the cloud.
 
 ## Backups
 `D:\MovieStudio_Backups\movie_studio_20261127_221245_before` (untouched

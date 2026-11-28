@@ -1,14 +1,17 @@
 /// Project edit adapter: music, volume, fades, titles, credits, transitions,
-/// export format, undo and redo.
+/// speed, subtitles, export format, undo and redo.
 ///
 /// The editor owns the project and applies each edit through [apply], which
 /// returns null on success or a user-facing error. Success is only reported
-/// when the editor confirms the change.
+/// when the editor confirms the change. Most edits finish at once; making
+/// subtitles waits for offline Whisper, so the handler may return a Future.
 library;
+
+import 'dart:async';
 
 import '../movie_brain_core.dart';
 
-typedef ProjectEditHandler = String? Function(
+typedef ProjectEditHandler = FutureOr<String?> Function(
   String op,
   Map<String, dynamic> args,
 );
@@ -33,7 +36,7 @@ class ProjectEditAdapter extends BrainCapabilityAdapter {
         message: 'Project adapter received a different kind of step.',
       );
     }
-    final error = apply(step.op, step.args);
+    final error = await apply(step.op, step.args);
     if (error != null) {
       return BrainStepResult(
         stepId: step.id,

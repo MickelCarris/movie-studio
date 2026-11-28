@@ -13,6 +13,7 @@
 /// Existing screens (Media Library, Story Writer, Character Studio) keep
 /// working unchanged. Movie Brain is an orchestration layer on top.
 
+import 'editor/project_model.dart';
 import 'movie_brain.dart';
 import 'automatic_editing.dart';
 
@@ -807,6 +808,17 @@ class MovieBrainOrchestrator {
     final autoEditMatch = _tryAutoEditInstruction(lower, context: context);
     if (autoEditMatch != null) return [autoEditMatch];
 
+    // Subtitles request ("add subtitles", "make subtitles in English").
+    final subtitlesMatch = trySubtitlesInstruction(lower);
+    if (subtitlesMatch != null) return [subtitlesMatch];
+
+    // Speed request ("slow motion on clip 2", "play the last clip backwards").
+    final speedMatch = trySpeedInstruction(
+      lower,
+      clipCount: context.timelineClipIds.length,
+    );
+    if (speedMatch != null) return [speedMatch];
+
     // Export request.
     if (_containsWord(lower, 'export') || _containsWord(lower, 'render')) {
       return [
@@ -856,6 +868,140 @@ class MovieBrainOrchestrator {
         status: ExecutionStatus.failed,
       ),
     ];
+  }
+
+  /// Offline keyword version of the AI's `make_subtitles` action.
+  static BrainProjectEditStep? trySubtitlesInstruction(String lower) {
+    if (!RegExp(r'\b(subtitles?|captions?|transcribe|transcript)\b')
+        .hasMatch(lower)) {
+      return null;
+    }
+    // "download the subtitles" / "remove subtitles" are not requests to make them.
+    if (RegExp(r'\b(download|remove|delete|clear|srt)\b').hasMatch(lower)) {
+      return null;
+    }
+    var language = 'auto';
+    for (final entry in subtitleLanguages.entries) {
+      if (entry.key == 'auto') continue;
+      if (RegExp('\\b${entry.value.toLowerCase()}\\b').hasMatch(lower)) {
+        language = entry.key;
+        break;
+      }
+    }
+    return BrainProjectEditStep(
+      id: 'make_subtitles-1',
+      description: language == 'auto'
+          ? 'Make subtitles with offline Whisper (detect the language). '
+                'Replaces any current subtitle lines.'
+          : 'Make subtitles with offline Whisper in '
+                '${subtitleLanguages[language]}. '
+                'Replaces any current subtitle lines.',
+      op: 'make_subtitles',
+      args: {'language': language},
+    );
+  }
+
+  /// Offline keyword version of the AI's `set_speed` action. Returns null
+  /// when the sentence is not about speed or direction.
+  static BrainStep? trySpeedInstruction(String lower, {int clipCount = 0}) {
+    if (lower.contains('fast-paced') || lower.contains('fast paced')) {
+      return null; // an automatic-edit style, not a clip speed
+    }
+    final slow = RegExp(
+      r'\b(slow[\s-]*mo(tion)?|slow(\s+\w+){0,3}\s+down|slowly|slower|half[\s-]*speed)\b',
+    ).hasMatch(lower);
+    final quarter = RegExp(r'\bquarter[\s-]*speed\b').hasMatch(lower);
+    final fast = RegExp(
+      r'\b(fast[\s-]*forward|speed\s+(\w+\s+){0,3}up|speed\s+up|faster|double[\s-]*speed|twice\s+as\s+fast|time[\s-]*lapse)\b',
+    ).hasMatch(lower);
+    final normal = RegExp(r'\b(normal|regular|original)\s+speed\b')
+        .hasMatch(lower);
+    final backwards = RegExp(r'\b(reverse|reversed|backwards?|rewind)\b')
+        .hasMatch(lower);
+    final forwards =
+        RegExp(r'\b(forwards?|not\s+reversed)\b').hasMatch(lower) &&
+        !lower.contains('fast forward');
+    final times = RegExp(r'\b(\d+(?:\.\d+)?)\s*(?:x|×|times)\b')
+        .firstMatch(lower);
+    final percent = RegExp(r'\b(\d{1,3})\s*%').firstMatch(lower);
+    final mentionsSpeed = RegExp(r'\bspeed\b').hasMatch(lower);
+    if (!(slow ||
+        quarter ||
+        fast ||
+        normal ||
+        backwards ||
+        (forwards && mentionsSpeed) ||
+        ((times != null || percent != null) && mentionsSpeed))) {
+      return null;
+    }
+
+    double? speed;
+    if (normal) {
+      speed = 1;
+    } else if (quarter) {
+      speed = 0.25;
+    } else if (times != null) {
+      final n = double.parse(times.group(1)!);
+      speed = slow && n > 1 ? 1 / n : n;
+    } else if (percent != null && mentionsSpeed) {
+      speed = double.parse(percent.group(1)!) / 100;
+    } else if (slow) {
+      speed = 0.5;
+    } else if (fast) {
+      speed = 2;
+    }
+    final bool? reverse = backwards ? true : (forwards ? false : null);
+
+    int? clip;
+    final number = RegExp(r'\bclip\s*#?(\d{1,3})\b').firstMatch(lower);
+    if (number != null) {
+      clip = int.parse(number.group(1)!);
+    } else {
+      final ordinal = RegExp(
+        r'\b(first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|last|final)\s+(clip|shot|video)\b',
+      ).firstMatch(lower);
+      if (ordinal != null) {
+        final word = ordinal.group(1)!;
+        clip = word == 'last' || word == 'final'
+            ? (clipCount > 0 ? clipCount : null)
+            : const {
+                'first': 1,
+                'second': 2,
+                'third': 3,
+                'fourth': 4,
+                'fifth': 5,
+                'sixth': 6,
+                'seventh': 7,
+                'eighth': 8,
+                'ninth': 9,
+                'tenth': 10,
+              }[word];
+      }
+    }
+    if (speed != null && (speed < minClipSpeed || speed > maxClipSpeed)) {
+      return BrainClarificationStep(
+        id: 'clarify-1',
+        question:
+            'Speed can be from 0.25× (very slow) to 4× (very fast). '
+            'How fast should it play?',
+        requiresApproval: false,
+      );
+    }
+    final what = clip == null ? 'every clip' : 'clip $clip';
+    final parts = [
+      if (speed != null) 'play $what at ${speedLabel(speed)}',
+      if (reverse == true)
+        speed == null ? 'play $what backwards' : 'and backwards',
+      if (reverse == false)
+        speed == null ? 'play $what forwards' : 'and forwards',
+    ];
+    final sentence = parts.join(' ');
+    return BrainProjectEditStep(
+      id: 'set_speed-1',
+      description: '${sentence[0].toUpperCase()}${sentence.substring(1)}.',
+      op: 'set_speed',
+      args: {'clip': ?clip, 'speed': ?speed, 'reverse': ?reverse},
+    );
   }
 
   static const _genreKeywords = <String, String>{

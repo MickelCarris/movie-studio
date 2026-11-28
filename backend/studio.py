@@ -23,6 +23,11 @@ MAX_FADE_SECONDS = 10.0
 MAX_TRANSITION_SECONDS = 3.0
 MAX_PROJECT_BYTES = 2_000_000
 EXPORT_FPS = 24
+MIN_SPEED = 0.25
+MAX_SPEED = 4.0
+# FFmpeg's reverse filters hold every frame of the clip in memory (about
+# 1.5 GB for 20 s at 1080p), so reversed clips are limited on the 8 GB laptop.
+MAX_REVERSE_SECONDS = 20.0
 
 # --------------------------------------------------------------------------
 # Export request
@@ -45,6 +50,38 @@ class ExportClip(BaseModel):
     # How this clip joins the NEXT clip. Ignored on the last clip.
     transition: Transition = "cut"
     transition_seconds: float = Field(default=0.5, ge=0.1, le=MAX_TRANSITION_SECONDS)
+    # Playback speed (0.5 = slow motion, 2 = fast forward) and reverse.
+    speed: float = Field(default=1.0, ge=MIN_SPEED, le=MAX_SPEED)
+    reverse: bool = False
+
+    @property
+    def source_seconds(self) -> float:
+        return self.end_seconds - self.start_seconds
+
+    @property
+    def length(self) -> float:
+        """Seconds this clip lasts in the finished movie (after speed)."""
+        return output_seconds(self.start_seconds, self.end_seconds, self.speed)
+
+
+def output_seconds(start: float, end: float, speed: float = 1.0) -> float:
+    return (end - start) / (speed or 1.0)
+
+
+def atempo_chain(speed: float) -> list[str]:
+    """atempo filters for a speed; each step kept within 0.5-2.0, which every
+    FFmpeg version accepts. Pitch is preserved."""
+    parts: list[str] = []
+    remaining = speed
+    while remaining < 0.5 - 1e-9:
+        parts.append("atempo=0.5")
+        remaining /= 0.5
+    while remaining > 2.0 + 1e-9:
+        parts.append("atempo=2.0")
+        remaining /= 2.0
+    if abs(remaining - 1.0) > 1e-9:
+        parts.append(f"atempo={remaining:.6g}")
+    return parts
 
 
 class ExportMusic(BaseModel):
@@ -149,7 +186,7 @@ def effective_fades(clips: list[ExportClip]) -> list[tuple[float, float]]:
             fade_in = max(fade_in, clips[index - 1].transition_seconds / 2)
         if index < len(clips) - 1 and clip.transition == "fade_black":
             fade_out = max(fade_out, clip.transition_seconds / 2)
-        duration = clip.end_seconds - clip.start_seconds
+        duration = clip.length
         total = fade_in + fade_out
         if total > duration and total > 0:
             scale = duration / total
@@ -158,8 +195,23 @@ def effective_fades(clips: list[ExportClip]) -> list[tuple[float, float]]:
     return fades
 
 
-def clip_video_filter(settings: ExportSettings, duration: float, fade_in: float, fade_out: float) -> str:
+def clip_video_filter(
+    settings: ExportSettings,
+    duration: float,
+    fade_in: float,
+    fade_out: float,
+    speed: float = 1.0,
+    reverse: bool = False,
+) -> str:
+    """duration is the clip's length in the movie (after speed)."""
     parts = [scale_filter(settings)]
+    if reverse:
+        parts.append("reverse")
+    if abs(speed - 1.0) > 1e-9:
+        # New timestamps, then back to a constant frame rate (slow motion
+        # repeats frames, fast forward drops them).
+        parts.append(f"setpts=(PTS-STARTPTS)/{speed:.6g}")
+        parts.append(f"fps={EXPORT_FPS}")
     if fade_in > 0:
         parts.append(f"fade=t=in:st=0:d={fade_in:.3f}")
     if fade_out > 0:
@@ -169,7 +221,11 @@ def clip_video_filter(settings: ExportSettings, duration: float, fade_in: float,
 
 def clip_audio_filter(clip: ExportClip, duration: float, fade_in: float, fade_out: float) -> str:
     volume = 0.0 if clip.muted else clip.volume_percent / 100
-    parts = ["aresample=48000", f"volume={volume:.3f}"]
+    parts = ["aresample=48000"]
+    if clip.reverse:
+        parts.append("areverse")
+    parts += atempo_chain(clip.speed)
+    parts.append(f"volume={volume:.3f}")
     if fade_in > 0:
         parts.append(f"afade=t=in:st=0:d={fade_in:.3f}")
     if fade_out > 0:
@@ -196,13 +252,13 @@ def crossfade_lengths(clips: list[ExportClip]) -> list[float]:
             lengths.append(0.0)
             continue
         nxt = clips[index + 1]
-        shortest = min(clip.end_seconds - clip.start_seconds, nxt.end_seconds - nxt.start_seconds)
+        shortest = min(clip.length, nxt.length)
         lengths.append(round(min(clip.transition_seconds, shortest * 0.45), 3))
     return lengths
 
 
 def movie_duration(clips: list[ExportClip]) -> float:
-    total = sum(c.end_seconds - c.start_seconds for c in clips)
+    total = sum(c.length for c in clips)
     return total - sum(crossfade_lengths(clips))
 
 
@@ -231,6 +287,44 @@ def join_filter(durations: list[float], crossfades: list[float]) -> str:
     parts.append(f"[{video}]null[vout]")
     parts.append(f"[{audio}]anull[aout]")
     return ";".join(parts)
+
+
+# --------------------------------------------------------------------------
+# Low-res preview proxies (for the editor's live preview player)
+# --------------------------------------------------------------------------
+
+PROXY_MAX_SIDE = 640  # 640x360 for 16:9 sources, 360x640 for phone video
+PROXY_FPS = 15
+PROXY_KEYFRAME_SECONDS = 1  # a keyframe every second keeps seeking quick
+# Reversing holds every frame in memory: 60 s at 640x360 is about 300 MB.
+MAX_REVERSE_PROXY_SECONDS = 60.0
+
+
+def proxy_args(source: str, output: str, encoder: str, has_audio: bool, reverse: bool = False) -> list[str]:
+    """FFmpeg arguments (after the program name) for a small, easy-to-decode
+    preview copy of a whole video: at most 640 px, 15 fps, H.264 with a
+    keyframe every second, mono AAC. Optionally reversed (for previewing
+    reversed clips)."""
+    video = [
+        f"scale={PROXY_MAX_SIDE}:{PROXY_MAX_SIDE}:force_original_aspect_ratio=decrease:force_divisible_by=2",
+        f"fps={PROXY_FPS}",
+        "format=yuv420p",
+    ]
+    if reverse:
+        video.append("reverse")
+    args = ["-threads", "1", "-filter_threads", "1", "-i", source, "-map", "0:v:0", "-vf", ",".join(video)]
+    if encoder == "libx264":
+        # Baseline-like settings that decode cheaply on old laptops and phones.
+        args += ["-c:v", "libx264", "-preset", "veryfast", "-tune", "fastdecode", "-crf", "30"]
+    else:
+        args += ["-c:v", encoder, "-b:v", "600k"]
+    args += ["-g", str(PROXY_FPS * PROXY_KEYFRAME_SECONDS), "-threads:v", "1"]
+    if has_audio:
+        audio = ["aresample=44100"] + (["areverse"] if reverse else [])
+        args += ["-map", "0:a:0", "-af", ",".join(audio), "-c:a", "aac", "-b:a", "64k", "-ac", "1"]
+    else:
+        args += ["-an"]
+    return args + ["-movflags", "+faststart", output]
 
 
 # --------------------------------------------------------------------------
@@ -545,17 +639,21 @@ def transcription_audio_args(clips: list[dict[str, Any]], crossfades: list[float
     export, so subtitle times match the finished movie."""
     args: list[str] = []
     for clip in clips:
-        duration = clip["end_seconds"] - clip["start_seconds"]
+        source = clip["end_seconds"] - clip["start_seconds"]
         if clip["has_audio"]:
-            args += ["-ss", f"{clip['start_seconds']:.6f}", "-t", f"{duration:.6f}", "-i", str(clip["source_path"])]
+            args += ["-ss", f"{clip['start_seconds']:.6f}", "-t", f"{source:.6f}", "-i", str(clip["source_path"])]
         else:
-            args += ["-f", "lavfi", "-t", f"{duration:.6f}", "-i", "anullsrc=channel_layout=mono:sample_rate=16000"]
+            args += ["-f", "lavfi", "-t", f"{source:.6f}", "-i", "anullsrc=channel_layout=mono:sample_rate=16000"]
     parts = []
     for index, clip in enumerate(clips):
-        duration = clip["end_seconds"] - clip["start_seconds"]
-        parts.append(
-            f"[{index}:a]aresample=16000,aformat=channel_layouts=mono,apad,atrim=0:{duration:.6f}[a{index}]"
-        )
+        speed = clip.get("speed", 1.0) or 1.0
+        duration = output_seconds(clip["start_seconds"], clip["end_seconds"], speed)
+        effects = ["aresample=16000", "aformat=channel_layouts=mono"]
+        if clip.get("reverse"):
+            effects.append("areverse")
+        effects += atempo_chain(speed)
+        effects += ["apad", f"atrim=0:{duration:.6f}"]
+        parts.append(f"[{index}:a]{','.join(effects)}[a{index}]")
     current = "a0"
     for index in range(1, len(clips)):
         out = f"j{index}"
