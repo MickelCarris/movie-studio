@@ -110,6 +110,17 @@ titles (text from files, size from short side, text_align=C), music
 saved as `request.json` next to the job. Job reports stage, width/height,
 file size. Verified by real-FFmpeg tests and frame inspection.
 
+## Live preview (editor, PREVIEW section)
+- `POST /media/{id}/proxy[?reverse=true]` makes a proxy once (≤640 px, 15 fps,
+  keyframe every 1 s, mono AAC; `-tune fastdecode` with libx264, 600k with
+  openh264; reversed proxies for videos ≤ 60 s), saved next to the original;
+  `GET /media/{id}/proxy.mp4` serves it with HTTP Range (seeking).
+- `lib/editor/preview_player.dart`: plays clips one after another (cuts) with
+  trims, speed, reverse, clip volume; titles/subtitles drawn on top. Music,
+  fades, transitions only in the export. `video_player` package (web + Android;
+  no Windows desktop player, which shows a message). Tests use a fake
+  `PreviewVideo`.
+
 ## Saved projects and subtitles
 - `/projects` (POST/PUT/GET) JSON files in `D:\MovieStudio\projects`
   (`MOVIE_PROJECTS_DIR`). Project = editor snapshot + story + shot list.
@@ -163,6 +174,10 @@ Run tests in the cloud:
 - What runs where: everything runs in the cloud except **Whisper** (no
   whisper.cpp/model; the speech test also needs the Windows voice) and
   **Ollama** (mocked/simulated AI only; `backend/brain_live_check.py` is laptop-only).
+- Driving the real app in headless Chrome works: `flutter build web --profile
+  --no-web-resources-cdn` (release needs API_BASE_URL; the CDN for CanvasKit is
+  blocked), serve `build/web` on :8080, backend on :8000, Playwright clicks by
+  screenshot coordinates. Preview playback was checked this way.
 - GitHub downloads outside this repo are blocked, so the laptop's BtbN FFmpeg
   build can't be fetched here. Cloud has 4 cores / 15 GB; the laptop has 2 / 8 GB,
   so CPU-heavy defaults must be tuned for the laptop, not the cloud.

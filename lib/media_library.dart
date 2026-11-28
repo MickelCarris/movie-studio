@@ -28,14 +28,18 @@ import 'movie_brain_session.dart';
 import 'movie_brain/project_edit_adapter.dart';
 import 'movie_brain/brain_hub.dart';
 import 'editor/editor_panels.dart';
+import 'editor/preview_player.dart';
 import 'editor/project_model.dart';
 
 class MediaLibraryScreen extends StatefulWidget {
-  const MediaLibraryScreen({super.key, this.client});
+  const MediaLibraryScreen({super.key, this.client, this.previewVideoFactory});
 
   static const int maxUploadBytes = 250_000_000;
 
   final http.Client? client;
+
+  /// Video player for the live preview (tests pass a fake).
+  final PreviewVideoFactory? previewVideoFactory;
 
   @override
   State<MediaLibraryScreen> createState() => _MediaLibraryScreenState();
@@ -496,6 +500,51 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
 
   double _clipEnd(_TimelineClip clip) =>
       double.tryParse(clip.endController.text) ?? clip.asset.durationSeconds;
+
+  /// The sequence as the live preview plays it (clips with valid trims).
+  List<PreviewClip> get _previewClips => [
+    for (final clip in _timeline)
+      if (_isValidTrim(clip))
+        PreviewClip(
+          assetId: clip.asset.id,
+          filename: clip.asset.filename,
+          startSeconds: _clipStart(clip),
+          endSeconds: _clipEnd(clip),
+          sourceSeconds: clip.asset.durationSeconds,
+          speed: clip.effects.speed,
+          reversed: clip.effects.reversed,
+          volume: clip.effects.muted ? 0 : clip.effects.volumePercent / 100,
+        ),
+  ];
+
+  /// Ask the backend for a video's low-res preview copy (made once).
+  Future<Uri> _loadPreviewProxy(String assetId, {required bool reversed}) async {
+    try {
+      final response = await _client
+          .post(
+            ApiConfig.resolve(
+              '/media/$assetId/proxy${reversed ? '?reverse=true' : ''}',
+            ),
+          )
+          .timeout(const Duration(minutes: 10));
+      if (response.statusCode != 200) {
+        throw PreviewUnavailable(_responseError(response));
+      }
+      final url = (jsonDecode(response.body) as Map<String, dynamic>)['url'];
+      if (url is! String) {
+        throw const PreviewUnavailable('The backend sent no preview address.');
+      }
+      return ApiConfig.resolve(url);
+    } on http.ClientException {
+      throw const PreviewUnavailable(
+        'Could not reach the backend for the preview.',
+      );
+    } on TimeoutException {
+      throw const PreviewUnavailable('Making the preview copy took too long.');
+    } on FormatException {
+      throw const PreviewUnavailable('The backend sent an unreadable reply.');
+    }
+  }
 
   /// Seconds a clip lasts in the finished movie (trim, then speed).
   double _clipMovieSeconds(_TimelineClip clip) => clip.effects.movieSeconds(
@@ -2755,6 +2804,17 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
                         );
                       },
                     ),
+                  const SizedBox(height: 8),
+                  _sectionHeading('PREVIEW', 'low-res, plays the sequence'),
+                  TimelinePreview(
+                    clips: _previewClips,
+                    titles: _titles,
+                    subtitles: _subtitles,
+                    preset: _exportPreset,
+                    loadProxy: _loadPreviewProxy,
+                    videoFactory: widget.previewVideoFactory,
+                  ),
+                  const SizedBox(height: 8),
                   MusicPanel(
                     audioAssets: _audioAssets,
                     music: _music,
