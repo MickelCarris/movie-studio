@@ -1543,6 +1543,91 @@ def get_media_thumbnail(asset_id: str):
 
 
 # ---------------------------------------------------------------------------
+# Preview proxies: small copies the editor's live preview plays
+# ---------------------------------------------------------------------------
+
+PROXY_LOCK = threading.Lock()  # one proxy at a time (8 GB laptop)
+
+
+def _proxy_path(asset_id: str, reverse: bool) -> Path:
+    return _media_root() / asset_id / ("proxy_reverse.mp4" if reverse else "proxy.mp4")
+
+
+def _proxy_url(asset_id: str, reverse: bool) -> str:
+    return f"/media/{asset_id}/proxy.mp4" + ("?reverse=true" if reverse else "")
+
+
+@app.post("/media/{asset_id}/proxy")
+def make_media_proxy(asset_id: str, reverse: bool = False):
+    """Make (once) a low-res copy of a video for the live preview. Later calls
+    return the saved copy at once. reverse=true makes a backwards copy, used
+    to preview reversed clips."""
+    asset, source_path = _load_export_source(asset_id)
+    path = _proxy_path(asset_id, reverse)
+    if path.is_file() and path.stat().st_size > 0:
+        return {"url": _proxy_url(asset_id, reverse), "cached": True, "seconds_taken": 0}
+    if reverse and asset.duration_seconds > studio.MAX_REVERSE_PROXY_SECONDS:
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                f"A reversed preview works for videos up to {studio.MAX_REVERSE_PROXY_SECONDS:g} "
+                "seconds. The export still reverses the clip."
+            ),
+        )
+    try:
+        ffmpeg_path = _media_engine_path("FFMPEG_PATH")
+        encoder = _verify_export_encoders(ffmpeg_path)
+    except MediaEngineUnavailable:
+        raise HTTPException(status_code=503, detail="FFmpeg is unavailable. Configure FFMPEG_PATH.") from None
+    if not PROXY_LOCK.acquire(timeout=120):
+        raise HTTPException(status_code=409, detail="Another preview is being prepared. Try again shortly.")
+    work = None
+    started = time.monotonic()
+    try:
+        if path.is_file() and path.stat().st_size > 0:  # made while we waited
+            return {"url": _proxy_url(asset_id, reverse), "cached": True, "seconds_taken": 0}
+        work = Path(tempfile.mkdtemp(prefix=".work-", dir=str(_temp_root())))
+        output = work / "proxy.mp4"
+        result = subprocess.run(
+            _ffmpeg_base(ffmpeg_path)
+            + studio.proxy_args(str(source_path), str(output), encoder, asset.audio_codec is not None, reverse),
+            capture_output=True,
+            text=True,
+            timeout=max(FFMPEG_TIMEOUT_SECONDS * 2, asset.duration_seconds * 3),
+            check=False,
+        )
+        if result.returncode != 0 or not output.is_file() or output.stat().st_size == 0:
+            logger.error("Proxy for %s failed: %s", asset_id, result.stderr[-2000:])
+            raise HTTPException(status_code=422, detail="The preview copy of this video could not be made.")
+        _move_into_place(output, path)
+        return {
+            "url": _proxy_url(asset_id, reverse),
+            "cached": False,
+            "seconds_taken": round(time.monotonic() - started, 1),
+        }
+    except subprocess.TimeoutExpired:
+        raise HTTPException(status_code=504, detail="Making the preview copy took too long.") from None
+    except OSError:
+        logger.exception("Proxy job failed")
+        raise HTTPException(status_code=503, detail="FFmpeg could not start.") from None
+    finally:
+        if work is not None:
+            shutil.rmtree(work, ignore_errors=True)
+        PROXY_LOCK.release()
+
+
+@app.get("/media/{asset_id}/proxy.mp4")
+def get_media_proxy(asset_id: str, reverse: bool = False):
+    if not re.fullmatch(r"[0-9a-f]{32}", asset_id):
+        raise HTTPException(status_code=404, detail="Media item not found.")
+    path = _proxy_path(asset_id, reverse)
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="The preview copy has not been made yet.")
+    # FileResponse answers HTTP Range requests, so the player can seek.
+    return FileResponse(path, media_type="video/mp4")
+
+
+# ---------------------------------------------------------------------------
 # Automatic cinematic editing — lightweight local frame analysis
 # ---------------------------------------------------------------------------
 

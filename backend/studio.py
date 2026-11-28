@@ -290,6 +290,44 @@ def join_filter(durations: list[float], crossfades: list[float]) -> str:
 
 
 # --------------------------------------------------------------------------
+# Low-res preview proxies (for the editor's live preview player)
+# --------------------------------------------------------------------------
+
+PROXY_MAX_SIDE = 640  # 640x360 for 16:9 sources, 360x640 for phone video
+PROXY_FPS = 15
+PROXY_KEYFRAME_SECONDS = 1  # a keyframe every second keeps seeking quick
+# Reversing holds every frame in memory: 60 s at 640x360 is about 300 MB.
+MAX_REVERSE_PROXY_SECONDS = 60.0
+
+
+def proxy_args(source: str, output: str, encoder: str, has_audio: bool, reverse: bool = False) -> list[str]:
+    """FFmpeg arguments (after the program name) for a small, easy-to-decode
+    preview copy of a whole video: at most 640 px, 15 fps, H.264 with a
+    keyframe every second, mono AAC. Optionally reversed (for previewing
+    reversed clips)."""
+    video = [
+        f"scale={PROXY_MAX_SIDE}:{PROXY_MAX_SIDE}:force_original_aspect_ratio=decrease:force_divisible_by=2",
+        f"fps={PROXY_FPS}",
+        "format=yuv420p",
+    ]
+    if reverse:
+        video.append("reverse")
+    args = ["-threads", "1", "-filter_threads", "1", "-i", source, "-map", "0:v:0", "-vf", ",".join(video)]
+    if encoder == "libx264":
+        # Baseline-like settings that decode cheaply on old laptops and phones.
+        args += ["-c:v", "libx264", "-preset", "veryfast", "-tune", "fastdecode", "-crf", "30"]
+    else:
+        args += ["-c:v", encoder, "-b:v", "600k"]
+    args += ["-g", str(PROXY_FPS * PROXY_KEYFRAME_SECONDS), "-threads:v", "1"]
+    if has_audio:
+        audio = ["aresample=44100"] + (["areverse"] if reverse else [])
+        args += ["-map", "0:a:0", "-af", ",".join(audio), "-c:a", "aac", "-b:a", "64k", "-ac", "1"]
+    else:
+        args += ["-an"]
+    return args + ["-movflags", "+faststart", output]
+
+
+# --------------------------------------------------------------------------
 # Titles and music (final pass over the joined movie)
 # --------------------------------------------------------------------------
 
