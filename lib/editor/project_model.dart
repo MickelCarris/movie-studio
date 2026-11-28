@@ -33,7 +33,29 @@ double _d(Object? value, double fallback) =>
 double clampDouble(double value, double min, double max) =>
     value < min ? min : (value > max ? max : value);
 
-/// Sound, fades and the transition into the next clip, for one clip.
+/// Speeds offered in the editor (same limits as backend/studio.py).
+const clipSpeeds = <double>[0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4];
+const minClipSpeed = 0.25;
+const maxClipSpeed = 4.0;
+
+/// Reversing holds every frame of the clip in memory while exporting, so the
+/// exporter accepts reversed clips up to this long (trimmed length).
+const maxReverseSeconds = 20.0;
+
+/// "0.5× (slow motion)", "2× (fast forward)", "1× (normal)".
+String speedLabel(double speed) {
+  final number = speed % 1 == 0
+      ? speed.toStringAsFixed(0)
+      : speed.toString().replaceAll(RegExp(r'0+$'), '');
+  final kind = speed < 1
+      ? ' (slow motion)'
+      : speed > 1
+      ? ' (fast forward)'
+      : ' (normal)';
+  return '$number×$kind';
+}
+
+/// Sound, speed, fades and the transition into the next clip, for one clip.
 class ClipEffects {
   ClipEffects({
     this.volumePercent = 100,
@@ -42,6 +64,8 @@ class ClipEffects {
     this.fadeOutSeconds = 0,
     this.transition = ClipTransition.cut,
     this.transitionSeconds = 1,
+    this.speed = 1,
+    this.reversed = false,
   });
 
   double volumePercent;
@@ -51,12 +75,23 @@ class ClipEffects {
   ClipTransition transition;
   double transitionSeconds;
 
+  /// Playback speed: 0.5 = slow motion, 2 = fast forward.
+  double speed;
+
+  /// Play the clip backwards.
+  bool reversed;
+
   bool get isDefault =>
       volumePercent == 100 &&
       !muted &&
       fadeInSeconds == 0 &&
       fadeOutSeconds == 0 &&
-      transition == ClipTransition.cut;
+      transition == ClipTransition.cut &&
+      speed == 1 &&
+      !reversed;
+
+  /// Seconds a trimmed part of [sourceSeconds] lasts in the movie.
+  double movieSeconds(double sourceSeconds) => sourceSeconds / speed;
 
   Map<String, dynamic> toJson() => {
     'volume_percent': volumePercent,
@@ -65,6 +100,8 @@ class ClipEffects {
     'fade_out_seconds': fadeOutSeconds,
     'transition': transition.wire,
     'transition_seconds': transitionSeconds,
+    'speed': speed,
+    'reverse': reversed,
   };
 
   factory ClipEffects.fromJson(Map<String, dynamic> json) => ClipEffects(
@@ -74,6 +111,8 @@ class ClipEffects {
     fadeOutSeconds: clampDouble(_d(json['fade_out_seconds'], 0), 0, 10),
     transition: ClipTransitionWire.parse(json['transition']),
     transitionSeconds: clampDouble(_d(json['transition_seconds'], 1), 0.1, 3),
+    speed: clampDouble(_d(json['speed'], 1), minClipSpeed, maxClipSpeed),
+    reversed: json['reverse'] == true,
   );
 
   ClipEffects copy() => ClipEffects.fromJson(toJson());

@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:movie_studio/character_profile.dart';
 import 'package:movie_studio/character_repository.dart';
 import 'package:movie_studio/character_studio.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -42,7 +43,14 @@ void main() {
     await tester.pump();
 
     expect(find.text('Mara Venn'), findsOneWidget);
-    expect(find.text('Character saved to your library.'), findsOneWidget);
+    // Shown in the page's status line and in a snackbar; check the page one.
+    expect(
+      find.descendant(
+        of: find.byType(ListView),
+        matching: find.text('Character saved to your library.'),
+      ),
+      findsOneWidget,
+    );
     final original = (await tester.runAsync(
       () => CharacterRepository().loadAll(),
     ))!.single;
@@ -73,13 +81,29 @@ void main() {
       find.byKey(const ValueKey('character-name')),
       'Mara Venn Updated',
     );
-    await _revealSaveButton(tester);
-    await tester.tap(find.text('SAVE CHARACTER PROFILE'));
-    await _pumpUntilVisible(tester, find.text('CHARACTER LIBRARY'));
-    await tester.pump();
+    // The edit form's save button sits below the 800x600 test window, so
+    // press it directly (as character_studio_test.dart does).
+    final saveButton = find
+        .ancestor(
+          of: find.text('SAVE CHARACTER PROFILE'),
+          matching: find.byType(FilledButton),
+        )
+        .first;
+    tester.widget<FilledButton>(saveButton).onPressed!.call();
+    // Browser storage is truly asynchronous: let real time pass until the
+    // save has landed (the name on screen may still be the text field's).
+    List<CharacterProfile>? updated;
+    for (var attempt = 0; attempt < 40; attempt++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      await tester.pump(const Duration(milliseconds: 50));
+      updated = await tester.runAsync(() => reloadedRepository.loadAll());
+      if (updated?.single.name == 'Mara Venn Updated') break;
+    }
+    await tester.pumpAndSettle();
 
-    expect(find.text('Mara Venn Updated'), findsOneWidget);
-    final updated = await tester.runAsync(() => reloadedRepository.loadAll());
+    expect(find.text('Mara Venn Updated'), findsWidgets);
     expect(updated, isNotNull);
     expect(updated, hasLength(1));
     expect(updated!.single.id, original.id);

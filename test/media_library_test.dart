@@ -50,7 +50,8 @@ void main() {
   testWidgets('exports selected clips in timeline order with trim values', (
     tester,
   ) async {
-    tester.view.physicalSize = const Size(1280, 1800);
+    // Tall enough for the whole editor (the preview panel added ~450 px).
+    tester.view.physicalSize = const Size(1280, 2600);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);

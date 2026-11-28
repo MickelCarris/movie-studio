@@ -48,6 +48,16 @@ NEW_SENTENCES = [
     "export it for YouTube Shorts",
 ]
 
+# Cloud session 2026-11-27 features (subtitles action, speed). Scored separately.
+LATEST_SENTENCES = [
+    "add subtitles",
+    "make subtitles in English",
+    "make the second clip slow motion",
+    "speed up the first clip 2x",
+    "play the last clip in reverse",
+    "make clip 2 half speed and add subtitles in Hindi",
+]
+
 CONTEXT = brain.BrainContext.model_validate(
     {
         "assets": [
@@ -71,7 +81,7 @@ CONTEXT = brain.BrainContext.model_validate(
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--provider", choices=["ollama", "gemini"], default="ollama")
-    parser.add_argument("--set", choices=["original", "new", "all"], default="all")
+    parser.add_argument("--set", choices=["original", "new", "latest", "all"], default="all")
     args = parser.parse_args()
 
     gemini_call = None
@@ -88,7 +98,10 @@ def main() -> int:
 
     total = 0.0
     sentences = {
-        "original": SENTENCES, "new": NEW_SENTENCES, "all": SENTENCES + NEW_SENTENCES
+        "original": SENTENCES,
+        "new": NEW_SENTENCES,
+        "latest": LATEST_SENTENCES,
+        "all": SENTENCES + NEW_SENTENCES + LATEST_SENTENCES,
     }[args.set]
     for sentence in sentences:
         started = time.perf_counter()
