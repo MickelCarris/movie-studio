@@ -41,7 +41,13 @@ Realistic scope of "free AI that does everything":
 - Don't change the dashboard design (`lib/main.dart`; only the MaterialApp
   shell has the Movie Brain navigator key + overlay).
 - Keep C: free: install new tools on D:, caches in `D:\DevCache`. Never
-  delete media, backups (`D:\MovieStudio_Backups`) or `C:\Android`.
+  delete media or backups (`D:\MovieStudio_Backups`).
+- The old `C:\Android` SDK was MOVED (not deleted) to
+  `D:\Moved_from_C\Android_C` on 2026-11-28 with the user's approval; never
+  delete that copy without asking. The SDK in use is `D:\Android`.
+- Moving things off C: = copy, verify every file (size + SHA-256), then
+  delete the original. Low priority, one item at a time (the laptop crashed
+  once under heavy load).
 - Heavy jobs (builds, test suites, the AI) one at a time — 8 GB RAM.
 - Commit after each completed stage, and push when GitHub login exists
   (`scripts/push_to_github.ps1`, private repo `movie-studio`).
