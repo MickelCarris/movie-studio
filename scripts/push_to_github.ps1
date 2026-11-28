@@ -74,7 +74,7 @@ if ($LASTEXITCODE -ne 0) {
     }
 }
 
-$visibility = & $gh repo view "$owner/$repoName" --json visibility --jq .visibility 2>$null
+$visibility = & $gh repo view "$owner/$repoName" --json visibility --jq .visibility *>&1 | Where-Object { $_ -notmatch '^\s*$' } | Select-Object -First 1
 if ("$visibility".Trim() -ne 'PRIVATE') {
     Stop-WithError "The repository is '$("$visibility".Trim())', not PRIVATE. Not pushing."
 }
