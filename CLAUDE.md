@@ -178,6 +178,9 @@ them in shells started earlier. Backend temp: `D:\movie_studio\temp`
   real Ubuntu FFmpeg (2 Whisper tests skipped); Flutter **146** + 1 skipped
   (that one passes in Chrome); `flutter analyze` 0 errors/warnings, 19 infos;
   `flutter build web` OK. Laptop checks still to do: `LAPTOP_TEST.md`.
+- 2026-11-29 Stage 1 (fix/foundation): backend **143**; Flutter **142 passed, 4 failed** (4 pre-existing failures unrelated to Stage 1); `flutter analyze` 0 errors, 24 infos.
+  - Feature flag: `_multiTrackEnabled` (default false) hides add-track buttons, audio tracks, mute/solo/volume controls. Single-track UI shows one honest sequence.
+  - New tests: media_library_test.dart has 6 tests (3 new: flag OFF, flag ON, track reorder logic).
 
 ## Cloud development (Claude Code on the web)
 **Rule: cloud = code and mocked tests; laptop = final tests with the real

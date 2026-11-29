@@ -82,6 +82,10 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
   final List<_TimelineTrack> _tracks = [];
   int _nextTrackId = 0;
   int _selectedTrackIndex = 0;
+
+  /// Feature flag: when false (default), show a single video track and hide multi-track UI.
+  /// When true, enable add-track buttons, audio tracks, mute/solo/volume controls.
+  bool _multiTrackEnabled = false;
   List<ExportJob> _exports = [];
   ExportJob? _activeExport;
   String? _exportError;
@@ -419,6 +423,33 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
   // Public method for testing reorder logic
   void reorderTimelineForTest(int trackIndex, int oldIndex, int newIndex) {
     _reorderTimeline(trackIndex, oldIndex, newIndex);
+  }
+
+  // Public method for testing multi-track flag
+  void setMultiTrackEnabledForTest(bool enabled) {
+    setState(() {
+      _multiTrackEnabled = enabled;
+    });
+  }
+
+  // Public getter for testing track list
+  List<_TimelineTrack> get tracksForTest => _tracks;
+
+  // Public getter for testing next track ID
+  int get nextTrackIdForTest => _nextTrackId;
+
+  // Public method for testing: add a track
+  void addTrackForTest(_TimelineTrack track) {
+    _tracks.add(track);
+  }
+
+  // Public factory for testing: create a video track
+  _TimelineTrack createVideoTrackForTest({required int id, required String name}) {
+    return _TimelineTrack(
+      id: id,
+      type: TimelineTrackType.video,
+      name: name,
+    );
   }
 
   bool _isValidTrim(_TimelineClip clip) {
@@ -3101,6 +3132,9 @@ _sectionHeading(
   }
 
   Widget _buildMultiTrackTimeline() {
+    if (!_multiTrackEnabled) {
+      return _buildSingleTrackTimeline();
+    }
     return _MultiTrackTimeline(
       tracks: _tracks,
       selectedTrackIndex: _selectedTrackIndex,
@@ -3197,6 +3231,47 @@ _sectionHeading(
       editActions: _editActions,
       isValidTrim: _isValidTrim,
       scrollController: _timelineScrollController,
+    );
+  }
+
+  /// Single-track timeline (honest sequence): shows clips in a horizontal list
+  /// without track headers, add-track buttons, or audio track controls.
+  Widget _buildSingleTrackTimeline() {
+    final clips = _allClips;
+    if (clips.isEmpty) {
+      return const SizedBox.shrink();
+    }
+    return SizedBox(
+      height: 100,
+      child: ReorderableListView.builder(
+        scrollController: _timelineScrollController,
+        scrollDirection: Axis.horizontal,
+        buildDefaultDragHandles: true,
+        itemCount: clips.length,
+        onReorder: (oldIndex, newIndex) => _reorderTimeline(0, oldIndex, newIndex),
+        itemBuilder: (context, index) {
+          final clip = clips[index];
+          return Padding(
+            key: ValueKey(clip.id),
+            padding: const EdgeInsets.only(right: 8),
+            child: _TrackClipCard(
+              trackIndex: 0,
+              index: index,
+              clip: clip,
+              isLast: index == clips.length - 1,
+              secondsPerPixel: _secondsPerPixel,
+              trimIsValid: _isValidTrim(clip),
+              onTap: () {},
+              onDragStart: (details) {},
+              onTrimFocus: _beginTrimEdit,
+              onTrimChanged: _onTrimChanged,
+              onRemove: () => _removeFromTimeline(clip),
+              actions: _editActions,
+              height: 100,
+            ),
+          );
+        },
+      ),
     );
   }
 
