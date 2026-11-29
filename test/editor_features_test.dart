@@ -60,12 +60,17 @@ void main() {
           'updated_at': '2026-11-28T03:00:00Z',
           'project': body['project'],
         };
+        final projectData = body['project'] as Map<String, dynamic>;
+        final clipCount = projectData.containsKey('tracks')
+            ? (projectData['tracks'] as List).fold<int>(
+                0, (sum, track) => sum + ((track['clips'] as List?)?.length ?? 0))
+            : (projectData['timeline'] as List?)?.length ?? 0;
         return http.Response(
           jsonEncode({
             'id': id,
             'name': body['name'],
             'updated_at': '2026-11-28T03:00:00Z',
-            'clip_count': (body['project']['timeline'] as List).length,
+            'clip_count': clipCount,
           }),
           201,
         );
@@ -78,7 +83,10 @@ void main() {
                 'id': p['id'],
                 'name': p['name'],
                 'updated_at': p['updated_at'],
-                'clip_count': (p['project']['timeline'] as List).length,
+                'clip_count': p['project'].containsKey('tracks')
+                    ? (p['project']['tracks'] as List).fold<int>(
+                        0, (sum, track) => sum + ((track['clips'] as List?)?.length ?? 0))
+                    : (p['project']['timeline'] as List?)?.length ?? 0,
               },
           ]),
           200,
@@ -155,8 +163,11 @@ void main() {
     await tapKey(tester, 'confirmProjectName');
     expect(find.text('Project "Lost Dog" saved.'), findsOneWidget);
     final saved = savedProjects.values.single['project'] as Map<String, dynamic>;
-    expect((saved['timeline'] as List), hasLength(2));
-    expect(((saved['timeline'] as List).first['effects'] as Map)['muted'], isTrue);
+    final clips = saved.containsKey('tracks')
+        ? (saved['tracks'] as List).expand((track) => (track['clips'] as List?) ?? const []).toList()
+        : (saved['timeline'] as List?) ?? const [];
+    expect(clips, hasLength(2));
+    expect(((clips.first['effects'] as Map)['muted']), isTrue);
 
     await tapKey(tester, 'projectMenu');
     await tester.tap(find.text('New project'));
