@@ -113,6 +113,7 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
   bool _historySuspended = false;
   Map<String, dynamic>? _beforeTrimEdit;
   bool _trimEditRecorded = false;
+  Timer? _trimDebounceTimer;
   String? _projectId;
   String _projectName = 'Untitled project';
   bool _projectDirty = false;
@@ -256,6 +257,8 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
     }
     _movieBrainController.dispose();
     _autoEditTargetDurationController.dispose();
+    _timelineScrollController.dispose();
+    _trimDebounceTimer?.cancel();
     if (_ownsClient) _client.close();
     super.dispose();
   }
@@ -875,13 +878,17 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
 
   /// Typing in a trim field: the whole edit of that field is one undo step.
   void _onTrimChanged() {
-    setState(() {
-      final before = _beforeTrimEdit;
-      if (!_trimEditRecorded && before != null && !_historySuspended) {
-        _history.record(before);
-        _trimEditRecorded = true;
-      }
-      _projectDirty = true;
+    _trimDebounceTimer?.cancel();
+    _trimDebounceTimer = Timer(const Duration(milliseconds: 300), () {
+      if (!mounted) return;
+      setState(() {
+        final before = _beforeTrimEdit;
+        if (!_trimEditRecorded && before != null && !_historySuspended) {
+          _history.record(before);
+          _trimEditRecorded = true;
+        }
+        _projectDirty = true;
+      });
     });
   }
 
@@ -921,25 +928,45 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
     if (error != null) setState(() => _successMessage = error);
   }
 
-  /// The export request: trims plus effects, music, titles and the preset.
-  Map<String, dynamic> _exportRequestBody() => {
-    'clips': [
-      for (final clip in _allClips)
-        {
-          'asset_id': clip.asset.id,
-          'start_seconds': double.parse(clip.startController.text),
-          'end_seconds': double.parse(clip.endController.text),
-          ...clip.effects.toJson(),
-        },
-    ],
-    'music': ?_music?.toExportJson(),
-    'titles': [for (final title in _titles) title.toExportJson()],
-    'settings': _exportPreset.toJson(),
-    'subtitles': [
-      if (_burnSubtitles)
-        for (final line in _subtitles) line.toJson(),
-    ],
-  };
+/// The export request: trims plus effects, music, titles and the preset.
+  Map<String, dynamic> _exportRequestBody() {
+    // Build track info for multi-track export
+    final tracksJson = <Map<String, dynamic>>[];
+    for (final track in _tracks) {
+      tracksJson.add({
+        'id': track.id,
+        'type': track.type.name,
+        'name': track.name,
+        'muted': track.muted,
+        'solo': track.solo,
+        'volume': track.volume,
+      });
+    }
+
+    final body = <String, dynamic>{
+      'clips': [
+        for (final clip in _allClips)
+          {
+            'asset_id': clip.asset.id,
+            'start_seconds': double.parse(clip.startController.text),
+            'end_seconds': double.parse(clip.endController.text),
+            'track_index': clip.trackIndex,
+            ...clip.effects.toJson(),
+          },
+      ],
+      'tracks': tracksJson,
+      'titles': [for (final title in _titles) title.toExportJson()],
+      'settings': _exportPreset.toJson(),
+      'subtitles': [
+        if (_burnSubtitles)
+          for (final line in _subtitles) line.toJson(),
+      ],
+    };
+    if (_music != null) {
+      body['music'] = _music!.toExportJson();
+    }
+    return body;
+  }
 
   // --------------------------------------------------------------------------
   // Movie Brain project edits (music, volume, fades, titles, transitions,

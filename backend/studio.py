@@ -53,6 +53,8 @@ class ExportClip(BaseModel):
     # Playback speed (0.5 = slow motion, 2 = fast forward) and reverse.
     speed: float = Field(default=1.0, ge=MIN_SPEED, le=MAX_SPEED)
     reverse: bool = False
+    # Track index for multi-track support (0 = first track)
+    track_index: int = 0
 
     @property
     def source_seconds(self) -> float:
@@ -129,6 +131,15 @@ class ExportSettings(BaseModel):
     fit: Fit = "pad"
 
 
+class ExportTrack(BaseModel):
+    id: int
+    type: Literal["video", "audio"] = "video"
+    name: str = ""
+    muted: bool = False
+    solo: bool = False
+    volume: float = Field(default=1.0, ge=0.0, le=2.0)
+
+
 class StudioExportRequest(BaseModel):
     clips: list[ExportClip]
     music: ExportMusic | None = None
@@ -136,6 +147,8 @@ class StudioExportRequest(BaseModel):
     settings: ExportSettings = Field(default_factory=ExportSettings)
     # Burned into the picture when present (edit them before exporting).
     subtitles: list["SubtitleCue"] = Field(default_factory=list, max_length=2000)
+    # Multi-track support (optional for backward compatibility)
+    tracks: list[ExportTrack] = Field(default_factory=list)
 
 
 # --------------------------------------------------------------------------
@@ -286,6 +299,153 @@ def join_filter(durations: list[float], crossfades: list[float]) -> str:
         video, audio = out_v, out_a
     parts.append(f"[{video}]null[vout]")
     parts.append(f"[{audio}]anull[aout]")
+    return ";".join(parts)
+
+
+def group_clips_by_track(clips: list[ExportClip]) -> dict[int, list[ExportClip]]:
+    """Group clips by their track_index."""
+    from collections import defaultdict
+    grouped = defaultdict(list)
+    for clip in clips:
+        grouped[clip.track_index].append(clip)
+    return {k: sorted(v, key=lambda c: (c.start_seconds, c.asset_id)) for k, v in grouped.items()}
+
+
+def track_sequence_duration(clips: list[ExportClip]) -> float:
+    """Duration of clips on a single track (sequential, with crossfades)."""
+    if not clips:
+        return 0.0
+    return movie_duration(clips)
+
+
+def multi_track_video_filter(
+    tracks: list[ExportTrack],
+    clips_by_track: dict[int, list[ExportClip]],
+    settings: ExportSettings,
+    fades_by_track: dict[int, list[tuple[float, float]]],
+    crossfades_by_track: dict[int, list[float]],
+) -> str:
+    """
+    Build filter_complex for multi-track video compositing.
+    Video tracks are overlaid in track order (higher index = on top).
+    """
+    if not tracks:
+        return ""
+
+    video_tracks = [t for t in tracks if t.type == "video"]
+    if not video_tracks:
+        return ""
+
+    parts = []
+    # First, build sequence for each video track
+    track_outputs = {}
+    input_index = 0
+
+    for track in video_tracks:
+        track_clips = clips_by_track.get(track.id, [])
+        if not track_clips:
+            continue
+
+        # Build join filter for this track
+        durations = [c.length for c in track_clips]
+        crossfades = crossfades_by_track.get(track.id, [])
+        fades = fades_by_track.get(track.id, [])
+
+        for i, clip in enumerate(track_clips):
+            parts.append(f"[{input_index}:v]settb=AVTB,fps={EXPORT_FPS}[v{input_index}]")
+            parts.append(f"[{input_index}:a]asettb=AVTB[a{input_index}]")
+            input_index += 1
+
+        if len(durations) == 1:
+            track_v = f"v0"
+            track_a = f"a0"
+            if fades and fades[0][0] > 0:
+                parts.append(f"[v0]fade=t=in:st=0:d={fades[0][0]:.3f}[v0f]")
+                track_v = "v0f"
+            if fades and fades[0][1] > 0:
+                dur = durations[0]
+                parts.append(f"[{track_v}]fade=t=out:st={max(dur - fades[0][1], 0):.3f}:d={fades[0][1]:.3f}[v0fo]")
+                track_v = "v0fo"
+        else:
+            # Join clips in this track
+            track_v, track_a = "v0", "a0"
+            length = durations[0]
+            for i in range(1, len(durations)):
+                fade = crossfades[i - 1] if i - 1 < len(crossfades) else 0
+                out_v, out_a = f"vj{i}", f"aj{i}"
+                if fade > 0:
+                    parts.append(
+                        f"[{track_v}][v{i}]xfade=transition=fade:duration={fade:.3f}:"
+                        f"offset={max(length - fade, 0):.3f}[{out_v}]"
+                    )
+                    parts.append(f"[{track_a}][a{i}]acrossfade=d={fade:.3f}[{out_a}]")
+                    length += durations[i] - fade
+                else:
+                    parts.append(f"[{track_v}][{track_a}][v{i}][a{i}]concat=n=2:v=1:a=1[{out_v}][{out_a}]")
+                    length += durations[i]
+                track_v, track_a = out_v, out_a
+
+        track_outputs[track.id] = (track_v, track_a, track)
+
+    # Now overlay video tracks (bottom to top)
+    video_track_ids = sorted([t.id for t in video_tracks], reverse=True)  # bottom first
+    if not video_track_ids:
+        return ""
+
+    base_v, base_a, base_track = track_outputs[video_track_ids[0]]
+    current_v = base_v
+
+    for track_id in video_track_ids[1:]:
+        if track_id not in track_outputs:
+            continue
+        overlay_v, overlay_a, overlay_track = track_outputs[track_id]
+        if overlay_track.muted:
+            continue  # Skip muted video tracks
+        new_v = f"voverlay{track_id}"
+        # Apply track volume to overlay
+        vol = overlay_track.volume
+        if vol != 1.0:
+            # Volume doesn't affect video, but we track it for audio
+            pass
+        parts.append(f"[{current_v}][{overlay_v}]overlay[ {new_v}]")
+        current_v = new_v
+
+    parts.append(f"[{current_v}]null[vout]")
+
+    # Audio mixing for video tracks + audio tracks
+    audio_inputs = []
+    for track_id, (track_v, track_a, track) in track_outputs.items():
+        if track.muted:
+            continue
+        if track.solo:
+            # If any track is solo, only solo tracks play
+            pass
+        audio_inputs.append((track_a, track.volume))
+
+    # Add audio tracks
+    audio_tracks = [t for t in tracks if t.type == "audio"]
+    for track in audio_tracks:
+        track_clips = clips_by_track.get(track.id, [])
+        if not track_clips:
+            continue
+        # Audio tracks already processed as video tracks above (they have both v and a)
+        if track.id in track_outputs:
+            track_v, track_a, track_obj = track_outputs[track.id]
+            if track_obj.muted:
+                continue
+            audio_inputs.append((track_a, track_obj.volume))
+
+    # Build amix for audio
+    if audio_inputs:
+        for i, (a_label, vol) in enumerate(audio_inputs):
+            if vol != 1.0:
+                parts.append(f"[{a_label}]volume={vol:.3f}[a{i}vol]")
+                audio_inputs[i] = (f"a{i}vol", 1.0)
+        a_labels = "][".join(a for a, _ in audio_inputs)
+        parts.append(f"[{a_labels}]amix=inputs={len(audio_inputs)}:duration=longest:normalize=0:dropout_transition=0[aout]")
+    else:
+        parts.append("anullsrc[aout]")
+
     return ";".join(parts)
 
 

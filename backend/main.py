@@ -773,6 +773,9 @@ def _run_export_job(
         titles = [studio.ExportTitle.model_validate(t) for t in extras.get("titles") or []]
         music = extras.get("music")
         subtitles = [studio.SubtitleCue.model_validate(c) for c in extras.get("subtitles") or []]
+        tracks_data = extras.get("tracks") or []
+        tracks = [studio.ExportTrack.model_validate(t) for t in tracks_data]
+        is_multi_track = bool(tracks)
         export_clips = [
             studio.ExportClip.model_validate(
                 {k: v for k, v in clip.items() if k not in {"source_path", "has_audio"}}
@@ -882,7 +885,34 @@ def _run_export_job(
         combined_path = work_directory / "combined.mp4"
         join_start = 5 + clip_share
         set_progress(join_start, "Joining clips")
-        if any(crossfades):
+        if is_multi_track:
+            # Multi-track compositing
+            clips_by_track = studio.group_clips_by_track(export_clips)
+            fades_by_track = {}
+            crossfades_by_track = {}
+            track_durations = {}
+            for track_id, track_clips in clips_by_track.items():
+                fades_by_track[track_id] = studio.effective_fades(track_clips)
+                crossfades_by_track[track_id] = studio.crossfade_lengths(track_clips)
+                track_durations[track_id] = studio.track_sequence_duration(track_clips)
+            expected_duration = max(track_durations.values()) if track_durations else 0
+
+            filter_complex = studio.multi_track_video_filter(
+                tracks, clips_by_track, settings, fades_by_track, crossfades_by_track
+            )
+            command = _ffmpeg_base(ffmpeg_path)
+            for path in normalized_paths:
+                command.extend(["-i", path.name])
+            command.extend([
+                "-filter_complex", filter_complex,
+                "-map", "[vout]",
+                "-map", "[aout]",
+                *_encode_args(settings, encoder),
+                *PROGRESS_ARGS,
+                str(combined_path),
+            ])
+            join_share = 15 if final_pass else 25
+        elif any(crossfades):
             durations = [c.length for c in export_clips]
             command = _ffmpeg_base(ffmpeg_path)
             for path in normalized_paths:
