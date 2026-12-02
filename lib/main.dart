@@ -2426,17 +2426,25 @@ class _SceneDirectorWorkspaceState extends State<SceneDirectorWorkspace> {
     }
   }
 
-  Future<void> _addScene() async {
-    final title = TextEditingController();
-    final description = TextEditingController();
-    final location = TextEditingController();
-    final time = TextEditingController();
-    final mood = TextEditingController();
+  Future<void> _addScene({ScenePlanningSnapshot? editing}) async {
+    final title = TextEditingController(text: editing?.title ?? '');
+    final description = TextEditingController(text: editing?.description ?? '');
+    final location = TextEditingController(text: editing?.location ?? '');
+    final time = TextEditingController(text: editing?.timeOfDay ?? '');
+    final mood = TextEditingController(text: editing?.mood ?? '');
+    final allNames =
+        _context.characters.map((character) => character.name).toList();
+    final selectedNames = ValueNotifier<Set<String>>(
+      editing != null
+          ? Set<String>.from(editing.characterNames)
+          : Set<String>.from(allNames),
+    );
+
     final result = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         backgroundColor: panelColor,
-        title: const Text('Add scene'),
+        title: Text(editing == null ? 'Add scene' : 'Edit scene'),
         content: SizedBox(
           width: 420,
           child: SingleChildScrollView(
@@ -2474,6 +2482,38 @@ class _SceneDirectorWorkspaceState extends State<SceneDirectorWorkspace> {
                   controller: mood,
                   decoration: const InputDecoration(labelText: 'Mood'),
                 ),
+                if (allNames.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  const Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      'Characters in this scene',
+                      style: TextStyle(fontSize: 12, color: mutedColor),
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  ValueListenableBuilder<Set<String>>(
+                    valueListenable: selectedNames,
+                    builder: (_, selected, __) => Column(
+                      children: allNames.map((name) {
+                        return CheckboxListTile(
+                          dense: true,
+                          value: selected.contains(name),
+                          title: Text(name, style: const TextStyle(fontSize: 13)),
+                          onChanged: (checked) {
+                            final next = Set<String>.from(selected);
+                            if (checked == true) {
+                              next.add(name);
+                            } else {
+                              next.remove(name);
+                            }
+                            selectedNames.value = next;
+                          },
+                        );
+                      }).toList(),
+                    ),
+                  ),
+                ],
               ],
             ),
           ),
@@ -2485,29 +2525,32 @@ class _SceneDirectorWorkspaceState extends State<SceneDirectorWorkspace> {
           ),
           FilledButton(
             onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text('Add scene'),
+            child: Text(editing == null ? 'Add scene' : 'Save'),
           ),
         ],
       ),
     );
     if (result != true || title.text.trim().isEmpty) return;
+    final newScene = ScenePlanningSnapshot(
+      id: editing?.id ??
+          DateTime.now().microsecondsSinceEpoch.toRadixString(16),
+      title: title.text.trim(),
+      description: description.text.trim(),
+      location: location.text.trim(),
+      timeOfDay: time.text.trim(),
+      mood: mood.text.trim(),
+      characterNames: selectedNames.value.toList(),
+    );
     setState(() {
-      _context = _context.copyWith(
-        scenes: [
-          ..._context.scenes,
-          ScenePlanningSnapshot(
-            id: DateTime.now().microsecondsSinceEpoch.toRadixString(16),
-            title: title.text.trim(),
-            description: description.text.trim(),
-            location: location.text.trim(),
-            timeOfDay: time.text.trim(),
-            mood: mood.text.trim(),
-            characterNames: _context.characters
-                .map((character) => character.name)
-                .toList(),
-          ),
-        ],
-      );
+      if (editing == null) {
+        _context = _context.copyWith(scenes: [..._context.scenes, newScene]);
+      } else {
+        _context = _context.copyWith(
+          scenes: _context.scenes
+              .map((s) => s.id == editing.id ? newScene : s)
+              .toList(),
+        );
+      }
     });
     await _save();
   }
@@ -2587,6 +2630,15 @@ class _SceneDirectorWorkspaceState extends State<SceneDirectorWorkspace> {
                     ],
                   ),
                 ],
+              ),
+            ),
+            IconButton(
+              tooltip: 'Edit scene',
+              onPressed: () => _addScene(editing: scene),
+              icon: const Icon(
+                Icons.edit_outlined,
+                size: 18,
+                color: mutedColor,
               ),
             ),
             IconButton(
