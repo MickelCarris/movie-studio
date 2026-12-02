@@ -86,6 +86,32 @@ Last time these scored **12/12** and **8/8**, at about **20 s** per sentence.
 If either score drops, or the average goes above about 25 s, tell me which
 sentences changed.
 
+## 3b. Live check: edit_character and add_character_to_scene (10 min)
+
+These two new actions (Stages A–D, branch `character-studio-2`) have only been
+tested with mocked AI. Run the real Ollama check to verify the model produces
+them correctly.
+
+Start Ollama (`ollama serve`), open **Character Studio** and create a character
+called **Maya**, then switch to **Scene Director** and add a scene called
+**Harbour at dawn**.
+
+Now open **Movie Brain** (from the editor or from the bottom sheet) and type
+each sentence. Check the plan that appears before confirming anything:
+
+| # | Type this | Expected plan step |
+|---|---|---|
+| 1 | make Maya more mysterious | `edit_character`, name `Maya`, description contains "mysterious" |
+| 2 | add Maya to the Harbour at dawn scene | `add_character_to_scene`, character `Maya`, scene `Harbour at dawn` |
+| 3 | add Bob to the harbour | clarify — "Bob" not found, lists the cast |
+| 4 | add Maya to the forest | clarify — scene not found, lists the scenes |
+
+For tests 1 and 2, **do not press Confirm** unless you want the edit applied.
+Just verify the plan text matches the expected step.
+
+If the model uses `create_character` instead of `edit_character`, or invents a
+scene name, note which sentence failed and what the AI returned.
+
 ## 4. Hand check in Chrome (15 min)
 
 Start the backend (`cd backend; python -m uvicorn main:app`) and the app

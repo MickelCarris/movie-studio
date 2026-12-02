@@ -182,6 +182,10 @@ them in shells started earlier. Backend temp: `D:\movie_studio\temp`
   Whisper/Ollama); Flutter **152** + 1 skipped, 0 failing.
   Dashboard redesigned 2026-12-02 (b4d4735), approved by the user.
   Scene Director, Blender and VFX screens live in lib/main.dart.
+- 2026-12-02 cloud (character-studio-2, Stages A–D): backend **161**
+  (12 skipped — Whisper/Ollama); Flutter **161** + 1 skipped, 0 failing.
+  `flutter analyze` 0 errors/0 warnings (24 infos, all pre-existing).
+  Laptop checks still to do: `LAPTOP_TEST.md`.
 
 ## Cloud development (Claude Code on the web)
 **Rule: cloud = code and mocked tests; laptop = final tests with the real
