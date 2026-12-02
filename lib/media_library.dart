@@ -3235,6 +3235,23 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
                     )
                   else
                     _buildMultiTrackTimeline(),
+                  if (_allClips.isNotEmpty && !widget.multiTrackEnabled)
+                    for (var i = 0; i < _allClips.length; i++)
+                      ClipEffectsEditor(
+                        clipId: _allClips[i].id,
+                        effects: _allClips[i].effects,
+                        isLast: i == _allClips.length - 1,
+                        actions: _editActions,
+                        trimmedSeconds:
+                            (double.tryParse(
+                                      _allClips[i].endController.text,
+                                    ) ??
+                                    _allClips[i].asset.durationSeconds) -
+                                (double.tryParse(
+                                      _allClips[i].startController.text,
+                                    ) ??
+                                    0),
+                      ),
                   const SizedBox(height: 8),
                   _sectionHeading('PREVIEW', 'low-res, plays the sequence'),
                   TimelinePreview(

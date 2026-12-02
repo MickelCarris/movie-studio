@@ -297,6 +297,20 @@ def _temp_root() -> Path:
     return root.resolve()
 
 
+def _is_allowed_path(path: Path) -> bool:
+    """Return True only when path resolves inside an approved directory tree."""
+    resolved = path.resolve()
+    allowed = [_media_root(), _temp_root()]
+    try:
+        allowed.append(studio.projects_root().resolve())
+    except OSError:
+        pass
+    return any(
+        resolved == root or root in resolved.parents
+        for root in allowed
+    )
+
+
 def _clean_stale_temp(max_age_seconds: float = 6 * 60 * 60) -> int:
     """Delete temp job folders older than max_age_seconds; return how many."""
     try:
@@ -1333,6 +1347,8 @@ def open_blender(request: BlenderOpenRequest):
     project = Path(request.path).expanduser()
     if not project.is_absolute():
         raise HTTPException(status_code=422, detail="Choose an absolute path to a .blend project.")
+    if not _is_allowed_path(project):
+        raise HTTPException(status_code=400, detail="Path is outside the allowed directories (media, projects, temp).")
     if project.suffix.lower() != ".blend" or not project.is_file():
         raise HTTPException(status_code=404, detail="The selected Blender project was not found.")
     try:
@@ -1419,6 +1435,10 @@ def start_blender_render(request: BlenderRenderRequest):
         raise HTTPException(status_code=422, detail="Project path must be absolute.")
     if not output_directory.is_absolute():
         raise HTTPException(status_code=422, detail="Output directory must be absolute.")
+    if not _is_allowed_path(project):
+        raise HTTPException(status_code=400, detail="project_path is outside the allowed directories (media, projects, temp).")
+    if not _is_allowed_path(output_directory):
+        raise HTTPException(status_code=400, detail="output_directory is outside the allowed directories (media, projects, temp).")
     if project.suffix.lower() != ".blend" or not project.is_file():
         raise HTTPException(status_code=404, detail="The selected Blender project was not found.")
     if request.end_frame < request.start_frame:

@@ -180,19 +180,77 @@ class BlenderIntegrationTests(unittest.TestCase):
 
     def test_render_rejects_missing_project_and_output_validation(self):
         with patch.object(main, "_find_blender_executable", return_value=Path("C:/Blender/blender.exe")):
-            with tempfile.TemporaryDirectory() as directory:
-                missing_project = str(Path(directory) / "missing.blend")
-                output = str(Path(directory) / "frames")
-                with self.assertRaises(Exception) as raised:
-                    main.start_blender_render(
-                        main.BlenderRenderRequest(
-                            project_path=missing_project,
-                            output_directory=output,
-                            start_frame=1,
-                            end_frame=2,
+            with patch.object(main, "_is_allowed_path", return_value=True):
+                with tempfile.TemporaryDirectory() as directory:
+                    missing_project = str(Path(directory) / "missing.blend")
+                    output = str(Path(directory) / "frames")
+                    with self.assertRaises(Exception) as raised:
+                        main.start_blender_render(
+                            main.BlenderRenderRequest(
+                                project_path=missing_project,
+                                output_directory=output,
+                                start_frame=1,
+                                end_frame=2,
+                            )
                         )
-                    )
         self.assertEqual(raised.exception.status_code, 404)
+
+
+class BlenderPathRestrictionTests(unittest.TestCase):
+    """Path restriction: endpoints must reject paths outside allowed directories."""
+
+    def test_is_allowed_path_accepts_inside_and_rejects_traversal(self):
+        """_is_allowed_path resolves '..' — an escaped path is not allowed."""
+        with tempfile.TemporaryDirectory() as d:
+            allowed_root = Path(d) / "media"
+            allowed_root.mkdir()
+            with patch.object(main, "_media_root", return_value=allowed_root):
+                with patch.object(main, "_temp_root", return_value=Path(d) / "temp"):
+                    with patch.object(main.studio, "projects_root", return_value=Path(d) / "projects"):
+                        inside = allowed_root / "subdir" / "project.blend"
+                        self.assertTrue(main._is_allowed_path(inside))
+                        escaped = allowed_root / ".." / ".." / "secret"
+                        self.assertFalse(main._is_allowed_path(escaped))
+
+    def test_open_blender_returns_400_for_disallowed_path(self):
+        with patch.object(main, "_find_blender_executable", return_value=Path("C:/Blender/blender.exe")):
+            with patch.object(main, "_is_allowed_path", return_value=False):
+                with self.assertRaises(Exception) as raised:
+                    main.open_blender(main.BlenderOpenRequest(path="C:/secret/project.blend"))
+        self.assertEqual(raised.exception.status_code, 400)
+
+    def test_render_returns_400_for_disallowed_project_path(self):
+        with tempfile.TemporaryDirectory() as d:
+            with patch.object(main, "_find_blender_executable", return_value=Path("C:/Blender/blender.exe")):
+                with patch.object(main, "_is_allowed_path", return_value=False):
+                    with self.assertRaises(Exception) as raised:
+                        main.start_blender_render(
+                            main.BlenderRenderRequest(
+                                project_path=str(Path(d) / "project.blend"),
+                                output_directory=str(Path(d) / "frames"),
+                                start_frame=1,
+                                end_frame=2,
+                            )
+                        )
+        self.assertEqual(raised.exception.status_code, 400)
+
+    def test_render_returns_400_for_disallowed_output_directory(self):
+        with tempfile.TemporaryDirectory() as d:
+            blend = Path(d) / "project.blend"
+            blend.touch()
+            with patch.object(main, "_find_blender_executable", return_value=Path("C:/Blender/blender.exe")):
+                # First call (project path) → allowed; second call (output dir) → rejected
+                with patch.object(main, "_is_allowed_path", side_effect=[True, False]):
+                    with self.assertRaises(Exception) as raised:
+                        main.start_blender_render(
+                            main.BlenderRenderRequest(
+                                project_path=str(blend),
+                                output_directory=str(Path(d) / ".." / ".." / "frames"),
+                                start_frame=1,
+                                end_frame=2,
+                            )
+                        )
+        self.assertEqual(raised.exception.status_code, 400)
 
 
 if __name__ == "__main__":
