@@ -67,6 +67,8 @@ class RenderPackageRequest(BaseModel):
     title: str = Field(default="Untitled Movie", max_length=200)
     shots: list[RenderShot] = Field(min_length=1, max_length=MAX_RENDER_SHOTS)
     settings: RenderSettings = Field(default_factory=RenderSettings)
+    # Character sheets keyed by character name; prepended to their shot prompts.
+    character_sheets: dict[str, str] = Field(default_factory=dict)
 
 
 class RenderImportError(Exception):
@@ -76,6 +78,40 @@ class RenderImportError(Exception):
 def slugify(text: str, fallback: str = "movie") -> str:
     slug = re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
     return slug[:40] or fallback
+
+
+def character_sheet(profile: dict[str, Any]) -> str:
+    """Compact one-line character description for shot prompts.
+
+    Takes a CharacterProfile-shaped dict (name, age, genderPresentation,
+    storyRole, appearance, clothing, hairstyle, personality, voiceDescription).
+    Returns the same compact text the Flutter CharacterProfile.characterSheet
+    getter produces, so render prompts stay consistent with the app.
+    """
+    name = (profile.get("name") or "").strip()
+    age = (profile.get("age") or "").strip()
+    gender = (profile.get("genderPresentation") or "").strip()
+    role = (profile.get("storyRole") or "").strip()
+    appearance = (profile.get("appearance") or "").strip()
+    clothing = (profile.get("clothing") or "").strip()
+    hairstyle = (profile.get("hairstyle") or "").strip()
+    personality = (profile.get("personality") or "").strip()
+    voice = (profile.get("voiceDescription") or "").strip()
+
+    parts = [f"{name} ({age}, {gender})" if name else ""]
+    if role:
+        parts.append(role)
+    if appearance:
+        parts.append(f"Appearance: {appearance}")
+    if clothing:
+        parts.append(f"Outfit: {clothing}")
+    if hairstyle:
+        parts.append(f"Hair: {hairstyle}")
+    if personality:
+        parts.append(f"Personality: {personality}")
+    if voice:
+        parts.append(f"Voice: {voice}")
+    return ". ".join(p for p in parts if p)
 
 
 # --------------------------------------------------------------------------
@@ -131,7 +167,14 @@ def frames_for(seconds):
 
 
 def prompt_for(shot):
-    parts = [shot["description"].strip().rstrip(".")]
+    parts = []
+    # Prepend the character sheet for each named character (Stage B).
+    character_sheets = PACKAGE.get("character_sheets", {})
+    for char_name in shot.get("characters", []):
+        sheet = character_sheets.get(char_name)
+        if sheet:
+            parts.append(f"Character {char_name}: {sheet}")
+    parts.append(shot["description"].strip().rstrip("."))
     if shot.get("camera"):
         parts.append(shot["camera"] + " shot")
     if shot.get("scene"):
@@ -302,6 +345,7 @@ def build_package(request: RenderPackageRequest) -> tuple[str, bytes]:
         "created_at": datetime.now(timezone.utc).isoformat(),
         "settings": request.settings.model_dump(),
         "shots": [s.model_dump() for s in shots],
+        "character_sheets": request.character_sheets,
     }
     script = (
         RENDER_SCRIPT_TEMPLATE.replace("__PACKAGE_JSON__", json.dumps(json.dumps(package)))
