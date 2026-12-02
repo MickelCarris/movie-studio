@@ -1,8 +1,8 @@
 /// Character Studio capability adapter for Movie Brain central orchestration.
 ///
 /// Wraps the existing Character Studio repository so the orchestrator can
-/// create real character profiles on the user's behalf. The adapter takes a
-/// CharacterRepository so it can be tested with a mock repository.
+/// create and edit real character profiles on the user's behalf. The adapter
+/// takes a CharacterRepository so it can be tested with a mock repository.
 
 import '../character_profile.dart';
 import '../character_repository.dart';
@@ -11,16 +11,24 @@ import '../movie_brain_core.dart';
 /// Callback the screen supplies to receive the created character profile.
 typedef CharacterReceiver = void Function(CharacterProfile profile);
 
+/// Callback the screen supplies to add a character to a scene.
+typedef SceneCharacterReceiver = void Function(
+  String characterName,
+  String sceneTitle,
+);
+
 /// Adapter that dispatches character steps to the real Character Studio
 /// repository.
 class CharacterAdapter extends BrainCapabilityAdapter {
   CharacterAdapter({
     required this.repository,
     required this.onCharacterCreated,
+    this.onSceneCharacterAdded,
   });
 
   final CharacterRepository repository;
   final CharacterReceiver onCharacterCreated;
+  final SceneCharacterReceiver? onSceneCharacterAdded;
 
   @override
   bool supports(BrainModule module) => module == BrainModule.character;
@@ -30,14 +38,17 @@ class CharacterAdapter extends BrainCapabilityAdapter {
     BrainStep step,
     MovieBrainProjectContext context,
   ) async {
-    if (step is! BrainCharacterStep) {
-      return BrainStepResult(
-        stepId: step.id,
-        status: ExecutionStatus.failed,
-        message: 'Character adapter received a non-character step.',
-      );
-    }
+    if (step is BrainCharacterStep) return _create(step);
+    if (step is BrainEditCharacterStep) return _edit(step);
+    if (step is BrainSceneCharacterStep) return _addToScene(step);
+    return BrainStepResult(
+      stepId: step.id,
+      status: ExecutionStatus.failed,
+      message: 'Character adapter received an unsupported step type.',
+    );
+  }
 
+  Future<BrainStepResult> _create(BrainCharacterStep step) async {
     if (step.name.isEmpty) {
       return BrainStepResult(
         stepId: step.id,
@@ -45,7 +56,6 @@ class CharacterAdapter extends BrainCapabilityAdapter {
         message: 'No character name provided.',
       );
     }
-
     try {
       final id = await repository.createId();
       final profile = CharacterProfile(
@@ -62,10 +72,8 @@ class CharacterAdapter extends BrainCapabilityAdapter {
         voiceDescription: step.fields['voiceDescription'] ?? '',
         background: step.fields['background'] ?? '',
       );
-
       await repository.save(profile);
       onCharacterCreated(profile);
-
       return BrainStepResult(
         stepId: step.id,
         status: ExecutionStatus.completed,
@@ -84,5 +92,78 @@ class CharacterAdapter extends BrainCapabilityAdapter {
         message: 'Character creation failed: $error',
       );
     }
+  }
+
+  Future<BrainStepResult> _edit(BrainEditCharacterStep step) async {
+    if (step.name.isEmpty) {
+      return BrainStepResult(
+        stepId: step.id,
+        status: ExecutionStatus.failed,
+        message: 'No character name provided.',
+      );
+    }
+    try {
+      final profiles = await repository.loadAll();
+      final nameLower = step.name.toLowerCase();
+      final existing = profiles.cast<CharacterProfile?>().firstWhere(
+        (p) => p!.name.toLowerCase() == nameLower,
+        orElse: () => null,
+      );
+      if (existing == null) {
+        return BrainStepResult(
+          stepId: step.id,
+          status: ExecutionStatus.failed,
+          message: 'Character "${step.name}" not found in the library.',
+        );
+      }
+      final updated = existing.copyWith(
+        storyRole: step.newRole ?? existing.storyRole,
+        background: step.editDescription != null
+            ? '${existing.background}\n${step.editDescription}'.trim()
+            : existing.background,
+      );
+      await repository.save(updated);
+      onCharacterCreated(updated);
+      return BrainStepResult(
+        stepId: step.id,
+        status: ExecutionStatus.completed,
+        message: 'Character "${updated.name}" updated.',
+        data: {
+          'action': 'editCharacter',
+          'characterId': updated.id,
+          'name': updated.name,
+        },
+      );
+    } on Exception catch (error) {
+      return BrainStepResult(
+        stepId: step.id,
+        status: ExecutionStatus.failed,
+        message: 'Character edit failed: $error',
+      );
+    }
+  }
+
+  Future<BrainStepResult> _addToScene(BrainSceneCharacterStep step) async {
+    final callback = onSceneCharacterAdded;
+    if (callback == null) {
+      return BrainStepResult(
+        stepId: step.id,
+        status: ExecutionStatus.blocked,
+        message:
+            'Adding characters to scenes requires the Scene Director screen. '
+            'Open Scene Director and try again.',
+      );
+    }
+    callback(step.characterName, step.sceneTitle);
+    return BrainStepResult(
+      stepId: step.id,
+      status: ExecutionStatus.completed,
+      message: '${step.characterName} added to scene "${step.sceneTitle}".',
+      data: {
+        'action': 'addCharacterToScene',
+        'characterName': step.characterName,
+        'sceneTitle': step.sceneTitle,
+      },
+    );
   }
 }

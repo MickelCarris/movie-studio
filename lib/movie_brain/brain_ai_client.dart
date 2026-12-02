@@ -518,6 +518,32 @@ List<BrainStep> stepsFromAiActions(
             },
           ),
         );
+      case 'edit_character':
+        final name = _str(a, 'name') ?? '';
+        final role = _str(a, 'role');
+        final editDesc = _str(a, 'description');
+        steps.add(
+          BrainEditCharacterStep(
+            id: id,
+            description:
+                'Edit character $name'
+                '${role != null ? ": set role to $role" : ""}',
+            name: name,
+            newRole: role,
+            editDescription: editDesc,
+          ),
+        );
+      case 'add_character_to_scene':
+        final charName = _str(a, 'name') ?? '';
+        final sceneTitle = _str(a, 'scene') ?? '';
+        steps.add(
+          BrainSceneCharacterStep(
+            id: id,
+            description: 'Add $charName to scene "$sceneTitle".',
+            characterName: charName,
+            sceneTitle: sceneTitle,
+          ),
+        );
       case 'auto_edit':
         final target =
             _num(a, 'target_seconds') ??

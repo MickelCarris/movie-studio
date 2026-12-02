@@ -399,6 +399,63 @@ class BrainCharacterStep extends BrainStep {
   }
 }
 
+/// Update an existing character's fields via Character Studio.
+class BrainEditCharacterStep extends BrainStep {
+  final String name;
+  final String? newRole;
+  final String? editDescription;
+
+  const BrainEditCharacterStep({
+    required super.id,
+    required super.description,
+    required this.name,
+    this.newRole,
+    this.editDescription,
+    super.requiresApproval = true,
+    super.status,
+  }) : super(module: BrainModule.character);
+
+  @override
+  BrainEditCharacterStep copyWith({ExecutionStatus? status}) {
+    return BrainEditCharacterStep(
+      id: id,
+      description: description,
+      name: name,
+      newRole: newRole,
+      editDescription: editDescription,
+      requiresApproval: requiresApproval,
+      status: status ?? this.status,
+    );
+  }
+}
+
+/// Add a character to a scene in Scene Director.
+class BrainSceneCharacterStep extends BrainStep {
+  final String characterName;
+  final String sceneTitle;
+
+  const BrainSceneCharacterStep({
+    required super.id,
+    required super.description,
+    required this.characterName,
+    required this.sceneTitle,
+    super.requiresApproval = true,
+    super.status,
+  }) : super(module: BrainModule.character);
+
+  @override
+  BrainSceneCharacterStep copyWith({ExecutionStatus? status}) {
+    return BrainSceneCharacterStep(
+      id: id,
+      description: description,
+      characterName: characterName,
+      sceneTitle: sceneTitle,
+      requiresApproval: requiresApproval,
+      status: status ?? this.status,
+    );
+  }
+}
+
 /// Edit the timeline (add / trim / reorder) via the Media Library editor.
 class BrainEditorStep extends BrainStep {
   final MovieBrainCommandType commandType;

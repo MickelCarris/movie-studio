@@ -60,6 +60,8 @@ ACTIONS: dict[str, str] = {
     "redo": "no fields",
     "write_story": "idea, genre, title",
     "create_character": "name, role, description",
+    "edit_character": "name (existing character to update), description (what to change), role (new story role, optional)",
+    "add_character_to_scene": "name (existing character), scene (scene title to add them to)",
     "auto_edit": "target_seconds, style (cinematic, fast-paced, documentary, relaxed)",
     "generate_shotlist": "idea (leave out to use the current story), max_shots",
     "clarify": "question (when the request is unclear or refers to something missing)",
@@ -85,6 +87,8 @@ ActionName = Literal[
     "redo",
     "write_story",
     "create_character",
+    "edit_character",
+    "add_character_to_scene",
     "auto_edit",
     "generate_shotlist",
     "clarify",
@@ -165,6 +169,7 @@ class BrainAction(BaseModel):
     speed: float | None = None
     reverse: bool | None = None
     question: str | None = None
+    scene: str | None = None
 
 
 class BrainActionList(BaseModel):
@@ -203,6 +208,8 @@ class BrainContext(BaseModel):
     music_files: list[ContextAsset] = Field(default_factory=list)
     has_music: bool = False
     title_count: int = 0
+    # Scene titles for add_character_to_scene validation.
+    scenes: list[str] = Field(default_factory=list)
 
     @property
     def movie_seconds(self) -> float:
@@ -527,6 +534,7 @@ def _context_text(context: BrainContext) -> str:
             "has_music": context.has_music,
             "characters": context.characters,
             "has_story": context.has_story,
+            "scenes": context.scenes,
         },
         ensure_ascii=False,
     )
@@ -940,6 +948,57 @@ def validate_action(action: BrainAction, context: BrainContext) -> BrainAction:
         if not action.name or not action.name.strip():
             return _clarify("What should the character be called?")
         return action
+
+    if kind == "edit_character":
+        if not action.name or not action.name.strip():
+            return _clarify("Which character should I edit?")
+        name_lower = action.name.strip().lower()
+        matched = [c for c in context.characters if c.lower() == name_lower]
+        if not matched:
+            partial = [c for c in context.characters if name_lower in c.lower()]
+            if len(partial) == 1:
+                return action.model_copy(update={"name": partial[0]})
+            names = ", ".join(context.characters[:6]) if context.characters else "none"
+            return _clarify(
+                f"I can't find a character called '{action.name}'. "
+                f"Your cast: {names}."
+            )
+        return action.model_copy(update={"name": matched[0]})
+
+    if kind == "add_character_to_scene":
+        if not action.name or not action.name.strip():
+            return _clarify("Which character should I add to a scene?")
+        name_lower = action.name.strip().lower()
+        matched = [c for c in context.characters if c.lower() == name_lower]
+        if not matched:
+            partial = [c for c in context.characters if name_lower in c.lower()]
+            if len(partial) == 1:
+                return action.model_copy(update={"name": partial[0]})
+            names = ", ".join(context.characters[:6]) if context.characters else "none"
+            return _clarify(
+                f"I can't find a character called '{action.name}'. "
+                f"Your cast: {names}."
+            )
+        char_name = matched[0]
+        scene_title = (action.scene or "").strip()
+        if not scene_title:
+            scenes = ", ".join(context.scenes[:6]) if context.scenes else "none"
+            return _clarify(
+                f"Which scene should {char_name} appear in? "
+                f"Your scenes: {scenes}."
+            )
+        scene_lower = scene_title.lower()
+        matched_scenes = [s for s in context.scenes if s.lower() == scene_lower]
+        if not matched_scenes:
+            partial_scenes = [s for s in context.scenes if scene_lower in s.lower()]
+            if len(partial_scenes) == 1:
+                return action.model_copy(update={"name": char_name, "scene": partial_scenes[0]})
+            scenes = ", ".join(context.scenes[:6]) if context.scenes else "none"
+            return _clarify(
+                f"I can't find a scene called '{scene_title}'. "
+                f"Your scenes: {scenes}."
+            )
+        return action.model_copy(update={"name": char_name, "scene": matched_scenes[0]})
 
     if kind == "auto_edit":
         if action.target_seconds is not None and action.target_seconds <= 0:

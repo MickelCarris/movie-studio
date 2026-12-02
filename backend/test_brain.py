@@ -405,6 +405,84 @@ class EndpointTests(unittest.TestCase):
         self.assertEqual(response.json(), {"story": "A local story"})
 
 
+class CharacterSheetTests(unittest.TestCase):
+    """Stage B: character sheet included in Kaggle render packages."""
+
+    def test_valid_actions_include_edit_and_scene(self):
+        c = brain.BrainContext.model_validate({**CONTEXT, "scenes": ["Harbour at dawn"]})
+        result = brain.validate_action(brain.BrainAction(action="edit_character", name="Maya", description="more confident"), c)
+        self.assertEqual(result.action, "edit_character")
+        self.assertEqual(result.name, "Maya")
+
+    def test_edit_character_unknown_name_asks(self):
+        result = brain.validate_action(brain.BrainAction(action="edit_character", name="Zara"), ctx())
+        self.assertEqual(result.action, "clarify")
+        self.assertIn("Zara", result.question)
+        self.assertIn("Maya", result.question)
+
+    def test_edit_character_no_name_asks(self):
+        result = brain.validate_action(brain.BrainAction(action="edit_character"), ctx())
+        self.assertEqual(result.action, "clarify")
+        self.assertIn("character", result.question.lower())
+
+    def test_edit_character_partial_name_resolves(self):
+        c = brain.BrainContext.model_validate({**CONTEXT, "characters": ["Maya Chen"]})
+        result = brain.validate_action(brain.BrainAction(action="edit_character", name="maya"), c)
+        self.assertEqual(result.action, "edit_character")
+        self.assertEqual(result.name, "Maya Chen")
+
+    def test_add_character_to_scene_valid(self):
+        c = brain.BrainContext.model_validate({**CONTEXT, "scenes": ["Harbour at dawn"]})
+        result = brain.validate_action(brain.BrainAction(action="add_character_to_scene", name="Maya", scene="Harbour at dawn"), c)
+        self.assertEqual(result.action, "add_character_to_scene")
+        self.assertEqual(result.name, "Maya")
+        self.assertEqual(result.scene, "Harbour at dawn")
+
+    def test_add_character_to_scene_no_scene_asks(self):
+        c = brain.BrainContext.model_validate({**CONTEXT, "scenes": ["Harbour at dawn"]})
+        result = brain.validate_action(brain.BrainAction(action="add_character_to_scene", name="Maya"), c)
+        self.assertEqual(result.action, "clarify")
+        self.assertIn("Harbour at dawn", result.question)
+
+    def test_add_character_to_scene_unknown_scene_asks(self):
+        c = brain.BrainContext.model_validate({**CONTEXT, "scenes": ["Harbour at dawn"]})
+        result = brain.validate_action(brain.BrainAction(action="add_character_to_scene", name="Maya", scene="NonExistent"), c)
+        self.assertEqual(result.action, "clarify")
+        self.assertIn("NonExistent", result.question)
+
+    def test_add_character_to_scene_partial_scene_resolves(self):
+        c = brain.BrainContext.model_validate({**CONTEXT, "scenes": ["Harbour at dawn"]})
+        result = brain.validate_action(brain.BrainAction(action="add_character_to_scene", name="Maya", scene="harbour"), c)
+        self.assertEqual(result.action, "add_character_to_scene")
+        self.assertEqual(result.scene, "Harbour at dawn")
+
+    def test_add_character_to_scene_unknown_character_asks(self):
+        c = brain.BrainContext.model_validate({**CONTEXT, "scenes": ["Harbour at dawn"]})
+        result = brain.validate_action(brain.BrainAction(action="add_character_to_scene", name="Bob", scene="Harbour at dawn"), c)
+        self.assertEqual(result.action, "clarify")
+        self.assertIn("Bob", result.question)
+
+    @patch("backend.brain.httpx.post")
+    def test_edit_character_action_returned_by_interpret(self, post):
+        post.return_value = ollama_reply([{"action": "edit_character", "name": "Maya", "description": "more serious"}])
+        c = brain.BrainContext.model_validate(CONTEXT)
+        result = brain.interpret(brain.InterpretRequest(text="make Maya more serious", context=c))
+        self.assertEqual(result["actions"][0]["action"], "edit_character")
+        self.assertEqual(result["actions"][0]["name"], "Maya")
+
+    @patch("backend.brain.httpx.post")
+    def test_add_character_to_scene_returned_by_interpret(self, post):
+        post.return_value = ollama_reply([{"action": "add_character_to_scene", "name": "Maya", "scene": "Market"}])
+        c = brain.BrainContext.model_validate({**CONTEXT, "scenes": ["Market"]})
+        result = brain.interpret(brain.InterpretRequest(text="add Maya to the Market scene", context=c))
+        self.assertEqual(result["actions"][0]["action"], "add_character_to_scene")
+        self.assertEqual(result["actions"][0]["scene"], "Market")
+
+    def test_new_actions_in_system_prompt(self):
+        self.assertIn("edit_character", brain.SYSTEM_PROMPT)
+        self.assertIn("add_character_to_scene", brain.SYSTEM_PROMPT)
+
+
 class NoKeyStartupTest(unittest.TestCase):
     def test_backend_starts_without_gemini_key(self):
         root = Path(__file__).resolve().parent.parent
