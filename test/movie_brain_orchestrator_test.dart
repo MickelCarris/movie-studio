@@ -28,7 +28,10 @@ void main() {
     });
 
     test('render instruction maps to export step', () {
-      final result = orchestrator.parse('render the sequence', context: context);
+      final result = orchestrator.parse(
+        'render the sequence',
+        context: context,
+      );
       expect(result.plan.steps.first, isA<BrainExportStep>());
     });
 
@@ -44,8 +47,10 @@ void main() {
       );
       final step = result.plan.steps.first;
       expect(step, isA<BrainEditorStep>());
-      expect((step as BrainEditorStep).commandType,
-          MovieBrainCommandType.addClip);
+      expect(
+        (step as BrainEditorStep).commandType,
+        MovieBrainCommandType.addClip,
+      );
       expect(step.assetReference, 'first.mp4');
       expect(step.requiresApproval, isFalse);
     });
@@ -57,8 +62,10 @@ void main() {
       );
       final step = result.plan.steps.first;
       expect(step, isA<BrainEditorStep>());
-      expect((step as BrainEditorStep).commandType,
-          MovieBrainCommandType.trimClip);
+      expect(
+        (step as BrainEditorStep).commandType,
+        MovieBrainCommandType.trimClip,
+      );
       expect(step.requiresApproval, isTrue);
     });
 
@@ -85,10 +92,7 @@ void main() {
     });
 
     test('automatic edit instruction maps to autoEdit step', () {
-      final result = orchestrator.parse(
-        'automatic edit',
-        context: context,
-      );
+      final result = orchestrator.parse('automatic edit', context: context);
       final step = result.plan.steps.first;
       expect(step, isA<BrainAutoEditStep>());
       expect((step as BrainAutoEditStep).targetDuration, 30.0);
@@ -97,10 +101,7 @@ void main() {
     });
 
     test('plan summary describes steps', () {
-      final result = orchestrator.parse(
-        'export the video',
-        context: context,
-      );
+      final result = orchestrator.parse('export the video', context: context);
       expect(result.plan.summary, contains('1 step(s)'));
       expect(result.plan.summary, contains('export'));
     });
@@ -132,10 +133,7 @@ void main() {
         genre: 'Action',
         targetDuration: '5 minutes',
       );
-      final updated = context.copyWith(
-        genre: 'Comedy',
-        clearStory: true,
-      );
+      final updated = context.copyWith(genre: 'Comedy', clearStory: true);
       expect(updated.genre, 'Comedy');
       expect(updated.targetDuration, '5 minutes');
     });
@@ -146,6 +144,16 @@ void main() {
         genre: 'Sci-Fi',
         targetDuration: '30 seconds',
         creativeStyle: 'cinematic',
+        scenes: [
+          ScenePlanningSnapshot(
+            id: 'scene-1',
+            title: 'Harbor chase',
+            location: 'Harbor',
+            timeOfDay: 'Night',
+            mood: 'Tense',
+            characterNames: ['Mara'],
+          ),
+        ],
       );
       final json = context.toJson();
       final restored = MovieBrainProjectContext.fromJson(json);
@@ -153,6 +161,9 @@ void main() {
       expect(restored.genre, 'Sci-Fi');
       expect(restored.targetDuration, '30 seconds');
       expect(restored.creativeStyle, 'cinematic');
+      expect(restored.scenes, hasLength(1));
+      expect(restored.scenes.single.title, 'Harbor chase');
+      expect(restored.scenes.single.characterNames, ['Mara']);
     });
   });
 }

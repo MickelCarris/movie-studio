@@ -18,13 +18,7 @@ import 'movie_brain.dart';
 import 'automatic_editing.dart';
 
 /// The lifecycle status of a plan step or an overall plan.
-enum ExecutionStatus {
-  proposed,
-  executing,
-  completed,
-  failed,
-  blocked,
-}
+enum ExecutionStatus { proposed, executing, completed, failed, blocked }
 
 /// Which capability module a step targets.
 enum BrainModule {
@@ -94,6 +88,49 @@ class CharacterProfileSnapshot {
   }
 }
 
+class ScenePlanningSnapshot {
+  final String id;
+  final String title;
+  final String description;
+  final String location;
+  final String timeOfDay;
+  final String mood;
+  final List<String> characterNames;
+
+  const ScenePlanningSnapshot({
+    required this.id,
+    required this.title,
+    this.description = '',
+    this.location = '',
+    this.timeOfDay = '',
+    this.mood = '',
+    this.characterNames = const [],
+  });
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'title': title,
+    'description': description,
+    'location': location,
+    'timeOfDay': timeOfDay,
+    'mood': mood,
+    'characterNames': characterNames,
+  };
+
+  factory ScenePlanningSnapshot.fromJson(Map<String, dynamic> json) =>
+      ScenePlanningSnapshot(
+        id: json['id'] as String? ?? '',
+        title: json['title'] as String? ?? '',
+        description: json['description'] as String? ?? '',
+        location: json['location'] as String? ?? '',
+        timeOfDay: json['timeOfDay'] as String? ?? '',
+        mood: json['mood'] as String? ?? '',
+        characterNames:
+            (json['characterNames'] as List?)?.whereType<String>().toList() ??
+            const [],
+      );
+}
+
 /// Shared project context that Movie Brain reads and writes across modules.
 ///
 /// Fields are intentionally optional: Movie Brain never invents data. A field
@@ -132,6 +169,9 @@ class MovieBrainProjectContext {
   /// Shot list produced by Movie Brain (input for Cloud Render).
   final List<Map<String, dynamic>> shotList;
 
+  /// Persisted production scenes for cross-module scene planning.
+  final List<ScenePlanningSnapshot> scenes;
+
   const MovieBrainProjectContext({
     this.projectName,
     this.genre,
@@ -144,6 +184,7 @@ class MovieBrainProjectContext {
     this.timelineClipIds = const [],
     this.editingDecisions = const {},
     this.shotList = const [],
+    this.scenes = const [],
   });
 
   MovieBrainProjectContext copyWith({
@@ -158,6 +199,7 @@ class MovieBrainProjectContext {
     List<int>? timelineClipIds,
     Map<String, dynamic>? editingDecisions,
     List<Map<String, dynamic>>? shotList,
+    List<ScenePlanningSnapshot>? scenes,
     bool clearStory = false,
     bool clearCharacters = false,
   }) {
@@ -168,13 +210,12 @@ class MovieBrainProjectContext {
       creativeStyle: creativeStyle ?? this.creativeStyle,
       currentStory: clearStory ? null : (currentStory ?? this.currentStory),
       storyId: clearStory ? null : (storyId ?? this.storyId),
-      characters: clearCharacters
-          ? const []
-          : (characters ?? this.characters),
+      characters: clearCharacters ? const [] : (characters ?? this.characters),
       assetIds: assetIds ?? this.assetIds,
       timelineClipIds: timelineClipIds ?? this.timelineClipIds,
       editingDecisions: editingDecisions ?? this.editingDecisions,
       shotList: shotList ?? this.shotList,
+      scenes: scenes ?? this.scenes,
     );
   }
 
@@ -191,6 +232,7 @@ class MovieBrainProjectContext {
       'timelineClipIds': timelineClipIds,
       'editingDecisions': editingDecisions,
       'shotList': shotList,
+      'scenes': scenes.map((scene) => scene.toJson()).toList(),
     };
   }
 
@@ -202,26 +244,33 @@ class MovieBrainProjectContext {
       creativeStyle: json['creativeStyle'] as String?,
       currentStory: json['currentStory'] as String?,
       storyId: json['storyId'] as String?,
-      characters: (json['characters'] as List?)
-          ?.whereType<Map<String, dynamic>>()
-          .map(CharacterProfileSnapshot.fromJson)
-          .toList()
-          ?? const [],
-      assetIds: (json['assetIds'] as List?)
-          ?.whereType<String>()
-          .toList()
-          ?? const [],
-      timelineClipIds: (json['timelineClipIds'] as List?)
-          ?.whereType<int>()
-          .toList()
-          ?? const [],
-      editingDecisions: (json['editingDecisions'] as Map<String, dynamic>?)
-          ?.map((k, v) => MapEntry(k, v))
-          ?? const {},
-      shotList: (json['shotList'] as List?)
-          ?.whereType<Map<String, dynamic>>()
-          .toList()
-          ?? const [],
+      characters:
+          (json['characters'] as List?)
+              ?.whereType<Map<String, dynamic>>()
+              .map(CharacterProfileSnapshot.fromJson)
+              .toList() ??
+          const [],
+      assetIds:
+          (json['assetIds'] as List?)?.whereType<String>().toList() ?? const [],
+      timelineClipIds:
+          (json['timelineClipIds'] as List?)?.whereType<int>().toList() ??
+          const [],
+      editingDecisions:
+          (json['editingDecisions'] as Map<String, dynamic>?)?.map(
+            (k, v) => MapEntry(k, v),
+          ) ??
+          const {},
+      shotList:
+          (json['shotList'] as List?)
+              ?.whereType<Map<String, dynamic>>()
+              .toList() ??
+          const [],
+      scenes:
+          (json['scenes'] as List?)
+              ?.whereType<Map<String, dynamic>>()
+              .map(ScenePlanningSnapshot.fromJson)
+              .toList() ??
+          const [],
     );
   }
 }
@@ -590,14 +639,12 @@ class MovieBrainPlan {
   });
 
   bool get allCompleted =>
-      steps.isNotEmpty && steps.every((s) => s.status == ExecutionStatus.completed);
+      steps.isNotEmpty &&
+      steps.every((s) => s.status == ExecutionStatus.completed);
 
   bool get anyFailed => steps.any((s) => s.status == ExecutionStatus.failed);
 
-  MovieBrainPlan copyWith({
-    List<BrainStep>? steps,
-    ExecutionStatus? status,
-  }) {
+  MovieBrainPlan copyWith({List<BrainStep>? steps, ExecutionStatus? status}) {
     return MovieBrainPlan(
       id: id,
       summary: summary,
@@ -676,8 +723,10 @@ class MovieBrainOrchestrator {
   /// The [context] provides shared project state that may inform resolution
   /// (e.g. which clips are already in the timeline). The returned plan is
   /// always [ExecutionStatus.proposed]; no side effects occur here.
-  MovieBrainParseResult parse(String instruction,
-      {required MovieBrainProjectContext context}) {
+  MovieBrainParseResult parse(
+    String instruction, {
+    required MovieBrainProjectContext context,
+  }) {
     final trimmed = instruction.trim();
     if (trimmed.isEmpty) {
       return MovieBrainParseResult(
@@ -792,8 +841,10 @@ class MovieBrainOrchestrator {
   // Intent classification (deterministic, no LLM)
   // --------------------------------------------------------------------------
 
-  List<BrainStep> _classifyIntent(String instruction,
-      {required MovieBrainProjectContext context}) {
+  List<BrainStep> _classifyIntent(
+    String instruction, {
+    required MovieBrainProjectContext context,
+  }) {
     final lower = instruction.toLowerCase();
 
     // Cross-module story request first (multi-step workflows).
@@ -1058,13 +1109,17 @@ class MovieBrainOrchestrator {
     );
   }
 
-  BrainStep? _tryCharacterInstruction(String lower, {required String original}) {
+  BrainStep? _tryCharacterInstruction(
+    String lower, {
+    required String original,
+  }) {
     final namePattern = RegExp(
       r'\bcharacter\b[^.]*?\b(?:named|called)\s+([^,.;!?]+)',
     );
     final named = namePattern.firstMatch(lower);
-    final createPattern =
-        RegExp(r'\b(create|add|make|new)\b[^.]*?\bcharacter\b');
+    final createPattern = RegExp(
+      r'\b(create|add|make|new)\b[^.]*?\bcharacter\b',
+    );
     if (named == null && createPattern.firstMatch(lower) == null) return null;
 
     var name = '';
@@ -1076,15 +1131,22 @@ class MovieBrainOrchestrator {
       // Keep at most three words so "Maya who flies planes" becomes "Maya".
       final words = name.split(RegExp(r'\s+'));
       final stop = words.indexWhere(
-        (w) => const {'who', 'that', 'with', 'and', 'as', 'for'}
-            .contains(w.toLowerCase()),
+        (w) => const {
+          'who',
+          'that',
+          'with',
+          'and',
+          'as',
+          'for',
+        }.contains(w.toLowerCase()),
       );
       name = (stop > 0 ? words.take(stop) : words.take(3)).join(' ');
     }
     if (name.isEmpty) {
       return const BrainClarificationStep(
         id: 'clarify-character',
-        question: 'What should the character be called? Say e.g. '
+        question:
+            'What should the character be called? Say e.g. '
             '"create a character named Maya".',
       );
     }
@@ -1098,10 +1160,17 @@ class MovieBrainOrchestrator {
     );
   }
 
-  BrainStep? _tryAutoEditInstruction(String lower,
-      {required MovieBrainProjectContext context}) {
-    final autoEditVerbs = ['automatic edit', 'auto edit', 'first cut',
-        'automatically edit', 'auto-edit'];
+  BrainStep? _tryAutoEditInstruction(
+    String lower, {
+    required MovieBrainProjectContext context,
+  }) {
+    final autoEditVerbs = [
+      'automatic edit',
+      'auto edit',
+      'first cut',
+      'automatically edit',
+      'auto-edit',
+    ];
     final matched = autoEditVerbs.firstWhere(
       (v) => lower.contains(v),
       orElse: () => '',
@@ -1192,8 +1261,7 @@ class MovieBrainOrchestrator {
   String _planId(String instruction) {
     final buffer = StringBuffer();
     for (final ch in instruction.toLowerCase().codeUnits) {
-      if ((ch >= 0x30 && ch <= 0x39) ||
-          (ch >= 0x61 && ch <= 0x7a)) {
+      if ((ch >= 0x30 && ch <= 0x39) || (ch >= 0x61 && ch <= 0x7a)) {
         buffer.writeCharCode(ch);
       }
     }

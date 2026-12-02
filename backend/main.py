@@ -182,6 +182,24 @@ class StoryRequest(BaseModel):
     provider: Literal["ollama", "gemini"] | None = None
 
 
+class BlenderOpenRequest(BaseModel):
+    path: str = Field(min_length=1, max_length=4096)
+
+
+class BlenderRenderRequest(BaseModel):
+    project_path: str = Field(min_length=1, max_length=4096)
+    output_directory: str = Field(min_length=1, max_length=4096)
+    start_frame: int = Field(default=1, ge=1, le=100000)
+    end_frame: int = Field(default=1, ge=1, le=100000)
+
+
+class ChromaKeyRequest(BaseModel):
+    asset_id: str = Field(min_length=32, max_length=32)
+    key_color: str = Field(default="0x00FF00", pattern=r"^#?[0-9A-Fa-f]{6}$")
+    similarity: float = Field(default=0.15, ge=0.01, le=1.0)
+    blend: float = Field(default=0.08, ge=0.0, le=1.0)
+
+
 class MediaAsset(BaseModel):
     id: str
     filename: str
@@ -1230,6 +1248,221 @@ def brain_status():
     }
 
 
+def _find_blender_executable() -> Path | None:
+    configured = os.getenv("BLENDER_PATH", "").strip()
+    if configured:
+        configured_path = Path(configured).expanduser()
+        if configured_path.is_file():
+            return configured_path.resolve()
+
+    discovered = shutil.which("blender")
+    if discovered:
+        discovered_path = Path(discovered)
+        if discovered_path.is_file():
+            return discovered_path.resolve()
+
+    candidates = [
+        Path("D:/Tools/Blender/blender.exe"),
+        Path("D:/Blender/blender.exe"),
+    ]
+    program_files = os.getenv("ProgramFiles")
+    if program_files:
+        candidates.extend(
+            sorted(Path(program_files).glob("Blender Foundation/Blender*/blender.exe"))
+        )
+    program_files_x86 = os.getenv("ProgramFiles(x86)")
+    if program_files_x86:
+        candidates.extend(
+            sorted(
+                Path(program_files_x86).glob(
+                    "Blender Foundation/Blender*/blender.exe"
+                )
+            )
+        )
+    for candidate in candidates:
+        if candidate.is_file():
+            return candidate.resolve()
+    return None
+
+
+@app.get("/tools/blender/status")
+def blender_status():
+    blender = _find_blender_executable()
+    if blender is None:
+        return {
+            "available": False,
+            "configured": False,
+            "path": None,
+            "version": None,
+            "message": "Blender was not found. Set BLENDER_PATH to an installed blender.exe.",
+        }
+    try:
+        result = subprocess.run(
+            [str(blender), "--version"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+        version_output = (result.stdout or result.stderr).strip()
+        version = version_output.splitlines()[0] if version_output else None
+        if result.returncode != 0:
+            version = None
+        return {
+            "available": result.returncode == 0,
+            "configured": bool(os.getenv("BLENDER_PATH", "").strip()),
+            "path": str(blender),
+            "version": version,
+            "message": "Blender detected." if result.returncode == 0 else "Blender could not start.",
+        }
+    except (subprocess.TimeoutExpired, OSError):
+        return {
+            "available": False,
+            "configured": bool(os.getenv("BLENDER_PATH", "").strip()),
+            "path": str(blender),
+            "version": None,
+            "message": "Blender was found but did not respond.",
+        }
+
+
+@app.post("/tools/blender/open")
+def open_blender(request: BlenderOpenRequest):
+    blender = _find_blender_executable()
+    if blender is None:
+        raise HTTPException(status_code=503, detail="Blender is not installed or BLENDER_PATH is not configured.")
+    project = Path(request.path).expanduser()
+    if not project.is_absolute():
+        raise HTTPException(status_code=422, detail="Choose an absolute path to a .blend project.")
+    if project.suffix.lower() != ".blend" or not project.is_file():
+        raise HTTPException(status_code=404, detail="The selected Blender project was not found.")
+    try:
+        subprocess.Popen([str(blender), str(project.resolve())])
+    except OSError as error:
+        raise HTTPException(status_code=503, detail=f"Blender could not start: {error}") from None
+    return {"launched": True, "path": str(project.resolve())}
+
+
+@app.post("/tools/blender/launch")
+def launch_blender():
+    blender = _find_blender_executable()
+    if blender is None:
+        raise HTTPException(status_code=503, detail="Blender is not installed or BLENDER_PATH is not configured.")
+    try:
+        subprocess.Popen([str(blender)])
+    except OSError as error:
+        raise HTTPException(status_code=503, detail=f"Blender could not start: {error}") from None
+    return {"launched": True, "path": str(blender)}
+
+
+BLENDER_RENDER_JOBS: dict[str, dict[str, Any]] = {}
+BLENDER_RENDER_LOCK = threading.Lock()
+
+
+def _run_blender_render(job_id: str, blender: Path, project: Path,
+                        output_directory: Path, start_frame: int,
+                        end_frame: int) -> None:
+    output_directory.mkdir(parents=True, exist_ok=True)
+    output_pattern = str(output_directory / "frame_####")
+    command = [
+        str(blender),
+        "-b",
+        str(project),
+        "-o",
+        output_pattern,
+        "-F",
+        "PNG",
+        "-s",
+        str(start_frame),
+        "-e",
+        str(end_frame),
+        "-a",
+    ]
+    try:
+        process = subprocess.Popen(
+            command,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+        )
+        with BLENDER_RENDER_LOCK:
+            BLENDER_RENDER_JOBS[job_id]["process_running"] = True
+        process.wait()
+        rendered = sorted(output_directory.glob("*.png"))
+        with BLENDER_RENDER_LOCK:
+            BLENDER_RENDER_JOBS[job_id].update({
+                "status": "completed" if process.returncode == 0 else "failed",
+                "process_running": False,
+                "return_code": process.returncode,
+                "rendered_files": [str(path) for path in rendered],
+                "error": None if process.returncode == 0 else "Blender render process failed.",
+            })
+    except OSError as error:
+        with BLENDER_RENDER_LOCK:
+            BLENDER_RENDER_JOBS[job_id].update({
+                "status": "failed",
+                "process_running": False,
+                "error": f"Blender could not start: {error}",
+            })
+
+
+@app.post("/tools/blender/render", status_code=202)
+def start_blender_render(request: BlenderRenderRequest):
+    blender = _find_blender_executable()
+    if blender is None:
+        raise HTTPException(
+            status_code=503,
+            detail="Blender is not installed or BLENDER_PATH is not configured.",
+        )
+    project = Path(request.project_path).expanduser()
+    output_directory = Path(request.output_directory).expanduser()
+    if not project.is_absolute():
+        raise HTTPException(status_code=422, detail="Project path must be absolute.")
+    if not output_directory.is_absolute():
+        raise HTTPException(status_code=422, detail="Output directory must be absolute.")
+    if project.suffix.lower() != ".blend" or not project.is_file():
+        raise HTTPException(status_code=404, detail="The selected Blender project was not found.")
+    if request.end_frame < request.start_frame:
+        raise HTTPException(status_code=422, detail="End frame must be at least the start frame.")
+    job_id = uuid.uuid4().hex
+    with BLENDER_RENDER_LOCK:
+        BLENDER_RENDER_JOBS[job_id] = {
+            "job_id": job_id,
+            "status": "queued",
+            "process_running": False,
+            "project_path": str(project.resolve()),
+            "output_directory": str(output_directory.resolve()),
+            "rendered_files": [],
+            "error": None,
+            "return_code": None,
+        }
+    thread = threading.Thread(
+        target=_run_blender_render,
+        args=(
+            job_id,
+            blender,
+            project.resolve(),
+            output_directory.resolve(),
+            request.start_frame,
+            request.end_frame,
+        ),
+        daemon=True,
+        name=f"blender-render-{job_id}",
+    )
+    thread.start()
+    return BLENDER_RENDER_JOBS[job_id]
+
+
+@app.get("/tools/blender/render/{job_id}")
+def get_blender_render_status(job_id: str):
+    if not re.fullmatch(r"[0-9a-f]{32}", job_id):
+        raise HTTPException(status_code=404, detail="Blender render job not found.")
+    with BLENDER_RENDER_LOCK:
+        job = BLENDER_RENDER_JOBS.get(job_id)
+        if job is None:
+            raise HTTPException(status_code=404, detail="Blender render job not found.")
+        return dict(job)
+
+
 @app.post("/brain/interpret")
 def brain_interpret(request: brain.InterpretRequest):
     """Turn a sentence into checked actions. Nothing is executed here."""
@@ -1616,6 +1849,16 @@ def make_media_proxy(asset_id: str, reverse: bool = False):
         PROXY_LOCK.release()
 
 
+@app.get("/vfx/chroma-key/{job_id}/download")
+def download_chroma_key(job_id: str):
+    if not re.fullmatch(r"[0-9a-f]{32}", job_id):
+        raise HTTPException(status_code=404, detail="VFX result not found.")
+    path = _media_root() / "exports" / job_id / "chroma-key.mp4"
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="VFX result not found.")
+    return FileResponse(path, media_type="video/mp4", filename="chroma-key.mp4")
+
+
 @app.get("/media/{asset_id}/proxy.mp4")
 def get_media_proxy(asset_id: str, reverse: bool = False):
     if not re.fullmatch(r"[0-9a-f]{32}", asset_id):
@@ -1625,6 +1868,76 @@ def get_media_proxy(asset_id: str, reverse: bool = False):
         raise HTTPException(status_code=404, detail="The preview copy has not been made yet.")
     # FileResponse answers HTTP Range requests, so the player can seek.
     return FileResponse(path, media_type="video/mp4")
+
+
+@app.post("/vfx/chroma-key")
+def create_chroma_key(request: ChromaKeyRequest):
+    """Create a real chroma-keyed MP4 in the existing export area."""
+    try:
+        asset, source_path = _load_export_source(request.asset_id)
+    except FileNotFoundError:
+        raise HTTPException(status_code=404, detail="Media item not found.") from None
+    except (OSError, ValueError):
+        raise HTTPException(status_code=422, detail="The media item is damaged or unreadable.") from None
+
+    try:
+        ffmpeg_path = _media_engine_path("FFMPEG_PATH")
+        encoder = _verify_export_encoders(ffmpeg_path)
+    except MediaEngineUnavailable:
+        raise HTTPException(status_code=503, detail="FFmpeg is unavailable. Configure FFMPEG_PATH.") from None
+
+    key_color = request.key_color.lstrip("#")
+    if len(key_color) != 6:
+        raise HTTPException(status_code=422, detail="Choose a six-digit hex key color.") from None
+    work = None
+    try:
+        work = Path(tempfile.mkdtemp(prefix=".vfx-", dir=str(_temp_root())))
+        output = work / "chroma-key.mp4"
+        args = _ffmpeg_base(ffmpeg_path) + [
+            "-i",
+            str(source_path),
+            "-vf",
+            f"chroma=0x{key_color}:similarity={request.similarity:.3f}:blend={request.blend:.3f}",
+            "-c:v",
+            encoder,
+            "-pix_fmt",
+            "yuv420p",
+            "-preset",
+            "medium",
+            "-an",
+            "-movflags",
+            "+faststart",
+            str(output),
+        ]
+        result = subprocess.run(
+            args,
+            capture_output=True,
+            text=True,
+            timeout=max(FFMPEG_TIMEOUT_SECONDS * 2, asset.duration_seconds * 4),
+            check=False,
+        )
+        if result.returncode != 0 or not output.is_file() or output.stat().st_size == 0:
+            logger.error("Chroma key failed: %s", result.stderr[-2000:])
+            raise HTTPException(status_code=422, detail="FFmpeg could not create the chroma-keyed result.") from None
+        job_id = uuid.uuid4().hex
+        output_dir = _media_root() / "exports" / job_id
+        output_dir.mkdir(parents=True, exist_ok=True)
+        final_output = output_dir / "chroma-key.mp4"
+        _move_into_place(output, final_output)
+        return {
+            "completed": True,
+            "download_url": f"/vfx/chroma-key/{job_id}/download",
+            "source_asset_id": request.asset_id,
+            "file_name": "chroma-key.mp4",
+        }
+    except subprocess.TimeoutExpired:
+        raise HTTPException(status_code=504, detail="Chroma-key processing took too long.") from None
+    except OSError:
+        logger.exception("Chroma-key processing failed")
+        raise HTTPException(status_code=503, detail="FFmpeg could not start.") from None
+    finally:
+        if work is not None:
+            shutil.rmtree(work, ignore_errors=True)
 
 
 # ---------------------------------------------------------------------------

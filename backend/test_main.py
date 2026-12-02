@@ -1,5 +1,7 @@
 import os
+import tempfile
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
@@ -166,6 +168,31 @@ class StoryGenerationRetryTests(unittest.TestCase):
         self.assertEqual(kwargs["model"], main.DEFAULT_GEMINI_MODEL)
         self.assertIn("Story idea: A film idea", kwargs["contents"])
         self.assertIn("Three-act story structure", kwargs["contents"])
+
+
+class BlenderIntegrationTests(unittest.TestCase):
+    def test_status_reports_missing_blender_without_claiming_availability(self):
+        with patch.object(main, "_find_blender_executable", return_value=None):
+            status = main.blender_status()
+        self.assertFalse(status["available"])
+        self.assertIsNone(status["path"])
+        self.assertIn("not found", status["message"])
+
+    def test_render_rejects_missing_project_and_output_validation(self):
+        with patch.object(main, "_find_blender_executable", return_value=Path("C:/Blender/blender.exe")):
+            with tempfile.TemporaryDirectory() as directory:
+                missing_project = str(Path(directory) / "missing.blend")
+                output = str(Path(directory) / "frames")
+                with self.assertRaises(Exception) as raised:
+                    main.start_blender_render(
+                        main.BlenderRenderRequest(
+                            project_path=missing_project,
+                            output_directory=output,
+                            start_frame=1,
+                            end_frame=2,
+                        )
+                    )
+        self.assertEqual(raised.exception.status_code, 404)
 
 
 if __name__ == "__main__":

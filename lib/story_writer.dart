@@ -7,12 +7,18 @@ import 'package:http/http.dart' as http;
 import 'api_config.dart';
 
 class StoryWriterScreen extends StatefulWidget {
-  const StoryWriterScreen({super.key, this.httpClient, this.requestTimeout});
+  const StoryWriterScreen({
+    super.key,
+    this.httpClient,
+    this.requestTimeout,
+    this.onStoryGenerated,
+  });
 
   /// Optional HTTP client and timeout make network behavior testable.
   /// The screen owns and closes the supplied client.
   final http.Client? httpClient;
   final Duration? requestTimeout;
+  final void Function(String story, String? storyId)? onStoryGenerated;
 
   @override
   State<StoryWriterScreen> createState() => _StoryWriterScreenState();
@@ -113,6 +119,11 @@ class _StoryWriterScreenState extends State<StoryWriterScreen> {
         setState(() {
           generatedStory = story is String ? story : 'No story received.';
         });
+        if (story is String &&
+            story.trim().isNotEmpty &&
+            story != 'No story received.') {
+          widget.onStoryGenerated?.call(story, null);
+        }
       } else {
         setState(() {
           generatedStory = _serverErrorMessage(response);
@@ -193,125 +204,172 @@ class _StoryWriterScreenState extends State<StoryWriterScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFF101010),
+      backgroundColor: const Color(0xFF101014),
       appBar: AppBar(
-        backgroundColor: const Color(0xFF181818),
+        backgroundColor: const Color(0xFF1B1B22),
+        toolbarHeight: 44,
         foregroundColor: Colors.white,
-        title: const Text('AI Story Writer'),
+        title: const Text('Story Writer'),
       ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(20),
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 850),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                const Text(
-                  'CREATE YOUR MOVIE STORY',
-                  style: TextStyle(
-                    color: Color(0xFFD6AD60),
-                    fontSize: 22,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                const Text(
-                  'Turn your imagination into a movie plan.',
-                  style: TextStyle(color: Colors.white70),
-                ),
-                const SizedBox(height: 25),
-
-                _label('MOVIE TITLE'),
-                _textField(
-                  controller: titleController,
-                  hint: 'Enter your movie title',
-                ),
-                const SizedBox(height: 20),
-
-                _label('STORY IDEA'),
-                _textField(
-                  controller: ideaController,
-                  hint: 'Describe your movie idea, characters, events, and ending...',
-                  maxLines: 6,
-                ),
-                const SizedBox(height: 20),
-
-                _label('MOVIE GENRE'),
-                _dropdown(
-                  value: genre,
-                  items: genres,
-                  onChanged: (value) {
-                    if (value != null) {
-                      setState(() => genre = value);
-                    }
-                  },
-                ),
-                const SizedBox(height: 20),
-
-                _label('TARGET MOVIE DURATION'),
-                _dropdown(
-                  value: duration,
-                  items: durations,
-                  onChanged: (value) {
-                    if (value != null) {
-                      setState(() => duration = value);
-                    }
-                  },
-                ),
-                const SizedBox(height: 25),
-
-                ElevatedButton.icon(
-                  onPressed: isGenerating ? null : generateStory,
-                  icon: isGenerating
-                      ? const SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(Icons.auto_awesome),
-                  label: Text(
-                    isGenerating
-                        ? 'GENERATING STORY...'
-                        : 'CREATE STORY OUTLINE',
-                  ),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFFD6AD60),
-                    foregroundColor: Colors.black,
-                    padding: const EdgeInsets.symmetric(vertical: 18),
-                  ),
-                ),
-
-                if (generatedStory != null) ...[
-                  const SizedBox(height: 30),
-                  const Divider(color: Colors.white24),
-                  const SizedBox(height: 15),
-                  const Text(
-                    'YOUR STORY OUTLINE',
-                    style: TextStyle(
-                      color: Color(0xFFD6AD60),
-                      fontSize: 20,
-                      fontWeight: FontWeight.bold,
+      body: LayoutBuilder(
+        builder: (context, constraints) {
+          final compact = constraints.maxWidth < 760;
+          final controls = SizedBox(
+            width: compact ? double.infinity : 300,
+            child: ColoredBox(
+              color: const Color(0xFF18181F),
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.all(12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const Text(
+                      'STORY SETUP',
+                      style: TextStyle(
+                        color: Color(0xFFD6AD60),
+                        fontSize: 10,
+                        fontWeight: FontWeight.bold,
+                        letterSpacing: 1.2,
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: 15),
-                  Container(
-                    padding: const EdgeInsets.all(18),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF202020),
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: Colors.white12),
+                    const SizedBox(height: 10),
+                    _label('TITLE'),
+                    _textField(
+                      controller: titleController,
+                      hint: 'Untitled movie',
                     ),
-                    child: SelectableText(
-                      generatedStory!,
-                      style: const TextStyle(color: Colors.white, height: 1.6),
+                    const SizedBox(height: 12),
+                    _label('GENRE'),
+                    _dropdown(
+                      value: genre,
+                      items: genres,
+                      onChanged: (value) {
+                        if (value != null) setState(() => genre = value);
+                      },
                     ),
-                  ),
-                ],
-              ],
+                    const SizedBox(height: 12),
+                    _label('DURATION'),
+                    _dropdown(
+                      value: duration,
+                      items: durations,
+                      onChanged: (value) {
+                        if (value != null) setState(() => duration = value);
+                      },
+                    ),
+                    const SizedBox(height: 12),
+                    _label('CONCEPT'),
+                    _textField(
+                      controller: ideaController,
+                      hint: 'Premise, protagonist, conflict and resolution...',
+                      maxLines: 8,
+                    ),
+                    const SizedBox(height: 12),
+                    ElevatedButton(
+                      onPressed: isGenerating ? null : generateStory,
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFFD6AD60),
+                        foregroundColor: Colors.black,
+                        minimumSize: const Size.fromHeight(36),
+                      ),
+                      child: isGenerating
+                          ? const SizedBox(
+                              height: 20,
+                              width: 20,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Text('CREATE STORY OUTLINE'),
+                    ),
+                  ],
+                ),
+              ),
             ),
-          ),
-        ),
+          );
+          final screenplay = ColoredBox(
+            color: const Color(0xFF101014),
+            child: generatedStory == null
+                ? const Center(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.description_outlined,
+                          size: 42,
+                          color: Colors.white38,
+                        ),
+                        SizedBox(height: 8),
+                        Text('Screenplay workspace'),
+                        SizedBox(height: 4),
+                        Text(
+                          'Enter a concept and generate a story outline.',
+                          style: TextStyle(fontSize: 11, color: Colors.white54),
+                        ),
+                      ],
+                    ),
+                  )
+                : ListView(
+                    padding: const EdgeInsets.all(20),
+                    children: [
+                      Container(
+                        constraints: const BoxConstraints(maxWidth: 760),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 24,
+                          vertical: 20,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF1A1A20),
+                          borderRadius: BorderRadius.circular(6),
+                          border: Border.all(color: const Color(0xFF2A2A34)),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                const Expanded(
+                                  child: Text(
+                                    'GENERATED STORY OUTLINE',
+                                    style: TextStyle(
+                                      color: Color(0xFFD6AD60),
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.bold,
+                                      letterSpacing: 1.2,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 14),
+                            SelectableText(
+                              generatedStory!,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                height: 1.65,
+                                fontSize: 13,
+                                fontFamily: 'Arial',
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+          );
+          return compact
+              ? Column(
+                  children: [
+                    SizedBox(height: 280, child: controls),
+                    const Divider(height: 1),
+                    Expanded(child: screenplay),
+                  ],
+                )
+              : Row(
+                  children: [
+                    controls,
+                    const VerticalDivider(width: 1),
+                    Expanded(child: screenplay),
+                  ],
+                );
+        },
       ),
     );
   }

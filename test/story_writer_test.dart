@@ -88,4 +88,31 @@ void main() {
     );
     expect(find.textContaining('private backend detail'), findsNothing);
   });
+
+  testWidgets('generated story notifies the shared production context', (
+    tester,
+  ) async {
+    final client = MockClient((request) async {
+      return http.Response(
+        jsonEncode({'story': 'A precise scene-by-scene story outline.'}),
+        200,
+      );
+    });
+    String? receivedStory;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: StoryWriterScreen(
+          httpClient: client,
+          onStoryGenerated: (story, storyId) => receivedStory = story,
+        ),
+      ),
+    );
+
+    await tester.enterText(find.byType(TextField).at(1), 'A mystery in space');
+    await tester.ensureVisible(find.byType(ElevatedButton));
+    await tester.tap(find.text('CREATE STORY OUTLINE'));
+    await tester.pumpAndSettle();
+
+    expect(receivedStory, 'A precise scene-by-scene story outline.');
+  });
 }

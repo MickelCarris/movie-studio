@@ -55,6 +55,19 @@ abstract final class ApiConfig {
 
   static Uri get brainShotlistUri => Uri.parse('$baseUrl/brain/shotlist');
 
+  static Uri get blenderStatusUri => Uri.parse('$baseUrl/tools/blender/status');
+
+  static Uri get blenderLaunchUri => Uri.parse('$baseUrl/tools/blender/launch');
+
+  static Uri get blenderOpenUri => Uri.parse('$baseUrl/tools/blender/open');
+
+  static Uri get blenderRenderUri => Uri.parse('$baseUrl/tools/blender/render');
+
+  static Uri blenderRenderStatusUri(String jobId) =>
+      Uri.parse('$baseUrl/tools/blender/render/$jobId');
+
+  static Uri get chromaKeyUri => Uri.parse('$baseUrl/vfx/chroma-key');
+
   static Uri get renderPackagesUri =>
       Uri.parse('$baseUrl/render/kaggle/packages');
 

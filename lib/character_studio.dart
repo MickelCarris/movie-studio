@@ -11,10 +11,15 @@ const _gold = Color(0xFFD6AD62);
 const _muted = Color(0xFF96949E);
 
 class CharacterStudioScreen extends StatefulWidget {
-  const CharacterStudioScreen({super.key, this.repository});
+  const CharacterStudioScreen({
+    super.key,
+    this.repository,
+    this.onCharacterSaved,
+  });
 
   @visibleForTesting
   final CharacterRepository? repository;
+  final void Function(CharacterProfile profile)? onCharacterSaved;
 
   @override
   State<CharacterStudioScreen> createState() => _CharacterStudioScreenState();
@@ -35,6 +40,14 @@ class _CharacterStudioScreenState extends State<CharacterStudioScreen> {
     'clothing': TextEditingController(),
     'voiceDescription': TextEditingController(),
     'background': TextEditingController(),
+    'motivations': TextEditingController(),
+    'goals': TextEditingController(),
+    'characterArc': TextEditingController(),
+    'relationships': TextEditingController(),
+    'dialogueStyle': TextEditingController(),
+    'costumeVariations': TextEditingController(),
+    'expressionReferences': TextEditingController(),
+    'continuityNotes': TextEditingController(),
   };
 
   List<CharacterProfile> _characters = [];
@@ -97,6 +110,14 @@ class _CharacterStudioScreenState extends State<CharacterStudioScreen> {
         'clothing' => profile.clothing,
         'voiceDescription' => profile.voiceDescription,
         'background' => profile.background,
+        'motivations' => profile.motivations,
+        'goals' => profile.goals,
+        'characterArc' => profile.characterArc,
+        'relationships' => profile.relationships,
+        'dialogueStyle' => profile.dialogueStyle,
+        'costumeVariations' => profile.costumeVariations,
+        'expressionReferences' => profile.expressionReferences,
+        'continuityNotes' => profile.continuityNotes,
         _ => '',
       };
     }
@@ -152,6 +173,14 @@ class _CharacterStudioScreenState extends State<CharacterStudioScreen> {
     final clothing = _value('clothing');
     final voiceDescription = _value('voiceDescription');
     final background = _value('background');
+    final motivations = _value('motivations');
+    final goals = _value('goals');
+    final characterArc = _value('characterArc');
+    final relationships = _value('relationships');
+    final dialogueStyle = _value('dialogueStyle');
+    final costumeVariations = _value('costumeVariations');
+    final expressionReferences = _value('expressionReferences');
+    final continuityNotes = _value('continuityNotes');
     final photoSourcePath = _photoSourcePath;
     final existingPhotoPath = existing?.referencePhotoPath;
 
@@ -184,9 +213,18 @@ class _CharacterStudioScreenState extends State<CharacterStudioScreen> {
         voiceDescription: voiceDescription,
         background: background,
         referencePhotoPath: photoPath,
+        motivations: motivations,
+        goals: goals,
+        characterArc: characterArc,
+        relationships: relationships,
+        dialogueStyle: dialogueStyle,
+        costumeVariations: costumeVariations,
+        expressionReferences: expressionReferences,
+        continuityNotes: continuityNotes,
       );
       await _repository.save(profile);
       stagedPhotoPath = null;
+      widget.onCharacterSaved?.call(profile);
       if (existingPhotoPath != null && existingPhotoPath != photoPath) {
         try {
           await _repository.deleteReferencePhoto(id, existingPhotoPath);
@@ -289,6 +327,14 @@ class _CharacterStudioScreenState extends State<CharacterStudioScreen> {
         clothing: source.clothing,
         voiceDescription: source.voiceDescription,
         background: source.background,
+        motivations: source.motivations,
+        goals: source.goals,
+        characterArc: source.characterArc,
+        relationships: source.relationships,
+        dialogueStyle: source.dialogueStyle,
+        costumeVariations: source.costumeVariations,
+        expressionReferences: source.expressionReferences,
+        continuityNotes: source.continuityNotes,
       );
       await _repository.save(copy);
       if (mounted) {
@@ -338,10 +384,28 @@ class _CharacterStudioScreenState extends State<CharacterStudioScreen> {
       backgroundColor: _bg,
       appBar: AppBar(
         backgroundColor: _bg,
+        toolbarHeight: 44,
         foregroundColor: Colors.white,
         title: const Text('Character Studio'),
         actions: [
-          if (!_showEditor)
+          if (_showEditor)
+            Padding(
+              padding: const EdgeInsets.only(right: 12),
+              child: FilledButton.icon(
+                key: const ValueKey('character-save-action'),
+                onPressed: _saving ? null : _saveCharacter,
+                icon: _saving
+                    ? const SizedBox.square(
+                        dimension: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.save_outlined, size: 16),
+                label: Text(
+                  _saving ? 'SAVING PROFILE…' : 'SAVE CHARACTER PROFILE',
+                ),
+              ),
+            )
+          else
             Padding(
               padding: const EdgeInsets.only(right: 16),
               child: FilledButton.icon(
@@ -363,46 +427,62 @@ class _CharacterStudioScreenState extends State<CharacterStudioScreen> {
 
   Widget _buildLibrary() => _loading
       ? const Center(child: CircularProgressIndicator(color: _gold))
-      : ListView(
-          padding: const EdgeInsets.all(24),
+      : Column(
           children: [
-            _eyebrow('CAST DEVELOPMENT'),
-            const SizedBox(height: 8),
-            const Text(
-              'Build characters worth remembering.',
-              style: TextStyle(fontSize: 28, fontWeight: FontWeight.bold),
-            ),
-            const SizedBox(height: 8),
-            const Text(
-              'Create consistent, reusable profiles for every story world.',
-              style: TextStyle(color: _muted),
+            Container(
+              height: 48,
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              decoration: const BoxDecoration(
+                border: Border(bottom: BorderSide(color: Color(0xFF2A2A34))),
+              ),
+              child: Row(
+                children: [
+                  const Expanded(
+                    child: Text(
+                      'CHARACTER LIBRARY',
+                      style: TextStyle(
+                        color: _gold,
+                        fontSize: 10,
+                        letterSpacing: 1.4,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                  Text(
+                    '${_characters.length} profiles',
+                    style: const TextStyle(fontSize: 10, color: _muted),
+                  ),
+                ],
+              ),
             ),
             if (_errorMessage != null) _errorBanner(_errorMessage!),
             if (_successMessage != null) _successBanner(_successMessage!),
-            const SizedBox(height: 24),
-            Row(
-              children: [
-                const Expanded(
-                  child: Text(
-                    'CHARACTER LIBRARY',
-                    style: TextStyle(
-                      color: _gold,
-                      letterSpacing: 1.6,
-                      fontWeight: FontWeight.bold,
+            Expanded(
+              child: _characters.isEmpty
+                  ? _emptyState()
+                  : LayoutBuilder(
+                      builder: (context, constraints) {
+                        final crossAxisCount = constraints.maxWidth >= 900
+                            ? 3
+                            : constraints.maxWidth >= 600
+                            ? 2
+                            : 1;
+                        return GridView.builder(
+                          padding: const EdgeInsets.all(12),
+                          gridDelegate:
+                              SliverGridDelegateWithFixedCrossAxisCount(
+                                crossAxisCount: crossAxisCount,
+                                mainAxisExtent: 112,
+                                crossAxisSpacing: 8,
+                                mainAxisSpacing: 8,
+                              ),
+                          itemCount: _characters.length,
+                          itemBuilder: (context, index) =>
+                              _characterCard(_characters[index]),
+                        );
+                      },
                     ),
-                  ),
-                ),
-                Text(
-                  '${_characters.length} profiles',
-                  style: const TextStyle(color: _muted),
-                ),
-              ],
             ),
-            const SizedBox(height: 14),
-            if (_characters.isEmpty)
-              _emptyState()
-            else
-              ..._characters.map(_characterCard),
           ],
         );
 
@@ -439,13 +519,13 @@ class _CharacterStudioScreenState extends State<CharacterStudioScreen> {
 
   Widget _characterCard(CharacterProfile profile) => Card(
     color: _panel,
-    margin: const EdgeInsets.only(bottom: 12),
+    margin: EdgeInsets.zero,
     shape: RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(16),
+      borderRadius: BorderRadius.circular(6),
       side: BorderSide(color: Colors.white.withValues(alpha: .07)),
     ),
     child: ListTile(
-      contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       leading: _photoAvatar(profile.referencePhotoPath),
       title: Text(
         profile.name,
@@ -578,23 +658,56 @@ class _CharacterStudioScreenState extends State<CharacterStudioScreen> {
             lines: 4,
             hint: 'History, goals, relationships, defining events',
           ),
+          _section('DEVELOPMENT & CONTINUITY', Icons.account_tree_outlined),
+          _field(
+            'motivations',
+            'Motivations',
+            lines: 3,
+            hint: 'What drives decisions, fears and inner conflicts',
+          ),
+          _field(
+            'goals',
+            'Goals',
+            lines: 2,
+            hint: 'Immediate objective and long-term need',
+          ),
+          _field(
+            'characterArc',
+            'Character arc',
+            lines: 3,
+            hint: 'Starting state, change and final state',
+          ),
+          _field(
+            'relationships',
+            'Relationships',
+            lines: 3,
+            hint: 'Connections, tensions and alliances',
+          ),
+          _field(
+            'dialogueStyle',
+            'Dialogue style',
+            hint: 'Vocabulary, rhythm, humor and habits',
+          ),
+          _field(
+            'costumeVariations',
+            'Costume variations',
+            lines: 2,
+            hint: 'Outfits, uniforms or signature costume changes',
+          ),
+          _field(
+            'expressionReferences',
+            'Expression references',
+            lines: 2,
+            hint: 'Key expressions and facial acting references',
+          ),
+          _field(
+            'continuityNotes',
+            'Continuity notes',
+            lines: 3,
+            hint: 'Marks, injuries, props and appearance details to preserve',
+          ),
           const SizedBox(height: 10),
           if (_errorMessage != null) _errorBanner(_errorMessage!),
-          FilledButton.icon(
-            onPressed: _saving ? null : _saveCharacter,
-            icon: _saving
-                ? const SizedBox.square(
-                    dimension: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Icon(Icons.save_outlined),
-            label: Text(_saving ? 'SAVING PROFILE…' : 'SAVE CHARACTER PROFILE'),
-            style: FilledButton.styleFrom(
-              backgroundColor: _gold,
-              foregroundColor: Colors.black,
-              padding: const EdgeInsets.symmetric(vertical: 17),
-            ),
-          ),
           const SizedBox(height: 28),
         ],
       ),
@@ -720,15 +833,22 @@ class _CharacterStudioScreenState extends State<CharacterStudioScreen> {
     child: Text(message, style: const TextStyle(color: Colors.redAccent)),
   );
 
-  Widget _successBanner(String message) => Container(
-    margin: const EdgeInsets.only(top: 16),
-    padding: const EdgeInsets.all(12),
-    decoration: BoxDecoration(
-      color: _gold.withValues(alpha: .12),
-      borderRadius: BorderRadius.circular(10),
-      border: Border.all(color: _gold.withValues(alpha: .3)),
-    ),
-    child: Text(message, style: const TextStyle(color: _gold)),
+  Widget _successBanner(String message) => ListView(
+    shrinkWrap: true,
+    physics: const NeverScrollableScrollPhysics(),
+    padding: EdgeInsets.zero,
+    children: [
+      Container(
+        margin: const EdgeInsets.only(top: 16),
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: _gold.withValues(alpha: .12),
+          borderRadius: BorderRadius.circular(6),
+          border: Border.all(color: _gold.withValues(alpha: .3)),
+        ),
+        child: Text(message, style: const TextStyle(color: _gold)),
+      ),
+    ],
   );
 }
 
@@ -756,6 +876,21 @@ class _CharacterDetailsDialog extends StatelessWidget {
             _detail('STABLE CHARACTER ID', profile.id),
             _detail('VISUAL CHARACTER DESCRIPTION', profile.visualDescription),
             _detail('IMAGE-GENERATION PROMPT', profile.imagePrompt),
+            if (profile.motivations.isNotEmpty)
+              _detail('MOTIVATIONS', profile.motivations),
+            if (profile.goals.isNotEmpty) _detail('GOALS', profile.goals),
+            if (profile.characterArc.isNotEmpty)
+              _detail('CHARACTER ARC', profile.characterArc),
+            if (profile.relationships.isNotEmpty)
+              _detail('RELATIONSHIPS', profile.relationships),
+            if (profile.dialogueStyle.isNotEmpty)
+              _detail('DIALOGUE STYLE', profile.dialogueStyle),
+            if (profile.costumeVariations.isNotEmpty)
+              _detail('COSTUME VARIATIONS', profile.costumeVariations),
+            if (profile.expressionReferences.isNotEmpty)
+              _detail('EXPRESSION REFERENCES', profile.expressionReferences),
+            if (profile.continuityNotes.isNotEmpty)
+              _detail('CONTINUITY NOTES', profile.continuityNotes),
             if (profile.referencePhotoPath != null)
               _detail('REFERENCE PHOTO', profile.referencePhotoPath!),
             const Text(

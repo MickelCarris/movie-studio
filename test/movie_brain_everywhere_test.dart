@@ -1,4 +1,4 @@
-﻿import 'dart:convert';
+import 'dart:convert';
 
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
@@ -32,7 +32,12 @@ void main() {
         return http.Response(
           jsonEncode({
             'default_provider': 'ollama',
-            'ollama': {'running': true, 'model_installed': true, 'model': 'm', 'message': 'Local AI is ready.'},
+            'ollama': {
+              'running': true,
+              'model_installed': true,
+              'model': 'm',
+              'message': 'Local AI is ready.',
+            },
             'gemini': {'configured': false},
           }),
           200,
@@ -50,7 +55,11 @@ void main() {
     return client;
   }
 
-  Future<void> pumpApp(WidgetTester tester, http.Client client, Size size) async {
+  Future<void> pumpApp(
+    WidgetTester tester,
+    http.Client client,
+    Size size,
+  ) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
@@ -58,11 +67,13 @@ void main() {
     hub.resetForTest();
     addTearDown(hub.resetForTest);
     hub.editorBuilder = () => MediaLibraryScreen(client: client);
-    await tester.pumpWidget(MaterialApp(
-      navigatorKey: hub.navigatorKey,
-      builder: (context, child) => MovieBrainEverywhere(child: child!),
-      home: const Scaffold(body: Center(child: Text('Story Writer screen'))),
-    ));
+    await tester.pumpWidget(
+      MaterialApp(
+        navigatorKey: hub.navigatorKey,
+        builder: (context, child) => MovieBrainEverywhere(child: child!),
+        home: const Scaffold(body: Center(child: Text('Story Writer screen'))),
+      ),
+    );
     await tester.pumpAndSettle();
   }
 
@@ -72,7 +83,46 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('side panel on PC opens the editor and keeps plan / Confirm', (tester) async {
+  testWidgets(
+    'real panel composition keeps dropdown under Material and bounded',
+    (tester) async {
+      final client = fakeBackend({});
+      await pumpApp(tester, client, const Size(420, 900));
+
+      await tester.tap(find.byKey(const Key('movieBrainEverywhereButton')));
+      await tester.pumpAndSettle();
+
+      final dropdown = find.byKey(const Key('globalBrainProvider'));
+      expect(dropdown, findsOneWidget);
+      expect(
+        find.ancestor(of: dropdown, matching: find.byType(Material)),
+        findsWidgets,
+      );
+
+      await tester.tap(dropdown);
+      await tester.pumpAndSettle();
+      expect(find.text('Gemini (online)'), findsOneWidget);
+    },
+  );
+
+  testWidgets('reopening desktop panel twice leaves no layout exceptions', (
+    tester,
+  ) async {
+    final client = fakeBackend({});
+    await pumpApp(tester, client, const Size(1400, 1000));
+
+    for (var attempt = 0; attempt < 2; attempt++) {
+      await tester.tap(find.byKey(const Key('movieBrainEverywhereButton')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('globalBrainProvider')), findsOneWidget);
+      await tester.tap(find.byTooltip('Close Movie Brain'));
+      await tester.pumpAndSettle();
+    }
+  });
+
+  testWidgets('side panel on PC opens the editor and keeps plan / Confirm', (
+    tester,
+  ) async {
     await pumpApp(
       tester,
       fakeBackend({
@@ -80,8 +130,19 @@ void main() {
           {'action': 'add_clip', 'asset': 'first.mp4'},
         ],
         'mute clip 1 and fade it out': [
-          {'action': 'set_volume', 'target': 'clip', 'clip': 1, 'volume_percent': 0},
-          {'action': 'fade', 'target': 'clip', 'clip': 1, 'direction': 'out', 'seconds': 2},
+          {
+            'action': 'set_volume',
+            'target': 'clip',
+            'clip': 1,
+            'volume_percent': 0,
+          },
+          {
+            'action': 'fade',
+            'target': 'clip',
+            'clip': 1,
+            'direction': 'out',
+            'seconds': 2,
+          },
         ],
       }),
       const Size(1400, 1000),
@@ -138,15 +199,15 @@ void main() {
 }
 
 Map<String, dynamic> _asset(String id, String filename) => {
-      'id': id,
-      'filename': filename,
-      'file_size_bytes': 1024,
-      'duration_seconds': 5.0,
-      'width': 1280,
-      'height': 720,
-      'frame_rate': 24.0,
-      'video_codec': 'h264',
-      'audio_codec': 'aac',
-      'thumbnail_url': '/media/$id/thumbnail',
-      'created_at': '2026-11-27T00:00:00Z',
-    };
+  'id': id,
+  'filename': filename,
+  'file_size_bytes': 1024,
+  'duration_seconds': 5.0,
+  'width': 1280,
+  'height': 720,
+  'frame_rate': 24.0,
+  'video_codec': 'h264',
+  'audio_codec': 'aac',
+  'thumbnail_url': '/media/$id/thumbnail',
+  'created_at': '2026-11-27T00:00:00Z',
+};

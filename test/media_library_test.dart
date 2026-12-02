@@ -131,6 +131,48 @@ void main() {
     expect(submitted?.containsKey('music'), isFalse);
     expect(submitted?['settings'], {'resolution': '720p', 'aspect': '16:9', 'fit': 'pad'});
   });
+  testWidgets('multi-track UI is hidden when flag is off (default)', (tester) async {
+    final client = MockClient((request) async {
+      return http.Response('[]', 200);
+    });
+    await tester.pumpWidget(
+      MaterialApp(home: MediaLibraryScreen(client: client)),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Add Video Track'), findsNothing);
+    expect(find.text('Add Audio Track'), findsNothing);
+  });
+
+  testWidgets('multi-track UI is visible when flag is on', (tester) async {
+    final client = MockClient((request) async {
+      if (request.url.path == '/media') {
+        return http.Response(jsonEncode([
+          {
+            'id': 'a1',
+            'filename': 'first.mp4',
+            'file_size_bytes': 1024,
+            'duration_seconds': 5.0,
+            'width': 1280,
+            'height': 720,
+            'frame_rate': 24.0,
+            'video_codec': 'h264',
+            'audio_codec': 'aac',
+            'thumbnail_url': '/media/a1/thumbnail',
+          },
+        ]), 200);
+      }
+      return http.Response('[]', 200);
+    });
+    await tester.pumpWidget(
+      MaterialApp(home: MediaLibraryScreen(client: client, multiTrackEnabled: true)),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Add to sequence').first);
+    await tester.pumpAndSettle();
+    expect(find.text('Add Video Track'), findsOneWidget);
+    expect(find.text('Add Audio Track'), findsOneWidget);
+  });
+
 }
 
 Map<String, dynamic> _asset(String id, String filename) => {

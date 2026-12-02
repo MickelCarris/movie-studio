@@ -33,6 +33,8 @@ import 'editor/project_model.dart';
 
 enum TimelineTrackType { video, audio }
 
+enum MediaLibraryWorkspaceMode { legacy, editor, media, audio }
+
 class _TimelineTrack {
   _TimelineTrack({
     required this.id,
@@ -57,7 +59,17 @@ class _TimelineTrack {
 }
 
 class MediaLibraryScreen extends StatefulWidget {
-  const MediaLibraryScreen({super.key, this.client, this.previewVideoFactory});
+  const MediaLibraryScreen({
+    super.key,
+    this.client,
+    this.previewVideoFactory,
+    this.multiTrackEnabled = false,
+    this.workspaceMode = MediaLibraryWorkspaceMode.legacy,
+  });
+
+  /// Feature flag: multi-track timeline UI (add-track buttons, audio tracks).
+  /// OFF by default — the editor behaves as one honest sequence.
+  static const bool defaultMultiTrackEnabled = false;
 
   static const int maxUploadBytes = 250_000_000;
 
@@ -65,6 +77,10 @@ class MediaLibraryScreen extends StatefulWidget {
 
   /// Video player for the live preview (tests pass a fake).
   final PreviewVideoFactory? previewVideoFactory;
+
+  /// Feature flag: multi-track timeline UI (add-track buttons, audio tracks).
+  final bool multiTrackEnabled;
+  final MediaLibraryWorkspaceMode workspaceMode;
 
   @override
   State<MediaLibraryScreen> createState() => _MediaLibraryScreenState();
@@ -92,14 +108,17 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
   final ScrollController _timelineScrollController = ScrollController();
 
   /// Timeline zoom: seconds per pixel (default ~30fps frame = 1/30 sec per pixel at 100% zoom).
-  double _secondsPerPixel = 1.0 / 30.0;
+  final double _secondsPerPixel = 1.0 / 30.0;
 
   /// Flattened view of all clips across all tracks (for backward compat & orchestration).
-  List<_TimelineClip> get _allClips =>
-      _tracks.expand((t) => t.clips).toList();
+  List<_TimelineClip> get _allClips => _tracks.expand((t) => t.clips).toList();
 
   // Music, titles, export format, undo/redo and saved projects.
   List<AudioAsset> _audioAssets = [];
+  final TextEditingController _mediaSearchController = TextEditingController();
+  double _editorLeftWidth = 220;
+  double _editorRightWidth = 300;
+  double _editorTimelineHeight = 220;
   bool _isUploadingAudio = false;
   MusicTrack? _music;
   final List<TitleOverlay> _titles = [];
@@ -251,6 +270,7 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
       }
     }
     _movieBrainController.dispose();
+    _mediaSearchController.dispose();
     _autoEditTargetDurationController.dispose();
     if (_ownsClient) _client.close();
     super.dispose();
@@ -364,18 +384,22 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
       _recordHistory();
       if (_selectedTrackIndex >= 0 && _selectedTrackIndex < _tracks.length) {
         final track = _tracks[_selectedTrackIndex];
-        track.clips.add(_TimelineClip(
-          id: _nextTimelineId++,
-          asset: asset,
-          trackIndex: track.id,
-        ));
+        track.clips.add(
+          _TimelineClip(
+            id: _nextTimelineId++,
+            asset: asset,
+            trackIndex: track.id,
+          ),
+        );
       } else if (_tracks.isNotEmpty) {
         final track = _tracks.first;
-        track.clips.add(_TimelineClip(
-          id: _nextTimelineId++,
-          asset: asset,
-          trackIndex: track.id,
-        ));
+        track.clips.add(
+          _TimelineClip(
+            id: _nextTimelineId++,
+            asset: asset,
+            trackIndex: track.id,
+          ),
+        );
       } else {
         // No tracks yet, create a default video track
         final track = _TimelineTrack(
@@ -383,11 +407,13 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
           type: TimelineTrackType.video,
           name: 'Video 1',
         );
-        track.clips.add(_TimelineClip(
-          id: _nextTimelineId++,
-          asset: asset,
-          trackIndex: track.id,
-        ));
+        track.clips.add(
+          _TimelineClip(
+            id: _nextTimelineId++,
+            asset: asset,
+            trackIndex: track.id,
+          ),
+        );
         _tracks.add(track);
         _selectedTrackIndex = 0;
       }
@@ -595,7 +621,10 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
   ];
 
   /// Ask the backend for a video's low-res preview copy (made once).
-  Future<Uri> _loadPreviewProxy(String assetId, {required bool reversed}) async {
+  Future<Uri> _loadPreviewProxy(
+    String assetId, {
+    required bool reversed,
+  }) async {
     try {
       final response = await _client
           .post(
@@ -709,7 +738,9 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
       for (final trackEntry in tracksData.whereType<Map<String, dynamic>>()) {
         final trackId = trackEntry['id'];
         final trackTypeName = trackEntry['type'];
-        final trackType = trackTypeName == 'audio' ? TimelineTrackType.audio : TimelineTrackType.video;
+        final trackType = trackTypeName == 'audio'
+            ? TimelineTrackType.audio
+            : TimelineTrackType.video;
         final track = _TimelineTrack(
           id: trackId is int ? trackId : _nextTrackId++,
           type: trackType,
@@ -717,7 +748,9 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
           muted: trackEntry['muted'] == true,
           solo: trackEntry['solo'] == true,
           volume: (trackEntry['volume'] as num?)?.toDouble() ?? 1.0,
-          height: (trackEntry['height'] as num?)?.toDouble() ?? (trackType == TimelineTrackType.video ? 140.0 : 80.0),
+          height:
+              (trackEntry['height'] as num?)?.toDouble() ??
+              (trackType == TimelineTrackType.video ? 140.0 : 80.0),
         );
         if (track.id > maxTrackId) maxTrackId = track.id;
         final clipsData = trackEntry['clips'];
@@ -740,10 +773,14 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
               id: id,
               asset: asset,
               trackIndex: track.id,
-              effects: effects != null ? ClipEffects.fromJson(effects as Map<String, dynamic>) : ClipEffects(),
+              effects: effects != null
+                  ? ClipEffects.fromJson(effects as Map<String, dynamic>)
+                  : ClipEffects(),
             );
             clip.startController.text = entry['start']?.toString() ?? '0.00';
-            clip.endController.text = entry['end']?.toString() ?? asset.durationSeconds.toStringAsFixed(2);
+            clip.endController.text =
+                entry['end']?.toString() ??
+                asset.durationSeconds.toStringAsFixed(2);
             track.clips.add(clip);
           }
         }
@@ -774,10 +811,14 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
           id: id,
           asset: asset,
           trackIndex: track.id,
-          effects: effects != null ? ClipEffects.fromJson(effects as Map<String, dynamic>) : ClipEffects(),
+          effects: effects != null
+              ? ClipEffects.fromJson(effects as Map<String, dynamic>)
+              : ClipEffects(),
         );
         clip.startController.text = entry['start']?.toString() ?? '0.00';
-        clip.endController.text = entry['end']?.toString() ?? asset.durationSeconds.toStringAsFixed(2);
+        clip.endController.text =
+            entry['end']?.toString() ??
+            asset.durationSeconds.toStringAsFixed(2);
         track.clips.add(clip);
       }
       _tracks.add(track);
@@ -1793,7 +1834,10 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
             )
             ..startController.text = atSeconds.toStringAsFixed(2)
             ..endController.text = end.toStringAsFixed(2);
-      final track = _tracks.firstWhere((t) => t.id == clip.trackIndex, orElse: () => _tracks.first);
+      final track = _tracks.firstWhere(
+        (t) => t.id == clip.trackIndex,
+        orElse: () => _tracks.first,
+      );
       track.clips.insert(index + 1, second);
     });
     return null;
@@ -1858,6 +1902,8 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
       ],
       'characters': _characterRepositoryCharacters.map((c) => c.name).toList(),
       'has_story': (_projectContext.currentStory ?? '').trim().isNotEmpty,
+      'story': _projectContext.currentStory,
+      'scenes': _projectContext.scenes.map((scene) => scene.toJson()).toList(),
       'music_files': _audioAssets
           .map(
             (a) => {
@@ -2694,7 +2740,8 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
         final clip = _TimelineClip(
           id: _nextTimelineId++,
           asset: asset,
-          trackIndex: _selectedTrackIndex >= 0 && _selectedTrackIndex < _tracks.length
+          trackIndex:
+              _selectedTrackIndex >= 0 && _selectedTrackIndex < _tracks.length
               ? _tracks[_selectedTrackIndex].id
               : (_tracks.isNotEmpty ? _tracks.first.id : 0),
         );
@@ -2832,6 +2879,233 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
 
   @override
   Widget build(BuildContext context) {
+    if (widget.workspaceMode == MediaLibraryWorkspaceMode.legacy) {
+      return _buildLegacyEditorBody();
+    }
+    if (widget.workspaceMode == MediaLibraryWorkspaceMode.media) {
+      return _buildMediaWorkspace();
+    }
+    if (widget.workspaceMode == MediaLibraryWorkspaceMode.audio) {
+      return _buildAudioWorkspace();
+    }
+    return _buildEditorWorkspace();
+  }
+
+  Widget _buildEditorWorkspace() {
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.keyZ, control: true):
+            _undoFromUi,
+        const SingleActivator(LogicalKeyboardKey.keyY, control: true):
+            _redoFromUi,
+        const SingleActivator(
+          LogicalKeyboardKey.keyZ,
+          control: true,
+          shift: true,
+        ): _redoFromUi,
+        const SingleActivator(LogicalKeyboardKey.keyS, control: true): () =>
+            unawaited(_saveProject()),
+      },
+      child: Focus(
+        autofocus: true,
+        child: Scaffold(
+          appBar: AppBar(
+            toolbarHeight: 44,
+            title: Text(
+              'Movie Editor · $_projectName${_projectDirty ? ' *' : ''}',
+              overflow: TextOverflow.ellipsis,
+            ),
+            actions: [
+              IconButton(
+                key: const Key('undoButton'),
+                tooltip: 'Undo (Ctrl+Z)',
+                onPressed: _history.canUndo ? _undoFromUi : null,
+                icon: const Icon(Icons.undo),
+              ),
+              IconButton(
+                key: const Key('redoButton'),
+                tooltip: 'Redo (Ctrl+Y)',
+                onPressed: _history.canRedo ? _redoFromUi : null,
+                icon: const Icon(Icons.redo),
+              ),
+              IconButton(
+                key: const Key('saveProjectButton'),
+                tooltip: 'Save project (Ctrl+S)',
+                onPressed: _projectBusy
+                    ? null
+                    : () => unawaited(_saveProject()),
+                icon: const Icon(Icons.save_outlined),
+              ),
+              IconButton(
+                tooltip: 'Refresh editor',
+                onPressed: _isLoading ? null : _refreshLibrary,
+                icon: const Icon(Icons.refresh),
+              ),
+            ],
+          ),
+          body: Column(
+            children: [
+              if (_errorMessage != null)
+                _StatusMessage(
+                  message: _errorMessage!,
+                  color: Theme.of(context).colorScheme.error,
+                  icon: Icons.error_outline,
+                ),
+              if (_successMessage != null)
+                _StatusMessage(
+                  message: _successMessage!,
+                  color: Colors.green.shade300,
+                  icon: Icons.check_circle_outline,
+                ),
+              Expanded(
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    final compact = constraints.maxWidth < 900;
+                    final leftWidth = compact
+                        ? 180.0
+                        : _editorLeftWidth.clamp(180, 320).toDouble();
+                    final rightWidth = compact
+                        ? 220.0
+                        : _editorRightWidth.clamp(240, 380).toDouble();
+                    return Row(
+                      children: [
+                        if (!compact)
+                          SizedBox(
+                            width: leftWidth,
+                            child: _buildEditorMediaPanel(),
+                          ),
+                        if (!compact)
+                          MouseRegion(
+                            cursor: SystemMouseCursors.resizeLeftRight,
+                            child: GestureDetector(
+                              onHorizontalDragUpdate: (details) {
+                                setState(() {
+                                  _editorLeftWidth =
+                                      (_editorLeftWidth + details.delta.dx)
+                                          .clamp(180, 320)
+                                          .toDouble();
+                                });
+                              },
+                              child: const VerticalDivider(
+                                width: 5,
+                                thickness: 1,
+                              ),
+                            ),
+                          ),
+                        Expanded(
+                          child: Column(
+                            children: [
+                              Expanded(
+                                flex: 3,
+                                child: ColoredBox(
+                                  color: Colors.black,
+                                  child: _allClips.isEmpty
+                                      ? const Center(
+                                          child: Column(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              Icon(
+                                                Icons.movie_outlined,
+                                                size: 48,
+                                                color: Colors.white38,
+                                              ),
+                                              SizedBox(height: 8),
+                                              Text(
+                                                'Preview Monitor',
+                                                style: TextStyle(
+                                                  color: Colors.white60,
+                                                ),
+                                              ),
+                                              Text(
+                                                'Add a clip to begin preview',
+                                                style: TextStyle(
+                                                  fontSize: 10,
+                                                  color: Colors.white38,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        )
+                                      : TimelinePreview(
+                                          clips: _previewClips,
+                                          titles: _titles,
+                                          subtitles: _subtitles,
+                                          preset: _exportPreset,
+                                          loadProxy: _loadPreviewProxy,
+                                          videoFactory:
+                                              widget.previewVideoFactory,
+                                        ),
+                                ),
+                              ),
+                              MouseRegion(
+                                cursor: SystemMouseCursors.resizeUpDown,
+                                child: GestureDetector(
+                                  onVerticalDragUpdate: (details) {
+                                    setState(() {
+                                      _editorTimelineHeight =
+                                          (_editorTimelineHeight -
+                                                  details.delta.dy)
+                                              .clamp(150, 360)
+                                              .toDouble();
+                                    });
+                                  },
+                                  child: const Divider(height: 5, thickness: 1),
+                                ),
+                              ),
+                              SizedBox(
+                                height: _editorTimelineHeight,
+                                child: ColoredBox(
+                                  color: Theme.of(context)
+                                      .colorScheme
+                                      .surfaceContainerLowest,
+                                  child: _allClips.isEmpty
+                                      ? const Center(
+                                          child: Text(
+                                            'Drop or add clips to the timeline',
+                                          ),
+                                        )
+                                      : _buildMultiTrackTimeline(),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        if (!compact)
+                          MouseRegion(
+                            cursor: SystemMouseCursors.resizeLeftRight,
+                            child: GestureDetector(
+                              onHorizontalDragUpdate: (details) {
+                                setState(() {
+                                  _editorRightWidth =
+                                      (_editorRightWidth + details.delta.dx)
+                                          .clamp(240, 380)
+                                          .toDouble();
+                                });
+                              },
+                              child: const VerticalDivider(
+                                width: 5,
+                                thickness: 1,
+                              ),
+                            ),
+                          ),
+                        if (!compact)
+                          SizedBox(
+                            width: rightWidth,
+                            child: _buildEditorInspector(),
+                          ),
+                      ],
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildLegacyEditorBody() {
     return CallbackShortcuts(
       bindings: {
         const SingleActivator(LogicalKeyboardKey.keyZ, control: true):
@@ -2939,7 +3213,7 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
                     for (final asset in _assets)
                       Padding(
                         padding: const EdgeInsets.only(bottom: 10),
-child: _MediaAssetCard(
+                        child: _MediaAssetCard(
                           asset: asset,
                           inTimeline: _allClips.any(
                             (clip) => clip.asset.id == asset.id,
@@ -2947,22 +3221,22 @@ child: _MediaAssetCard(
                           onAdd: () => _addToTimeline(asset),
                         ),
                       ),
-                    const SizedBox(height: 18),
-_sectionHeading(
-                      'EDIT SEQUENCE',
-                      '${_allClips.length} clips across ${_tracks.length} tracks',
-                    ),
-                    if (_allClips.isEmpty)
-                      const Padding(
-                        padding: EdgeInsets.symmetric(vertical: 22),
-                        child: Text(
-                          'Add clips from the Media Library to build your sequence.',
-                        ),
-                      )
-                    else
-                      _buildMultiTrackTimeline(),
-                    const SizedBox(height: 8),
-                    _sectionHeading('PREVIEW', 'low-res, plays the sequence'),
+                  const SizedBox(height: 18),
+                  _sectionHeading(
+                    'EDIT SEQUENCE',
+                    '${_allClips.length} clips across ${_tracks.length} tracks',
+                  ),
+                  if (_allClips.isEmpty)
+                    const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 22),
+                      child: Text(
+                        'Add clips from the Media Library to build your sequence.',
+                      ),
+                    )
+                  else
+                    _buildMultiTrackTimeline(),
+                  const SizedBox(height: 8),
+                  _sectionHeading('PREVIEW', 'low-res, plays the sequence'),
                   TimelinePreview(
                     clips: _previewClips,
                     titles: _titles,
@@ -3028,6 +3302,357 @@ _sectionHeading(
             label: Text(_isUploading ? 'Importing...' : 'Import video'),
           ),
         ),
+      ),
+    );
+  }
+
+  Widget _buildEditorMediaPanel() {
+    final query = _mediaSearchController.text.trim().toLowerCase();
+    final filtered = query.isEmpty
+        ? _assets
+        : _assets
+              .where((asset) => asset.filename.toLowerCase().contains(query))
+              .toList();
+
+    return ColoredBox(
+      color: Theme.of(context).colorScheme.surface,
+      child: Column(
+        children: [
+          Container(
+            height: 38,
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            alignment: Alignment.centerLeft,
+            decoration: BoxDecoration(
+              border: Border(
+                bottom: BorderSide(color: Theme.of(context).dividerColor),
+              ),
+            ),
+            child: const Text(
+              'MEDIA',
+              style: TextStyle(
+                fontSize: 10,
+                fontWeight: FontWeight.bold,
+                letterSpacing: 1.1,
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.all(8),
+            child: TextField(
+              controller: _mediaSearchController,
+              onChanged: (_) => setState(() {}),
+              decoration: const InputDecoration(
+                isDense: true,
+                hintText: 'Search media',
+                prefixIcon: Icon(Icons.search, size: 16),
+              ),
+            ),
+          ),
+          Expanded(
+            child: _isLoading
+                ? const Center(child: CircularProgressIndicator())
+                : filtered.isEmpty
+                ? const _EmptyLibrary()
+                : ListView.builder(
+                    padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+                    itemCount: filtered.length,
+                    itemBuilder: (context, index) {
+                      final asset = filtered[index];
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 6),
+                        child: SizedBox(
+                          height: 100,
+                          child: _MediaAssetCard(
+                            asset: asset,
+                            inTimeline: _allClips.any(
+                              (clip) => clip.asset.id == asset.id,
+                            ),
+                            onAdd: () => _addToTimeline(asset),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+          ),
+          Padding(
+            padding: const EdgeInsets.all(8),
+            child: SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                onPressed: _isUploading
+                    ? null
+                    : () => unawaited(_pickAndUpload()),
+                icon: _isUploading
+                    ? const SizedBox(
+                        width: 14,
+                        height: 14,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.add, size: 16),
+                label: Text(_isUploading ? 'Importing...' : 'Import video'),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildEditorInspector() {
+    return ColoredBox(
+      color: Theme.of(context).colorScheme.surface,
+      child: DefaultTabController(
+        length: 5,
+        child: Column(
+          children: [
+            const TabBar(
+              isScrollable: true,
+              labelPadding: EdgeInsets.symmetric(horizontal: 10),
+              tabs: [
+                Tab(text: 'Sequence'),
+                Tab(text: 'Audio'),
+                Tab(text: 'Titles'),
+                Tab(text: 'Subs'),
+                Tab(text: 'Brain'),
+              ],
+            ),
+            Expanded(
+              child: TabBarView(
+                children: [
+                  ListView(
+                    padding: const EdgeInsets.all(10),
+                    children: [
+                      Text(
+                        '${_allClips.length} clips · ${_tracks.length} tracks',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      _buildExportPanel(),
+                    ],
+                  ),
+                  ListView(
+                    padding: const EdgeInsets.all(8),
+                    children: [
+                      MusicPanel(
+                        audioAssets: _audioAssets,
+                        music: _music,
+                        movieSeconds: _movieSeconds,
+                        isUploading: _isUploadingAudio,
+                        onImport: () => unawaited(_pickAndUploadAudio()),
+                        onUse: _useMusic,
+                        onRemove: () => _edit(() => _music = null),
+                        actions: _editActions,
+                      ),
+                    ],
+                  ),
+                  ListView(
+                    padding: const EdgeInsets.all(8),
+                    children: [
+                      TitlesPanel(
+                        titles: _titles,
+                        enabled: _allClips.isNotEmpty,
+                        onAdd: (kind) => unawaited(_addTitleFromUi(kind)),
+                        onEdit: (title) => unawaited(_editTitleFromUi(title)),
+                        onDelete: (title) => _edit(
+                          () => _titles.removeWhere((t) => t.id == title.id),
+                        ),
+                      ),
+                    ],
+                  ),
+                  ListView(
+                    padding: const EdgeInsets.all(8),
+                    children: [
+                      SubtitlesPanel(
+                        lines: _subtitles,
+                        language: _subtitleLanguage,
+                        burnIn: _burnSubtitles,
+                        busy: _subtitlesBusy,
+                        status: _subtitleStatus,
+                        statusIsError: _subtitleStatusIsError,
+                        enabled: _allClips.isNotEmpty,
+                        onLanguage: (value) =>
+                            setState(() => _subtitleLanguage = value),
+                        onGenerate: () => unawaited(_generateSubtitles()),
+                        onDownload: () => unawaited(_downloadSrt()),
+                        onAddLine: _addSubtitleLine,
+                        onBurnIn: (value) =>
+                            _edit(() => _burnSubtitles = value),
+                        onDelete: (line) =>
+                            _edit(() => _subtitles.remove(line)),
+                        actions: _editActions,
+                      ),
+                    ],
+                  ),
+                  _buildMovieBrainPanel(),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildMediaWorkspace() {
+    final query = _mediaSearchController.text.trim().toLowerCase();
+    final filtered = query.isEmpty
+        ? _assets
+        : _assets
+              .where((asset) => asset.filename.toLowerCase().contains(query))
+              .toList();
+
+    return Scaffold(
+      appBar: AppBar(
+        toolbarHeight: 44,
+        title: const Text('Media Library'),
+        actions: [
+          IconButton(
+            tooltip: 'Refresh media',
+            onPressed: _isLoading ? null : _refreshLibrary,
+            icon: const Icon(Icons.refresh),
+          ),
+        ],
+      ),
+      body: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.all(8),
+            child: Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _mediaSearchController,
+                    onChanged: (_) => setState(() {}),
+                    decoration: const InputDecoration(
+                      isDense: true,
+                      hintText: 'Search clips',
+                      prefixIcon: Icon(Icons.search, size: 16),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                FilledButton.icon(
+                  onPressed: _isUploading
+                      ? null
+                      : () => unawaited(_pickAndUpload()),
+                  icon: const Icon(Icons.upload_file, size: 16),
+                  label: Text(_isUploading ? 'Importing...' : 'Import video'),
+                ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: _isLoading
+                ? const Center(child: CircularProgressIndicator())
+                : filtered.isEmpty
+                ? const _EmptyLibrary()
+                : LayoutBuilder(
+                    builder: (context, constraints) {
+                      final count = constraints.maxWidth >= 1100
+                          ? 4
+                          : constraints.maxWidth >= 760
+                          ? 3
+                          : constraints.maxWidth >= 520
+                          ? 2
+                          : 1;
+                      return GridView.builder(
+                        padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+                        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                          crossAxisCount: count,
+                          mainAxisExtent: 112,
+                          crossAxisSpacing: 8,
+                          mainAxisSpacing: 8,
+                        ),
+                        itemCount: filtered.length,
+                        itemBuilder: (context, index) {
+                          final asset = filtered[index];
+                          return _MediaAssetCard(
+                            asset: asset,
+                            inTimeline: _allClips.any(
+                              (clip) => clip.asset.id == asset.id,
+                            ),
+                            onAdd: () => _addToTimeline(asset),
+                          );
+                        },
+                      );
+                    },
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildAudioWorkspace() {
+    return Scaffold(
+      appBar: AppBar(
+        toolbarHeight: 44,
+        title: const Text('Audio Studio'),
+        actions: [
+          IconButton(
+            tooltip: 'Import audio',
+            onPressed: _isUploadingAudio
+                ? null
+                : () => unawaited(_pickAndUploadAudio()),
+            icon: _isUploadingAudio
+                ? const SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.add),
+          ),
+        ],
+      ),
+      body: Row(
+        children: [
+          SizedBox(
+            width: 260,
+            child: ColoredBox(
+              color: Theme.of(context).colorScheme.surface,
+              child: ListView(
+                padding: const EdgeInsets.all(12),
+                children: [
+                  const Text(
+                    'AUDIO WORKSPACE',
+                    style: TextStyle(
+                      color: Colors.white70,
+                      fontSize: 10,
+                      fontWeight: FontWeight.bold,
+                      letterSpacing: 1.1,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  const Text(
+                    'Music and clip sound controls are managed in the Movie Editor.',
+                    style: TextStyle(fontSize: 11, color: Colors.white54),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const VerticalDivider(width: 1),
+          Expanded(
+            child: ListView(
+              padding: const EdgeInsets.all(12),
+              children: [
+                MusicPanel(
+                  audioAssets: _audioAssets,
+                  music: _music,
+                  movieSeconds: _movieSeconds,
+                  isUploading: _isUploadingAudio,
+                  onImport: () => unawaited(_pickAndUploadAudio()),
+                  onUse: _useMusic,
+                  onRemove: () => _edit(() => _music = null),
+                  actions: _editActions,
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -3174,7 +3799,9 @@ _sectionHeading(
           final track = _TimelineTrack(
             id: _nextTrackId++,
             type: type,
-            name: type == TimelineTrackType.video ? 'Video ${_tracks.where((t) => t.type == TimelineTrackType.video).length + 1}' : 'Audio ${_tracks.where((t) => t.type == TimelineTrackType.audio).length + 1}',
+            name: type == TimelineTrackType.video
+                ? 'Video ${_tracks.where((t) => t.type == TimelineTrackType.video).length + 1}'
+                : 'Audio ${_tracks.where((t) => t.type == TimelineTrackType.audio).length + 1}',
           );
           _tracks.add(track);
           _selectedTrackIndex = _tracks.length - 1;
@@ -3197,6 +3824,7 @@ _sectionHeading(
       editActions: _editActions,
       isValidTrim: _isValidTrim,
       scrollController: _timelineScrollController,
+      multiTrackEnabled: widget.multiTrackEnabled,
     );
   }
 
@@ -3439,11 +4067,11 @@ class _TimelineClip {
     required this.asset,
     required this.trackIndex,
     ClipEffects? effects,
-  })  : effects = effects ?? ClipEffects(),
-        startController = TextEditingController(text: '0.00'),
-        endController = TextEditingController(
-          text: asset.durationSeconds.toStringAsFixed(2),
-        );
+  }) : effects = effects ?? ClipEffects(),
+       startController = TextEditingController(text: '0.00'),
+       endController = TextEditingController(
+         text: asset.durationSeconds.toStringAsFixed(2),
+       );
 
   final int id;
   final MediaAsset asset;
@@ -3546,156 +4174,6 @@ class _MediaAssetCard extends StatelessWidget {
   }
 }
 
-class _TimelineClipCard extends StatelessWidget {
-  const _TimelineClipCard({
-    required this.index,
-    required this.clip,
-    required this.isLast,
-    required this.trimIsValid,
-    required this.onTrimFocus,
-    required this.onTrimChanged,
-    required this.onRemove,
-    required this.actions,
-  });
-
-  final int index;
-  final _TimelineClip clip;
-  final bool isLast;
-  final bool trimIsValid;
-  final VoidCallback onTrimFocus;
-  final VoidCallback onTrimChanged;
-  final VoidCallback onRemove;
-  final EditActions actions;
-
-  @override
-  Widget build(BuildContext context) {
-    final thumbnailUri = Uri.parse(ApiConfig.baseUrl)
-        .resolve(clip.asset.thumbnailUrl);
-
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                ReorderableDragStartListener(
-                  index: index,
-                  child: const Padding(
-                    padding: EdgeInsets.all(8),
-                    child: Icon(Icons.drag_handle),
-                  ),
-                ),
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(6),
-                  child: SizedBox(
-                    width: 96,
-                    height: 58,
-                    child: Image.network(
-                      thumbnailUri.toString(),
-                      fit: BoxFit.cover,
-                      errorBuilder: (_, _, _) => const ColoredBox(
-                        color: Color(0xFF25252C),
-                        child: Icon(Icons.movie_outlined),
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        '${index + 1}. ${clip.asset.filename}',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      Text(
-                        '${clip.asset.width} × ${clip.asset.height} · '
-                        '${clip.asset.durationSeconds.toStringAsFixed(2)} sec',
-                        style: Theme.of(context).textTheme.bodySmall,
-                      ),
-                    ],
-                  ),
-                ),
-                IconButton(
-                  tooltip: 'Remove from sequence',
-                  onPressed: onRemove,
-                  icon: const Icon(Icons.close),
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            Row(
-              children: [
-                Expanded(
-                  child: Focus(
-                    onFocusChange: (focused) {
-                      if (focused) onTrimFocus();
-                    },
-                    child: TextField(
-                      key: ValueKey('trim-start-${clip.id}'),
-                      controller: clip.startController,
-                      keyboardType: const TextInputType.numberWithOptions(
-                        decimal: true,
-                      ),
-                      decoration: const InputDecoration(
-                        labelText: 'Start (seconds)',
-                        isDense: true,
-                      ),
-                      onChanged: (_) => onTrimChanged(),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Focus(
-                    onFocusChange: (focused) {
-                      if (focused) onTrimFocus();
-                    },
-                    child: TextField(
-                      key: ValueKey('trim-end-${clip.id}'),
-                      controller: clip.endController,
-                      keyboardType: const TextInputType.numberWithOptions(
-                        decimal: true,
-                      ),
-                      decoration: const InputDecoration(
-                        labelText: 'End (seconds)',
-                        isDense: true,
-                      ),
-                      onChanged: (_) => onTrimChanged(),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            if (!trimIsValid)
-              Padding(
-                padding: const EdgeInsets.only(top: 6),
-                child: Text(
-                  'Use 0 ≤ start < end ≤ ${clip.asset.durationSeconds.toStringAsFixed(2)} seconds.',
-                  style: TextStyle(color: Theme.of(context).colorScheme.error),
-                ),
-              ),
-            ClipEffectsEditor(
-              clipId: clip.id,
-              effects: clip.effects,
-              isLast: isLast,
-              actions: actions,
-              trimmedSeconds:
-                  (double.tryParse(clip.endController.text) ??
-                      clip.asset.durationSeconds) -
-                  (double.tryParse(clip.startController.text) ?? 0),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
 class _EmptyLibrary extends StatelessWidget {
   const _EmptyLibrary();
 
@@ -3787,114 +4265,135 @@ class _TrackHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final isVideo = track.type == TimelineTrackType.video;
-    final isAudio = track.type == TimelineTrackType.audio;
 
     return Container(
       height: 36,
       decoration: BoxDecoration(
-        color: isSelected ? colorScheme.primaryContainer : colorScheme.surfaceContainerHighest,
+        color: isSelected
+            ? colorScheme.primaryContainer
+            : colorScheme.surfaceContainerHighest,
         border: Border(
           bottom: BorderSide(color: colorScheme.outlineVariant),
           right: BorderSide(color: colorScheme.outlineVariant),
         ),
       ),
-      child: Row(
-        children: [
-          // Track type indicator
-          Container(
-            width: 4,
-            color: isVideo ? Colors.blueAccent : Colors.greenAccent,
-          ),
-          // Drag handle for track reordering
-          ReorderableDragStartListener(
-            index: index,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 8),
-              child: Icon(
-                Icons.drag_handle,
-                size: 20,
-                color: Colors.white54,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final compact = constraints.maxWidth < 520;
+          return Row(
+            children: [
+              // Track type indicator
+              Container(
+                width: 4,
+                color: isVideo ? Colors.blueAccent : Colors.greenAccent,
               ),
-            ),
-          ),
-          // Track name (editable)
-          Expanded(
-            child: TextField(
-              controller: TextEditingController(text: track.name.isEmpty
-                  ? (isVideo ? 'Video ${index + 1}' : 'Audio ${index + 1}')
-                  : track.name),
-              style: TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w500,
-                color: Colors.white,
+              // Drag handle for track reordering
+              ReorderableDragStartListener(
+                index: index,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  child: Icon(
+                    Icons.drag_handle,
+                    size: 20,
+                    color: Colors.white54,
+                  ),
+                ),
               ),
-              decoration: const InputDecoration(
-                isDense: true,
-                border: InputBorder.none,
-                contentPadding: EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              // Track name (editable)
+              Expanded(
+                child: TextField(
+                  controller: TextEditingController(
+                    text: track.name.isEmpty
+                        ? (isVideo
+                              ? 'Video ${index + 1}'
+                              : 'Audio ${index + 1}')
+                        : track.name,
+                  ),
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w500,
+                    color: Colors.white,
+                  ),
+                  decoration: const InputDecoration(
+                    isDense: true,
+                    border: InputBorder.none,
+                    contentPadding: EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 4,
+                    ),
+                  ),
+                  onChanged: onNameChanged,
+                  onSubmitted: (_) => onSelect(),
+                ),
               ),
-              onChanged: onNameChanged,
-              onSubmitted: (_) => onSelect(),
-            ),
-          ),
-          // Mute button
-          IconButton(
-            tooltip: track.muted ? 'Unmute track' : 'Mute track',
-            icon: Icon(
-              track.muted ? Icons.volume_off : Icons.volume_up,
-              color: track.muted ? Colors.redAccent : (track.solo ? Colors.greenAccent : Colors.white70),
-            ),
-            onPressed: onMuteToggle,
-          ),
-          // Solo button
-          IconButton(
-            tooltip: track.solo ? 'Un-solo track' : 'Solo track',
-            icon: Icon(
-              Icons.headphones,
-              color: track.solo ? Colors.greenAccent : Colors.white54,
-            ),
-            onPressed: onSoloToggle,
-          ),
-          // Volume slider
-          SizedBox(
-            width: 80,
-            child: Slider(
-              value: track.volume,
-              min: 0.0,
-              max: 2.0,
-              divisions: 20,
-              onChanged: onVolumeChanged,
-            ),
-          ),
-          // Track height
-          SizedBox(
-            width: 60,
-            child: Slider(
-              value: track.height,
-              min: 60.0,
-              max: 200.0,
-              divisions: 14,
-              onChanged: (v) {}, // Handled by parent
-            ),
-          ),
-          // Move up/down
-          IconButton(
-            tooltip: 'Move track up',
-            icon: const Icon(Icons.keyboard_arrow_up, size: 20),
-            onPressed: canMoveUp ? onMoveUp : null,
-          ),
-          IconButton(
-            tooltip: 'Move track down',
-            icon: const Icon(Icons.keyboard_arrow_down, size: 20),
-            onPressed: canMoveDown ? onMoveDown : null,
-          ),
-          // Delete track
-          IconButton(
-            tooltip: 'Delete track',
-            icon: Icon(Icons.delete_outline, color: Colors.redAccent),
-            onPressed: onDelete,
-          ),
-        ],
+              // Mute button
+              IconButton(
+                tooltip: track.muted ? 'Unmute track' : 'Mute track',
+                icon: Icon(
+                  track.muted ? Icons.volume_off : Icons.volume_up,
+                  color: track.muted
+                      ? Colors.redAccent
+                      : (track.solo ? Colors.greenAccent : Colors.white70),
+                ),
+                onPressed: onMuteToggle,
+              ),
+              // Solo button
+              if (!compact)
+                IconButton(
+                  tooltip: track.solo ? 'Un-solo track' : 'Solo track',
+                  icon: Icon(
+                    Icons.headphones,
+                    color: track.solo ? Colors.greenAccent : Colors.white54,
+                  ),
+                  onPressed: onSoloToggle,
+                ),
+              // Volume slider
+              if (!compact)
+                SizedBox(
+                  width: 80,
+                  child: Slider(
+                    value: track.volume,
+                    min: 0.0,
+                    max: 2.0,
+                    divisions: 20,
+                    onChanged: onVolumeChanged,
+                  ),
+                ),
+              // Track height
+              if (!compact)
+                SizedBox(
+                  width: 60,
+                  child: Slider(
+                    value: track.height,
+                    min: 60.0,
+                    max: 200.0,
+                    divisions: 14,
+                    onChanged: (v) {}, // Handled by parent
+                  ),
+                ),
+              // Move up/down
+              if (!compact)
+                IconButton(
+                  tooltip: 'Move track up',
+                  icon: const Icon(Icons.keyboard_arrow_up, size: 20),
+                  onPressed: canMoveUp ? onMoveUp : null,
+                ),
+              if (!compact)
+                IconButton(
+                  tooltip: 'Move track down',
+                  icon: const Icon(Icons.keyboard_arrow_down, size: 20),
+                  onPressed: canMoveDown ? onMoveDown : null,
+                ),
+              // Delete track
+              if (!compact)
+                IconButton(
+                  tooltip: 'Delete track',
+                  icon: Icon(Icons.delete_outline, color: Colors.redAccent),
+                  onPressed: onDelete,
+                ),
+            ],
+          );
+        },
       ),
     );
   }
@@ -3925,7 +4424,8 @@ class _TrackClipList extends StatelessWidget {
   final double secondsPerPixel;
   final ScrollController scrollController;
   final void Function(_TimelineClip clip) onClipTap;
-  final void Function(_TimelineClip clip, DragStartDetails details) onClipDragStart;
+  final void Function(_TimelineClip clip, DragStartDetails details)
+  onClipDragStart;
   final void Function(int oldIndex, int newIndex) onReorder;
   final void Function(_TimelineClip clip) onRemove;
   final VoidCallback onTrimFocus;
@@ -4023,7 +4523,9 @@ class _TrackClipCard extends StatelessWidget {
   final double height;
 
   double get _clipWidth {
-    final duration = (double.tryParse(clip.endController.text) ?? clip.asset.durationSeconds) -
+    final duration =
+        (double.tryParse(clip.endController.text) ??
+            clip.asset.durationSeconds) -
         (double.tryParse(clip.startController.text) ?? 0);
     return (duration / secondsPerPixel).clamp(80.0, 600.0);
   }
@@ -4052,108 +4554,128 @@ class _TrackClipCard extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-            // Thumbnail strip
-            SizedBox(
-              height: thumbHeight,
-              child: ClipRRect(
-                borderRadius: const BorderRadius.vertical(top: Radius.circular(6)),
-                child: Image.network(
-                  thumbnailUri.toString(),
-                  fit: BoxFit.cover,
-                  width: double.infinity,
-                  errorBuilder: (_, _, _) => const ColoredBox(
-                    color: Color(0xFF25252C),
-                    child: Icon(Icons.movie_outlined),
+              // Thumbnail strip
+              SizedBox(
+                height: thumbHeight,
+                child: ClipRRect(
+                  borderRadius: const BorderRadius.vertical(
+                    top: Radius.circular(6),
+                  ),
+                  child: Image.network(
+                    thumbnailUri.toString(),
+                    fit: BoxFit.cover,
+                    width: double.infinity,
+                    errorBuilder: (_, _, _) => const ColoredBox(
+                      color: Color(0xFF25252C),
+                      child: Icon(Icons.movie_outlined),
+                    ),
                   ),
                 ),
               ),
-            ),
-            // Clip info
-            SizedBox(
-              height: infoHeight,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 6),
-                    child: Text(
-                      '${index + 1}. ${clip.asset.filename}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w500),
-                    ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 6),
-                    child: Text(
-                      '${clip.asset.width}×${clip.asset.height} · '
-                      '${(double.tryParse(clip.endController.text) ?? clip.asset.durationSeconds - (double.tryParse(clip.startController.text) ?? 0)).toStringAsFixed(2)}s',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 10, color: Colors.white60),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            // Trim fields
-            SizedBox(
-              height: trimHeight,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(6, 0, 6, 6),
-                child: Row(
+              // Clip info
+              SizedBox(
+                height: infoHeight,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    Expanded(
-                      child: Focus(
-                        onFocusChange: (focused) => focused ? onTrimFocus() : null,
-                        child: TextField(
-                          key: ValueKey('trim-start-${clip.id}'),
-                          controller: clip.startController,
-                          keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                          decoration: const InputDecoration(
-                            labelText: 'Start',
-                            isDense: true,
-                            contentPadding: EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                          ),
-                          onChanged: (_) => onTrimChanged(),
-                          style: const TextStyle(fontSize: 11),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 6),
+                      child: Text(
+                        '${index + 1}. ${clip.asset.filename}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w500,
                         ),
                       ),
                     ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Focus(
-                        onFocusChange: (focused) => focused ? onTrimFocus() : null,
-                        child: TextField(
-                          key: ValueKey('trim-end-${clip.id}'),
-                          controller: clip.endController,
-                          keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                          decoration: const InputDecoration(
-                            labelText: 'End',
-                            isDense: true,
-                            contentPadding: EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                          ),
-                          onChanged: (_) => onTrimChanged(),
-                          style: const TextStyle(fontSize: 11),
-                        ),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 6),
+                      child: Text(
+                        '${clip.asset.width}×${clip.asset.height} · '
+                        '${(double.tryParse(clip.endController.text) ?? clip.asset.durationSeconds - (double.tryParse(clip.startController.text) ?? 0)).toStringAsFixed(2)}s',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 10, color: Colors.white60),
                       ),
                     ),
                   ],
                 ),
               ),
-            ),
-            if (!trimIsValid)
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 6),
-                child: Text(
-                  '0 ≤ start < end ≤ ${clip.asset.durationSeconds.toStringAsFixed(2)}',
-                  style: TextStyle(fontSize: 9, color: Theme.of(context).colorScheme.error),
+              // Trim fields
+              SizedBox(
+                height: trimHeight,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(6, 0, 6, 6),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Focus(
+                          onFocusChange: (focused) =>
+                              focused ? onTrimFocus() : null,
+                          child: TextField(
+                            key: ValueKey('trim-start-${clip.id}'),
+                            controller: clip.startController,
+                            keyboardType: const TextInputType.numberWithOptions(
+                              decimal: true,
+                            ),
+                            decoration: const InputDecoration(
+                              labelText: 'Start',
+                              isDense: true,
+                              contentPadding: EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 4,
+                              ),
+                            ),
+                            onChanged: (_) => onTrimChanged(),
+                            style: const TextStyle(fontSize: 11),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Focus(
+                          onFocusChange: (focused) =>
+                              focused ? onTrimFocus() : null,
+                          child: TextField(
+                            key: ValueKey('trim-end-${clip.id}'),
+                            controller: clip.endController,
+                            keyboardType: const TextInputType.numberWithOptions(
+                              decimal: true,
+                            ),
+                            decoration: const InputDecoration(
+                              labelText: 'End',
+                              isDense: true,
+                              contentPadding: EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 4,
+                              ),
+                            ),
+                            onChanged: (_) => onTrimChanged(),
+                            style: const TextStyle(fontSize: 11),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
-          ],
+              if (!trimIsValid)
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  child: Text(
+                    '0 ≤ start < end ≤ ${clip.asset.durationSeconds.toStringAsFixed(2)}',
+                    style: TextStyle(
+                      fontSize: 9,
+                      color: Theme.of(context).colorScheme.error,
+                    ),
+                  ),
+                ),
+            ],
+          ),
         ),
-      ),
       ),
     );
   }
@@ -4183,6 +4705,7 @@ class _MultiTrackTimeline extends StatefulWidget {
     required this.editActions,
     required this.isValidTrim,
     required this.scrollController,
+    this.multiTrackEnabled = false,
   });
 
   final List<_TimelineTrack> tracks;
@@ -4198,7 +4721,8 @@ class _MultiTrackTimeline extends StatefulWidget {
   final void Function(int trackIndex) onTrackMoveDown;
   final void Function(TimelineTrackType type) onAddTrack;
   final void Function(_TimelineClip clip) onClipTap;
-  final void Function(_TimelineClip clip, DragStartDetails details) onClipDragStart;
+  final void Function(_TimelineClip clip, DragStartDetails details)
+  onClipDragStart;
   final void Function(int trackIndex, int oldIndex, int newIndex) onClipReorder;
   final void Function(_TimelineClip clip) onClipRemove;
   final VoidCallback onTrimFocus;
@@ -4206,6 +4730,7 @@ class _MultiTrackTimeline extends StatefulWidget {
   final EditActions editActions;
   final bool Function(_TimelineClip clip) isValidTrim;
   final ScrollController scrollController;
+  final bool multiTrackEnabled;
 
   @override
   State<_MultiTrackTimeline> createState() => _MultiTrackTimelineState();
@@ -4263,28 +4788,31 @@ class _MultiTrackTimelineState extends State<_MultiTrackTimeline> {
   Widget build(BuildContext context) {
     return Column(
       children: [
-        // Track headers + clip lists
+        // Track headers + clip lists (audio tracks hidden when multi-track is off)
         for (int i = 0; i < widget.tracks.length; i++)
-          _buildTrackRow(i),
-        // Add track button
-        Padding(
-          padding: const EdgeInsets.symmetric(vertical: 8),
-          child: Row(
-            children: [
-              OutlinedButton.icon(
-                onPressed: () => widget.onAddTrack(TimelineTrackType.video),
-                icon: const Icon(Icons.videocam_outlined, size: 18),
-                label: const Text('Add Video Track'),
-              ),
-              const SizedBox(width: 8),
-              OutlinedButton.icon(
-                onPressed: () => widget.onAddTrack(TimelineTrackType.audio),
-                icon: const Icon(Icons.audiotrack_outlined, size: 18),
-                label: const Text('Add Audio Track'),
-              ),
-            ],
+          if (widget.multiTrackEnabled ||
+              widget.tracks[i].type == TimelineTrackType.video)
+            _buildTrackRow(i),
+        if (widget.multiTrackEnabled)
+          // Add track button
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: Row(
+              children: [
+                OutlinedButton.icon(
+                  onPressed: () => widget.onAddTrack(TimelineTrackType.video),
+                  icon: const Icon(Icons.videocam_outlined, size: 18),
+                  label: const Text('Add Video Track'),
+                ),
+                const SizedBox(width: 8),
+                OutlinedButton.icon(
+                  onPressed: () => widget.onAddTrack(TimelineTrackType.audio),
+                  icon: const Icon(Icons.audiotrack_outlined, size: 18),
+                  label: const Text('Add Audio Track'),
+                ),
+              ],
+            ),
           ),
-        ),
       ],
     );
   }
@@ -4307,7 +4835,8 @@ class _MultiTrackTimelineState extends State<_MultiTrackTimeline> {
             index: trackIndex,
             isSelected: isSelected,
             onSelect: () => widget.onTrackSelect(trackIndex),
-            onNameChanged: (name) => widget.onTrackNameChanged(trackIndex, name),
+            onNameChanged: (name) =>
+                widget.onTrackNameChanged(trackIndex, name),
             onMuteToggle: () => widget.onTrackMuteToggle(trackIndex),
             onSoloToggle: () => widget.onTrackSoloToggle(trackIndex),
             onVolumeChanged: (v) => widget.onTrackVolumeChanged(trackIndex, v),
@@ -4329,7 +4858,8 @@ class _MultiTrackTimelineState extends State<_MultiTrackTimeline> {
             scrollController: _trackScrollControllers[trackIndex],
             onClipTap: widget.onClipTap,
             onClipDragStart: widget.onClipDragStart,
-            onReorder: (oldIndex, newIndex) => widget.onClipReorder(trackIndex, oldIndex, newIndex),
+            onReorder: (oldIndex, newIndex) =>
+                widget.onClipReorder(trackIndex, oldIndex, newIndex),
             onRemove: widget.onClipRemove,
             onTrimFocus: widget.onTrimFocus,
             onTrimChanged: widget.onTrimChanged,
