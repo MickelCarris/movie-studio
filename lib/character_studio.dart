@@ -53,7 +53,12 @@ class _CharacterStudioScreenState extends State<CharacterStudioScreen> {
   List<CharacterProfile> _characters = [];
   CharacterProfile? _editing;
   String _genderPresentation = 'Feminine';
-  String? _photoSourcePath;
+  // Existing photo paths from the profile being edited (can be removed).
+  List<String> _existingPhotoPaths = [];
+  // Existing photos the user removed in this edit session.
+  List<String> _removedPhotoPaths = [];
+  // New photo file paths chosen but not yet copied to the repository.
+  List<String> _pendingPhotoPaths = [];
   String? _errorMessage;
   String? _successMessage;
   bool _loading = true;
@@ -83,7 +88,9 @@ class _CharacterStudioScreenState extends State<CharacterStudioScreen> {
 
   void _startNew() {
     _editing = null;
-    _photoSourcePath = null;
+    _existingPhotoPaths = [];
+    _removedPhotoPaths = [];
+    _pendingPhotoPaths = [];
     for (final controller in _controllers.values) {
       controller.clear();
     }
@@ -97,7 +104,9 @@ class _CharacterStudioScreenState extends State<CharacterStudioScreen> {
 
   void _edit(CharacterProfile profile) {
     _editing = profile;
-    _photoSourcePath = null;
+    _existingPhotoPaths = [...profile.referencePhotoPaths];
+    _removedPhotoPaths = [];
+    _pendingPhotoPaths = [];
     for (final entry in _controllers.entries) {
       entry.value.text = switch (entry.key) {
         'name' => profile.name,
@@ -129,7 +138,7 @@ class _CharacterStudioScreenState extends State<CharacterStudioScreen> {
     });
   }
 
-  Future<void> _pickPhoto() async {
+  Future<void> _addPhoto() async {
     try {
       final files = await FilePicker.pickFiles(
         type: FileType.custom,
@@ -137,10 +146,11 @@ class _CharacterStudioScreenState extends State<CharacterStudioScreen> {
       );
       final path = files.isEmpty ? null : files.single.path;
       if (path != null && mounted) {
-        setState(() => _photoSourcePath = path);
+        setState(() => _pendingPhotoPaths = [..._pendingPhotoPaths, path]);
       } else if (files.isNotEmpty && mounted) {
         setState(() {
-          _errorMessage = 'Reference photo storage is currently supported on Windows and Android.';
+          _errorMessage =
+              'Reference photo storage is currently supported on Windows and Android.';
         });
       }
     } catch (_) {
@@ -148,6 +158,19 @@ class _CharacterStudioScreenState extends State<CharacterStudioScreen> {
         setState(() => _errorMessage = 'Could not open the image picker.');
       }
     }
+  }
+
+  void _removeExistingPhoto(String path) {
+    setState(() {
+      _existingPhotoPaths = _existingPhotoPaths.where((p) => p != path).toList();
+      _removedPhotoPaths = [..._removedPhotoPaths, path];
+    });
+  }
+
+  void _removePendingPhoto(String path) {
+    setState(() {
+      _pendingPhotoPaths = _pendingPhotoPaths.where((p) => p != path).toList();
+    });
   }
 
   Future<void> _saveCharacter() async {
@@ -181,8 +204,9 @@ class _CharacterStudioScreenState extends State<CharacterStudioScreen> {
     final costumeVariations = _value('costumeVariations');
     final expressionReferences = _value('expressionReferences');
     final continuityNotes = _value('continuityNotes');
-    final photoSourcePath = _photoSourcePath;
-    final existingPhotoPath = existing?.referencePhotoPath;
+    final pendingPaths = [..._pendingPhotoPaths];
+    final existingPaths = [..._existingPhotoPaths];
+    final removedPaths = [..._removedPhotoPaths];
 
     setState(() {
       _saving = true;
@@ -190,15 +214,25 @@ class _CharacterStudioScreenState extends State<CharacterStudioScreen> {
     });
 
     String? photoOwnerId;
-    String? stagedPhotoPath;
+    final List<String> stagedPhotoPaths = [];
     try {
       final id = existing?.id ?? await _repository.createId();
       photoOwnerId = id;
-      var photoPath = existingPhotoPath;
-      if (photoSourcePath != null) {
-        photoPath = await _repository.saveReferencePhoto(id, photoSourcePath);
-        stagedPhotoPath = photoPath;
+
+      // Copy newly added photos to the repository.
+      final savedPendingPaths = <String>[];
+      for (final sourcePath in pendingPaths) {
+        final savedPath = await _repository.saveReferencePhoto(id, sourcePath);
+        savedPendingPaths.add(savedPath);
+        stagedPhotoPaths.add(savedPath);
       }
+
+      final allPhotoPaths = [...existingPaths, ...savedPendingPaths];
+      final primaryPhoto = allPhotoPaths.isNotEmpty ? allPhotoPaths.first : null;
+      final additional = allPhotoPaths.length > 1
+          ? allPhotoPaths.sublist(1)
+          : const <String>[];
+
       final profile = CharacterProfile(
         id: id,
         name: name,
@@ -212,7 +246,8 @@ class _CharacterStudioScreenState extends State<CharacterStudioScreen> {
         clothing: clothing,
         voiceDescription: voiceDescription,
         background: background,
-        referencePhotoPath: photoPath,
+        referencePhotoPath: primaryPhoto,
+        additionalPhotoPaths: additional,
         motivations: motivations,
         goals: goals,
         characterArc: characterArc,
@@ -221,15 +256,17 @@ class _CharacterStudioScreenState extends State<CharacterStudioScreen> {
         costumeVariations: costumeVariations,
         expressionReferences: expressionReferences,
         continuityNotes: continuityNotes,
+        tag: existing?.tag ?? '',
       );
       await _repository.save(profile);
-      stagedPhotoPath = null;
+      stagedPhotoPaths.clear();
       widget.onCharacterSaved?.call(profile);
-      if (existingPhotoPath != null && existingPhotoPath != photoPath) {
+      // Remove photos the user explicitly deleted in this edit session.
+      for (final path in removedPaths) {
         try {
-          await _repository.deleteReferencePhoto(id, existingPhotoPath);
+          await _repository.deleteReferencePhoto(id, path);
         } catch (error, stackTrace) {
-          debugPrint('Could not remove the replaced character photo: $error');
+          debugPrint('Could not remove a character photo: $error');
           debugPrintStack(stackTrace: stackTrace);
         }
       }
@@ -249,14 +286,16 @@ class _CharacterStudioScreenState extends State<CharacterStudioScreen> {
       _message('Character saved to your library.');
     } catch (error, stackTrace) {
       debugPrint('Could not save character profile: $error\n$stackTrace');
-      if (stagedPhotoPath != null && photoOwnerId != null) {
-        try {
-          await _repository.deleteReferencePhoto(photoOwnerId, stagedPhotoPath);
-        } catch (cleanupError, cleanupStackTrace) {
-          debugPrint(
-            'Could not remove an uncommitted character photo: $cleanupError',
-          );
-          debugPrintStack(stackTrace: cleanupStackTrace);
+      if (stagedPhotoPaths.isNotEmpty && photoOwnerId != null) {
+        for (final path in stagedPhotoPaths) {
+          try {
+            await _repository.deleteReferencePhoto(photoOwnerId, path);
+          } catch (cleanupError, cleanupStackTrace) {
+            debugPrint(
+              'Could not remove an uncommitted character photo: $cleanupError',
+            );
+            debugPrintStack(stackTrace: cleanupStackTrace);
+          }
         }
       }
       if (mounted) {
@@ -794,22 +833,98 @@ class _CharacterStudioScreenState extends State<CharacterStudioScreen> {
     ),
   );
 
-  Widget _photoPicker() => Padding(
-    padding: const EdgeInsets.only(bottom: 12),
-    child: OutlinedButton.icon(
-      onPressed: _saving ? null : _pickPhoto,
-      icon: const Icon(Icons.add_photo_alternate_outlined),
-      label: Text(
-        _photoSourcePath == null && _editing?.referencePhotoPath == null
-            ? 'Add reference photo (JPG, PNG, WEBP · max 10 MB)'
-            : 'Choose a different reference photo',
+  Widget _photoPicker() {
+    final allPaths = [..._existingPhotoPaths, ..._pendingPhotoPaths];
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (allPaths.isNotEmpty) ...[
+            const Text(
+              'REFERENCE PHOTOS',
+              style: TextStyle(
+                color: _gold,
+                fontSize: 10,
+                letterSpacing: 1.2,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final path in _existingPhotoPaths)
+                  _photoChip(path, () => _removeExistingPhoto(path)),
+                for (final path in _pendingPhotoPaths)
+                  _photoChip(
+                    path,
+                    () => _removePendingPhoto(path),
+                    isPending: true,
+                  ),
+              ],
+            ),
+            const SizedBox(height: 8),
+          ],
+          OutlinedButton.icon(
+            onPressed: _saving ? null : _addPhoto,
+            icon: const Icon(Icons.add_photo_alternate_outlined),
+            label: const Text('Add reference photo (JPG, PNG, WEBP · max 10 MB)'),
+            style: OutlinedButton.styleFrom(
+              foregroundColor: _gold,
+              padding: const EdgeInsets.all(14),
+            ),
+          ),
+        ],
       ),
-      style: OutlinedButton.styleFrom(
-        foregroundColor: _gold,
-        padding: const EdgeInsets.all(14),
+    );
+  }
+
+  Widget _photoChip(
+    String path,
+    VoidCallback onRemove, {
+    bool isPending = false,
+  }) {
+    final filename = path.split(RegExp(r'[/\\]')).last;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: isPending
+            ? _gold.withValues(alpha: .10)
+            : Colors.white.withValues(alpha: .07),
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(
+          color: isPending ? _gold.withValues(alpha: .4) : const Color(0xFF2A2A34),
+        ),
       ),
-    ),
-  );
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.image_outlined, size: 14, color: isPending ? _gold : _muted),
+          const SizedBox(width: 6),
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 160),
+            child: Text(
+              filename,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 11,
+                color: isPending ? _gold : Colors.white70,
+              ),
+            ),
+          ),
+          const SizedBox(width: 6),
+          InkWell(
+            onTap: _saving ? null : onRemove,
+            borderRadius: BorderRadius.circular(10),
+            child: const Icon(Icons.close, size: 14, color: Colors.white38),
+          ),
+        ],
+      ),
+    );
+  }
 
   Widget _photoAvatar(String? path) => characterPhoto(path);
 
@@ -891,8 +1006,12 @@ class _CharacterDetailsDialog extends StatelessWidget {
               _detail('EXPRESSION REFERENCES', profile.expressionReferences),
             if (profile.continuityNotes.isNotEmpty)
               _detail('CONTINUITY NOTES', profile.continuityNotes),
-            if (profile.referencePhotoPath != null)
-              _detail('REFERENCE PHOTO', profile.referencePhotoPath!),
+            _detail('CHARACTER SHEET', profile.characterSheet),
+            if (profile.referencePhotoPaths.isNotEmpty)
+              _detail(
+                'REFERENCE PHOTOS',
+                profile.referencePhotoPaths.join('\n'),
+              ),
             const Text(
               'These are reusable text assets; no image has been generated.',
               style: TextStyle(color: _muted),

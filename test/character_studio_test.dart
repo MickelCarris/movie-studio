@@ -383,6 +383,95 @@ void main() {
       findsOneWidget,
     );
   });
+
+  // Stage A: multiple reference photos
+  test('referencePhotoPaths includes primary and additional photos', () {
+    final p = _profile().copyWith(
+      referencePhotoPath: '/photos/main.jpg',
+      additionalPhotoPaths: ['/photos/b.jpg', '/photos/c.jpg'],
+    );
+    expect(p.referencePhotoPaths, ['/photos/main.jpg', '/photos/b.jpg', '/photos/c.jpg']);
+  });
+
+  test('referencePhotoPaths omits null primary photo', () {
+    final p = _profile().copyWith(
+      additionalPhotoPaths: ['/photos/only.jpg'],
+    );
+    expect(p.referencePhotoPaths, ['/photos/only.jpg']);
+  });
+
+  test('referencePhotoPaths is empty when no photos', () {
+    expect(_profile().referencePhotoPaths, isEmpty);
+  });
+
+  test('copyWith(referencePhotoPaths:) sets primary and additional', () {
+    final p = _profile().copyWith(
+      referencePhotoPaths: ['/a.jpg', '/b.jpg', '/c.jpg'],
+    );
+    expect(p.referencePhotoPath, '/a.jpg');
+    expect(p.additionalPhotoPaths, ['/b.jpg', '/c.jpg']);
+  });
+
+  test('copyWith(referencePhotoPaths:[]) clears all photos', () {
+    final p = _profile()
+        .copyWith(referencePhotoPath: '/x.jpg', additionalPhotoPaths: ['/y.jpg'])
+        .copyWith(referencePhotoPaths: [], clearReferencePhoto: true);
+    expect(p.referencePhotoPaths, isEmpty);
+  });
+
+  test('toJson and fromJson round-trips additionalPhotoPaths', () {
+    final p = _profile().copyWith(
+      referencePhotoPath: '/a.jpg',
+      additionalPhotoPaths: ['/b.jpg', '/c.jpg'],
+      tag: 'Sample',
+    );
+    final json = p.toJson();
+    final loaded = CharacterProfile.fromJson(json);
+    expect(loaded.referencePhotoPath, '/a.jpg');
+    expect(loaded.additionalPhotoPaths, ['/b.jpg', '/c.jpg']);
+    expect(loaded.tag, 'Sample');
+  });
+
+  // Stage B: character sheet
+  test('characterSheet includes name, age, gender, role and appearance', () {
+    final sheet = _profile().characterSheet;
+    expect(sheet, contains('Mara Venn'));
+    expect(sheet, contains('34'));
+    expect(sheet, contains('Feminine'));
+    expect(sheet, contains('Reluctant detective'));
+    expect(sheet, contains('Tall with a silver braid'));
+  });
+
+  test('characterSheet includes outfit, hair, personality and voice when set', () {
+    final sheet = _profile().characterSheet;
+    expect(sheet, contains('Weathered navy coat'));
+    expect(sheet, contains('Long silver braid'));
+    expect(sheet, contains('Observant, guarded'));
+    expect(sheet, contains('Low, measured voice'));
+  });
+
+  test('characterSheet omits empty optional fields', () {
+    final p = const CharacterProfile(
+      id: 'x',
+      name: 'Leo',
+      age: '25',
+      genderPresentation: 'Masculine',
+      storyRole: '',
+      personality: '',
+      appearance: 'Stocky',
+      faceDetails: '',
+      hairstyle: '',
+      clothing: '',
+      voiceDescription: '',
+      background: '',
+    );
+    final sheet = p.characterSheet;
+    expect(sheet, contains('Leo'));
+    expect(sheet, isNot(contains('Outfit:')));
+    expect(sheet, isNot(contains('Hair:')));
+    expect(sheet, isNot(contains('Personality:')));
+    expect(sheet, isNot(contains('Voice:')));
+  });
 }
 
 Future<void> _openNewProfile(

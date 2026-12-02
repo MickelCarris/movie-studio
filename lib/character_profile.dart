@@ -13,6 +13,7 @@ class CharacterProfile {
     required this.voiceDescription,
     required this.background,
     this.referencePhotoPath,
+    this.additionalPhotoPaths = const [],
     this.motivations = '',
     this.goals = '',
     this.characterArc = '',
@@ -21,6 +22,7 @@ class CharacterProfile {
     this.costumeVariations = '',
     this.expressionReferences = '',
     this.continuityNotes = '',
+    this.tag = '',
   });
 
   final String id;
@@ -36,6 +38,8 @@ class CharacterProfile {
   final String voiceDescription;
   final String background;
   final String? referencePhotoPath;
+  // Additional reference photos beyond the primary one.
+  final List<String> additionalPhotoPaths;
   final String motivations;
   final String goals;
   final String characterArc;
@@ -44,6 +48,29 @@ class CharacterProfile {
   final String costumeVariations;
   final String expressionReferences;
   final String continuityNotes;
+  // 'Sample' for built-in sample characters; empty for user-created ones.
+  final String tag;
+
+  /// All reference photos: primary first, then additional ones.
+  List<String> get referencePhotoPaths => [
+    ?referencePhotoPath,
+    ...additionalPhotoPaths,
+  ];
+
+  /// Compact character sheet for shot prompts and render packages.
+  /// Covers appearance, outfit, age, personality and voice.
+  String get characterSheet {
+    final parts = [
+      '$name ($age, $genderPresentation)',
+      if (storyRole.isNotEmpty) storyRole,
+      'Appearance: $appearance',
+      if (clothing.isNotEmpty) 'Outfit: $clothing',
+      if (hairstyle.isNotEmpty) 'Hair: $hairstyle',
+      if (personality.isNotEmpty) 'Personality: $personality',
+      if (voiceDescription.isNotEmpty) 'Voice: $voiceDescription',
+    ];
+    return parts.join('. ');
+  }
 
   String get visualDescription => [
     '$name is a $age-year-old $genderPresentation, portrayed as $storyRole.',
@@ -84,6 +111,9 @@ class CharacterProfile {
     String? voiceDescription,
     String? background,
     String? referencePhotoPath,
+    List<String>? additionalPhotoPaths,
+    // Convenience: set the full list (primary = first, rest = additional).
+    List<String>? referencePhotoPaths,
     String? motivations,
     String? goals,
     String? characterArc,
@@ -93,31 +123,49 @@ class CharacterProfile {
     String? expressionReferences,
     String? continuityNotes,
     bool clearReferencePhoto = false,
-  }) => CharacterProfile(
-    id: id,
-    name: name ?? this.name,
-    age: age ?? this.age,
-    genderPresentation: genderPresentation ?? this.genderPresentation,
-    storyRole: storyRole ?? this.storyRole,
-    personality: personality ?? this.personality,
-    appearance: appearance ?? this.appearance,
-    faceDetails: faceDetails ?? this.faceDetails,
-    hairstyle: hairstyle ?? this.hairstyle,
-    clothing: clothing ?? this.clothing,
-    voiceDescription: voiceDescription ?? this.voiceDescription,
-    background: background ?? this.background,
-    referencePhotoPath: clearReferencePhoto
-        ? null
-        : referencePhotoPath ?? this.referencePhotoPath,
-    motivations: motivations ?? this.motivations,
-    goals: goals ?? this.goals,
-    characterArc: characterArc ?? this.characterArc,
-    relationships: relationships ?? this.relationships,
-    dialogueStyle: dialogueStyle ?? this.dialogueStyle,
-    costumeVariations: costumeVariations ?? this.costumeVariations,
-    expressionReferences: expressionReferences ?? this.expressionReferences,
-    continuityNotes: continuityNotes ?? this.continuityNotes,
-  );
+    String? tag,
+  }) {
+    final String? newPrimary;
+    final List<String> newAdditional;
+    if (clearReferencePhoto) {
+      newPrimary = null;
+      newAdditional = const [];
+    } else if (referencePhotoPaths != null) {
+      newPrimary =
+          referencePhotoPaths.isNotEmpty ? referencePhotoPaths.first : null;
+      newAdditional = referencePhotoPaths.length > 1
+          ? referencePhotoPaths.sublist(1)
+          : const [];
+    } else {
+      newPrimary = referencePhotoPath ?? this.referencePhotoPath;
+      newAdditional = additionalPhotoPaths ?? this.additionalPhotoPaths;
+    }
+    return CharacterProfile(
+      id: id,
+      name: name ?? this.name,
+      age: age ?? this.age,
+      genderPresentation: genderPresentation ?? this.genderPresentation,
+      storyRole: storyRole ?? this.storyRole,
+      personality: personality ?? this.personality,
+      appearance: appearance ?? this.appearance,
+      faceDetails: faceDetails ?? this.faceDetails,
+      hairstyle: hairstyle ?? this.hairstyle,
+      clothing: clothing ?? this.clothing,
+      voiceDescription: voiceDescription ?? this.voiceDescription,
+      background: background ?? this.background,
+      referencePhotoPath: newPrimary,
+      additionalPhotoPaths: newAdditional,
+      motivations: motivations ?? this.motivations,
+      goals: goals ?? this.goals,
+      characterArc: characterArc ?? this.characterArc,
+      relationships: relationships ?? this.relationships,
+      dialogueStyle: dialogueStyle ?? this.dialogueStyle,
+      costumeVariations: costumeVariations ?? this.costumeVariations,
+      expressionReferences: expressionReferences ?? this.expressionReferences,
+      continuityNotes: continuityNotes ?? this.continuityNotes,
+      tag: tag ?? this.tag,
+    );
+  }
 
   Map<String, Object?> toJson() => {
     'id': id,
@@ -133,6 +181,8 @@ class CharacterProfile {
     'voiceDescription': voiceDescription,
     'background': background,
     'referencePhotoPath': referencePhotoPath,
+    if (additionalPhotoPaths.isNotEmpty)
+      'additionalPhotoPaths': additionalPhotoPaths,
     'motivations': motivations,
     'goals': goals,
     'characterArc': characterArc,
@@ -141,6 +191,7 @@ class CharacterProfile {
     'costumeVariations': costumeVariations,
     'expressionReferences': expressionReferences,
     'continuityNotes': continuityNotes,
+    if (tag.isNotEmpty) 'tag': tag,
   };
 
   factory CharacterProfile.fromJson(Map<String, Object?> json) =>
@@ -158,6 +209,11 @@ class CharacterProfile {
         voiceDescription: json['voiceDescription']! as String,
         background: json['background']! as String,
         referencePhotoPath: json['referencePhotoPath'] as String?,
+        additionalPhotoPaths:
+            (json['additionalPhotoPaths'] as List?)
+                ?.whereType<String>()
+                .toList() ??
+            const [],
         motivations: json['motivations'] as String? ?? '',
         goals: json['goals'] as String? ?? '',
         characterArc: json['characterArc'] as String? ?? '',
@@ -166,5 +222,6 @@ class CharacterProfile {
         costumeVariations: json['costumeVariations'] as String? ?? '',
         expressionReferences: json['expressionReferences'] as String? ?? '',
         continuityNotes: json['continuityNotes'] as String? ?? '',
+        tag: json['tag'] as String? ?? '',
       );
 }
