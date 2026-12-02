@@ -179,9 +179,9 @@ them in shells started earlier. Backend temp: `D:\movie_studio\temp`
   (that one passes in Chrome); `flutter analyze` 0 errors/warnings, 19 infos;
   `flutter build web` OK. Laptop checks still to do: `LAPTOP_TEST.md`.
 - 2026-12-02 laptop (feature/character-studio): backend **149** (12 skipped —
-  Whisper/Ollama); Flutter **150** + 1 skipped, **2 failing** (widget_test.dart —
-  dashboard redesign in b4d4735 broke "WELCOME TO YOUR STUDIO" / "Create New Movie"
-  expectations; decision pending on whether to revert or update tests).
+  Whisper/Ollama); Flutter **152** + 1 skipped, 0 failing.
+  Dashboard redesigned 2026-12-02 (b4d4735), approved by the user.
+  Scene Director, Blender and VFX screens live in lib/main.dart.
 
 ## Cloud development (Claude Code on the web)
 **Rule: cloud = code and mocked tests; laptop = final tests with the real
