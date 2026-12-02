@@ -178,6 +178,10 @@ them in shells started earlier. Backend temp: `D:\movie_studio\temp`
   real Ubuntu FFmpeg (2 Whisper tests skipped); Flutter **146** + 1 skipped
   (that one passes in Chrome); `flutter analyze` 0 errors/warnings, 19 infos;
   `flutter build web` OK. Laptop checks still to do: `LAPTOP_TEST.md`.
+- 2026-12-02 laptop (feature/character-studio): backend **149** (12 skipped —
+  Whisper/Ollama); Flutter **150** + 1 skipped, **2 failing** (widget_test.dart —
+  dashboard redesign in b4d4735 broke "WELCOME TO YOUR STUDIO" / "Create New Movie"
+  expectations; decision pending on whether to revert or update tests).
 
 ## Cloud development (Claude Code on the web)
 **Rule: cloud = code and mocked tests; laptop = final tests with the real
