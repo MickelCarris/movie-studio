@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:movie_studio/character_avatars.dart';
 import 'package:movie_studio/character_studio.dart';
 import 'package:movie_studio/character_profile.dart';
 import 'package:movie_studio/character_repository.dart';
@@ -155,7 +156,12 @@ void main() {
 
   testWidgets('validates required fields before saving', (tester) async {
     await tester.pumpWidget(
-      MaterialApp(home: CharacterStudioScreen(repository: repository)),
+      MaterialApp(
+        home: CharacterStudioScreen(
+          repository: repository,
+          seedSamplesForTesting: false,
+        ),
+      ),
     );
     await tester.pump(const Duration(milliseconds: 100));
     await tester.tap(find.text('New Character'));
@@ -223,7 +229,12 @@ void main() {
     final original = _profile();
     final memoryRepository = _MemoryRepository()..savedProfiles.add(original);
     await tester.pumpWidget(
-      MaterialApp(home: CharacterStudioScreen(repository: memoryRepository)),
+      MaterialApp(
+        home: CharacterStudioScreen(
+          repository: memoryRepository,
+          seedSamplesForTesting: false,
+        ),
+      ),
     );
     await tester.pump(const Duration(milliseconds: 100));
     await tester.pump();
@@ -384,6 +395,94 @@ void main() {
     );
   });
 
+  // Stage F: sample characters
+  testWidgets('sample characters seed an empty library on first load', (tester) async {
+    final emptyRepo = _MemoryRepository();
+    await tester.pumpWidget(
+      MaterialApp(home: CharacterStudioScreen(repository: emptyRepo)),
+    );
+    await tester.pump(const Duration(milliseconds: 200));
+    await tester.pump();
+
+    expect(find.text('Zara Voss'), findsOneWidget);
+    expect(find.text('Callum Maris'), findsOneWidget);
+    expect(find.text('Unit 7 (Sev)'), findsOneWidget);
+    expect(find.text('Tomás Reyes'), findsOneWidget);
+    expect(emptyRepo.savedProfiles, hasLength(4));
+    expect(emptyRepo.savedProfiles.every((p) => p.tag == 'Sample'), isTrue);
+  });
+
+  testWidgets('sample characters do not seed when the library already has profiles', (tester) async {
+    final repo = _MemoryRepository()..savedProfiles.add(_profile());
+    await tester.pumpWidget(
+      MaterialApp(home: CharacterStudioScreen(repository: repo)),
+    );
+    await tester.pump(const Duration(milliseconds: 200));
+    await tester.pump();
+
+    expect(find.text('Zara Voss'), findsNothing);
+    expect(find.text('Mara Venn'), findsOneWidget);
+    expect(repo.savedProfiles, hasLength(1));
+  });
+
+  testWidgets('samples do not duplicate if library is loaded twice', (tester) async {
+    final emptyRepo = _MemoryRepository();
+    await tester.pumpWidget(
+      MaterialApp(home: CharacterStudioScreen(repository: emptyRepo)),
+    );
+    await tester.pump(const Duration(milliseconds: 200));
+    await tester.pump();
+
+    expect(emptyRepo.savedProfiles, hasLength(4));
+    // A second screen instance with the same (now populated) repository.
+    final key = GlobalKey<State>();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: CharacterStudioScreen(key: key, repository: emptyRepo),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 200));
+    await tester.pump();
+
+    // Still 4 — not 8.
+    expect(emptyRepo.savedProfiles, hasLength(4));
+  });
+
+  testWidgets('a sample character can be deleted', (tester) async {
+    final emptyRepo = _MemoryRepository();
+    await tester.pumpWidget(
+      MaterialApp(home: CharacterStudioScreen(repository: emptyRepo)),
+    );
+    await tester.pump(const Duration(milliseconds: 200));
+    await tester.pump();
+
+    expect(emptyRepo.savedProfiles, hasLength(4));
+
+    // Open popup menu for the Callum Maris card and tap Delete.
+    final card = find.ancestor(
+      of: find.text('Callum Maris'),
+      matching: find.byType(Card),
+    );
+    await tester.tap(
+      find.descendant(of: card, matching: find.byType(PopupMenuButton<String>)),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Delete'));
+    await tester.pumpAndSettle();
+    // Confirm dialog: tap the Delete button (not Cancel).
+    await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Callum Maris'), findsNothing);
+    expect(emptyRepo.savedProfiles, hasLength(3));
+  });
+
+  test('kSampleCharacters has 4 entries all tagged Sample', () {
+    expect(kSampleCharacters, hasLength(4));
+    expect(kSampleCharacters.every((p) => p.tag == 'Sample'), isTrue);
+    expect(kSampleCharacters.map((p) => p.id).toSet(), hasLength(4));
+  });
+
   // Stage A: multiple reference photos
   test('referencePhotoPaths includes primary and additional photos', () {
     final p = _profile().copyWith(
@@ -479,7 +578,12 @@ Future<void> _openNewProfile(
   CharacterRepository repository,
 ) async {
   await tester.pumpWidget(
-    MaterialApp(home: CharacterStudioScreen(repository: repository)),
+    MaterialApp(
+      home: CharacterStudioScreen(
+        repository: repository,
+        seedSamplesForTesting: false,
+      ),
+    ),
   );
   await tester.pump(const Duration(milliseconds: 100));
   await tester.pump();
@@ -548,6 +652,11 @@ class _MemoryRepository extends CharacterRepository {
   void _upsert(CharacterProfile profile) {
     savedProfiles.removeWhere((item) => item.id == profile.id);
     savedProfiles.insert(0, profile);
+  }
+
+  @override
+  Future<void> delete(String id) async {
+    savedProfiles.removeWhere((item) => item.id == id);
   }
 }
 

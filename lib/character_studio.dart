@@ -1,6 +1,7 @@
 import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'character_avatars.dart';
 import 'character_profile.dart';
 import 'character_photo.dart';
 import 'character_repository.dart';
@@ -15,11 +16,14 @@ class CharacterStudioScreen extends StatefulWidget {
     super.key,
     this.repository,
     this.onCharacterSaved,
+    this.seedSamplesForTesting = true,
   });
 
   @visibleForTesting
   final CharacterRepository? repository;
   final void Function(CharacterProfile profile)? onCharacterSaved;
+  @visibleForTesting
+  final bool seedSamplesForTesting;
 
   @override
   State<CharacterStudioScreen> createState() => _CharacterStudioScreenState();
@@ -73,7 +77,14 @@ class _CharacterStudioScreenState extends State<CharacterStudioScreen> {
 
   Future<void> _loadCharacters() async {
     try {
-      final characters = await _repository.loadAll();
+      var characters = await _repository.loadAll();
+      if (characters.isEmpty && widget.seedSamplesForTesting) {
+        // Seed sample characters on first run (or after all are deleted).
+        for (final sample in kSampleCharacters) {
+          await _repository.save(sample);
+        }
+        characters = await _repository.loadAll();
+      }
       if (mounted) setState(() => _characters = characters);
     } catch (_) {
       if (mounted) {
@@ -565,7 +576,9 @@ class _CharacterStudioScreenState extends State<CharacterStudioScreen> {
     ),
     child: ListTile(
       contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      leading: _photoAvatar(profile.referencePhotoPath),
+      leading: profile.tag == 'Sample'
+          ? characterAvatar(profile, size: 48)
+          : _photoAvatar(profile.referencePhotoPath),
       title: Text(
         profile.name,
         style: const TextStyle(fontWeight: FontWeight.bold),
@@ -983,11 +996,49 @@ class _CharacterDetailsDialog extends StatelessWidget {
     backgroundColor: _panel,
     title: Text(profile.name),
     content: SizedBox(
-      width: 600,
+      width: 680,
       child: SingleChildScrollView(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            // Avatar + character sheet + 3D model (side by side)
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                characterAvatar(profile, size: 80),
+                const SizedBox(width: 16),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      _detail('CHARACTER SHEET', profile.characterSheet),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 6,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: .05),
+                          borderRadius: BorderRadius.circular(6),
+                          border: Border.all(
+                            color: Colors.white.withValues(alpha: .10),
+                          ),
+                        ),
+                        child: const Text(
+                          '3D model: not available yet (blocked)',
+                          style: TextStyle(
+                            color: _muted,
+                            fontSize: 11,
+                            fontStyle: FontStyle.italic,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
             _detail('STABLE CHARACTER ID', profile.id),
             _detail('VISUAL CHARACTER DESCRIPTION', profile.visualDescription),
             _detail('IMAGE-GENERATION PROMPT', profile.imagePrompt),
@@ -1006,16 +1057,16 @@ class _CharacterDetailsDialog extends StatelessWidget {
               _detail('EXPRESSION REFERENCES', profile.expressionReferences),
             if (profile.continuityNotes.isNotEmpty)
               _detail('CONTINUITY NOTES', profile.continuityNotes),
-            _detail('CHARACTER SHEET', profile.characterSheet),
             if (profile.referencePhotoPaths.isNotEmpty)
               _detail(
                 'REFERENCE PHOTOS',
                 profile.referencePhotoPaths.join('\n'),
               ),
-            const Text(
-              'These are reusable text assets; no image has been generated.',
-              style: TextStyle(color: _muted),
-            ),
+            if (profile.tag.isEmpty)
+              const Text(
+                'These are reusable text assets; no image has been generated.',
+                style: TextStyle(color: _muted),
+              ),
           ],
         ),
       ),
