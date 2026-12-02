@@ -35,6 +35,42 @@ enum TimelineTrackType { video, audio }
 
 enum MediaLibraryWorkspaceMode { legacy, editor, media, audio }
 
+/// For each shot that has no characters yet, fill them from the matching scene.
+List<BrainShot> enrichShotsWithSceneCharacters(
+  List<BrainShot> shots,
+  List<ScenePlanningSnapshot> scenes,
+) {
+  final sceneCharacters = {
+    for (final s in scenes) s.title.toLowerCase(): s.characterNames,
+  };
+  return shots.map((shot) {
+    if (shot.characters.isNotEmpty) return shot;
+    final sceneChars = sceneCharacters[shot.scene.toLowerCase()] ?? const [];
+    if (sceneChars.isEmpty) return shot;
+    return BrainShot(
+      number: shot.number,
+      scene: shot.scene,
+      description: shot.description,
+      camera: shot.camera,
+      durationSeconds: shot.durationSeconds,
+      characters: sceneChars,
+    );
+  }).toList();
+}
+
+/// Build a name → characterSheet map for every character referenced in the shots.
+Map<String, String> buildCharacterSheets(
+  List<BrainShot> shots,
+  List<CharacterProfile> profiles,
+) {
+  final allNames = {for (final shot in shots) ...shot.characters};
+  final byName = {for (final p in profiles) p.name: p};
+  return {
+    for (final name in allNames)
+      if (byName.containsKey(name)) name: byName[name]!.characterSheet,
+  };
+}
+
 class _TimelineTrack {
   _TimelineTrack({
     required this.id,
@@ -2380,13 +2416,21 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
     if (_renderBusy || _shotList.isEmpty) return;
     setState(() => _renderBusy = true);
     try {
+      final enrichedShots = enrichShotsWithSceneCharacters(
+        _shotList, _projectContext.scenes,
+      );
+      final characterSheets = buildCharacterSheets(
+        enrichedShots, _characterRepositoryCharacters,
+      );
+
       final response = await _client
           .post(
             ApiConfig.renderPackagesUri,
             headers: const {'Content-Type': 'application/json'},
             body: jsonEncode({
               'title': _projectContext.projectName ?? 'Untitled Movie',
-              'shots': _shotList.map((s) => s.toJson()).toList(),
+              'shots': enrichedShots.map((s) => s.toJson()).toList(),
+              if (characterSheets.isNotEmpty) 'character_sheets': characterSheets,
             }),
           )
           .timeout(const Duration(seconds: 30));

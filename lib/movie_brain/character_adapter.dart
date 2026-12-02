@@ -116,22 +116,49 @@ class CharacterAdapter extends BrainCapabilityAdapter {
           message: 'Character "${step.name}" not found in the library.',
         );
       }
-      final updated = existing.copyWith(
-        storyRole: step.newRole ?? existing.storyRole,
-        background: step.editDescription != null
-            ? '${existing.background}\n${step.editDescription}'.trim()
-            : existing.background,
-      );
+      final field = step.field ?? '';
+      final newValue = step.newValue ?? '';
+      if (field.isEmpty || newValue.isEmpty) {
+        return BrainStepResult(
+          stepId: step.id,
+          status: ExecutionStatus.failed,
+          message: 'No field or value specified for edit.',
+        );
+      }
+      final CharacterProfile updated;
+      switch (field) {
+        case 'appearance':
+          updated = existing.copyWith(appearance: newValue);
+        case 'hairstyle':
+          updated = existing.copyWith(hairstyle: newValue);
+        case 'clothing':
+          updated = existing.copyWith(clothing: newValue);
+        case 'personality':
+          updated = existing.copyWith(personality: newValue);
+        case 'voiceDescription':
+          updated = existing.copyWith(voiceDescription: newValue);
+        case 'storyRole':
+          updated = existing.copyWith(storyRole: newValue);
+        case 'age':
+          updated = existing.copyWith(age: newValue);
+        default:
+          return BrainStepResult(
+            stepId: step.id,
+            status: ExecutionStatus.failed,
+            message: 'Unknown field "$field".',
+          );
+      }
       await repository.save(updated);
       onCharacterCreated(updated);
       return BrainStepResult(
         stepId: step.id,
         status: ExecutionStatus.completed,
-        message: 'Character "${updated.name}" updated.',
+        message: 'Character "${updated.name}" updated ($field).',
         data: {
           'action': 'editCharacter',
           'characterId': updated.id,
           'name': updated.name,
+          'field': field,
         },
       );
     } on Exception catch (error) {

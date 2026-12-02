@@ -531,6 +531,32 @@ void main() {
     expect(loaded.tag, 'Sample');
   });
 
+  // Task 5: cross-language fixture — must match _FIXTURE_PROFILE / _FIXTURE_SHEET in
+  // backend/test_cloud_render.py so that Dart and Python produce identical text.
+  test('characterSheet matches Python character_sheet() for shared fixture', () {
+    const p = CharacterProfile(
+      id: 'fixture',
+      name: 'Zara Voss',
+      age: '28',
+      genderPresentation: 'Feminine',
+      storyRole: 'Pilot',
+      appearance: 'Athletic build, sharp eyes',
+      faceDetails: '',
+      hairstyle: 'Short bob',
+      clothing: 'Flight suit',
+      personality: 'Brave and decisive',
+      voiceDescription: 'Firm and clear',
+      background: '',
+    );
+    expect(
+      p.characterSheet,
+      'Zara Voss (28, Feminine). Pilot. '
+      'Appearance: Athletic build, sharp eyes. '
+      'Outfit: Flight suit. Hair: Short bob. '
+      'Personality: Brave and decisive. Voice: Firm and clear',
+    );
+  });
+
   // Stage B: character sheet
   test('characterSheet includes name, age, gender, role and appearance', () {
     final sheet = _profile().characterSheet;

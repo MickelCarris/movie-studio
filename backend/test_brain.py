@@ -410,9 +410,14 @@ class CharacterSheetTests(unittest.TestCase):
 
     def test_valid_actions_include_edit_and_scene(self):
         c = brain.BrainContext.model_validate({**CONTEXT, "scenes": ["Harbour at dawn"]})
-        result = brain.validate_action(brain.BrainAction(action="edit_character", name="Maya", description="more confident"), c)
+        result = brain.validate_action(
+            brain.BrainAction(action="edit_character", name="Maya", field="personality", new_value="confident"),
+            c,
+        )
         self.assertEqual(result.action, "edit_character")
         self.assertEqual(result.name, "Maya")
+        self.assertEqual(result.field, "personality")
+        self.assertEqual(result.new_value, "confident")
 
     def test_edit_character_unknown_name_asks(self):
         result = brain.validate_action(brain.BrainAction(action="edit_character", name="Zara"), ctx())
@@ -427,9 +432,35 @@ class CharacterSheetTests(unittest.TestCase):
 
     def test_edit_character_partial_name_resolves(self):
         c = brain.BrainContext.model_validate({**CONTEXT, "characters": ["Maya Chen"]})
-        result = brain.validate_action(brain.BrainAction(action="edit_character", name="maya"), c)
+        result = brain.validate_action(
+            brain.BrainAction(action="edit_character", name="maya", field="age", new_value="30"),
+            c,
+        )
         self.assertEqual(result.action, "edit_character")
         self.assertEqual(result.name, "Maya Chen")
+
+    def test_edit_character_no_field_asks(self):
+        result = brain.validate_action(
+            brain.BrainAction(action="edit_character", name="Maya"), ctx()
+        )
+        self.assertEqual(result.action, "clarify")
+        self.assertIn("field", result.question.lower())
+
+    def test_edit_character_unknown_field_asks(self):
+        result = brain.validate_action(
+            brain.BrainAction(action="edit_character", name="Maya", field="shoes", new_value="red boots"),
+            ctx(),
+        )
+        self.assertEqual(result.action, "clarify")
+        self.assertIn("shoes", result.question)
+
+    def test_edit_character_no_new_value_asks(self):
+        result = brain.validate_action(
+            brain.BrainAction(action="edit_character", name="Maya", field="clothing"),
+            ctx(),
+        )
+        self.assertEqual(result.action, "clarify")
+        self.assertIn("clothing", result.question.lower())
 
     def test_add_character_to_scene_valid(self):
         c = brain.BrainContext.model_validate({**CONTEXT, "scenes": ["Harbour at dawn"]})
@@ -464,11 +495,14 @@ class CharacterSheetTests(unittest.TestCase):
 
     @patch("backend.brain.httpx.post")
     def test_edit_character_action_returned_by_interpret(self, post):
-        post.return_value = ollama_reply([{"action": "edit_character", "name": "Maya", "description": "more serious"}])
+        post.return_value = ollama_reply([
+            {"action": "edit_character", "name": "Maya", "field": "personality", "new_value": "serious"}
+        ])
         c = brain.BrainContext.model_validate(CONTEXT)
         result = brain.interpret(brain.InterpretRequest(text="make Maya more serious", context=c))
         self.assertEqual(result["actions"][0]["action"], "edit_character")
         self.assertEqual(result["actions"][0]["name"], "Maya")
+        self.assertEqual(result["actions"][0]["field"], "personality")
 
     @patch("backend.brain.httpx.post")
     def test_add_character_to_scene_returned_by_interpret(self, post):

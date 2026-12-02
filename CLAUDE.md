@@ -186,6 +186,11 @@ them in shells started earlier. Backend temp: `D:\movie_studio\temp`
   (12 skipped — Whisper/Ollama); Flutter **166** + 1 skipped, 0 failing.
   `flutter analyze` 0 errors/0 warnings (24 infos, all pre-existing).
   Laptop checks still to do: `LAPTOP_TEST.md`.
+- 2026-12-03 laptop (character-studio-2, Tasks 1–5): backend **168**
+  (12 skipped — Whisper/Ollama); Flutter **171** + 1 skipped, 0 failing.
+  edit_character now field-based; character sheets wired into render packages;
+  cross-language fixture test; _match_name helper deduplication.
+  Laptop checks still to do: `LAPTOP_TEST.md`.
 
 ## Cloud development (Claude Code on the web)
 **Rule: cloud = code and mocked tests; laptop = final tests with the real

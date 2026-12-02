@@ -88,26 +88,26 @@ sentences changed.
 
 ## 3b. Live check: edit_character and add_character_to_scene (10 min)
 
-These two new actions (Stages A–D, branch `character-studio-2`) have only been
-tested with mocked AI. Run the real Ollama check to verify the model produces
-them correctly.
+These two actions have only been tested with mocked AI. Run the real Ollama check
+to verify the model produces them correctly with the new field-based `edit_character`.
 
 Start Ollama (`ollama serve`), open **Character Studio** and create a character
 called **Maya**, then switch to **Scene Director** and add a scene called
 **Harbour at dawn**.
 
-Now open **Movie Brain** (from the editor or from the bottom sheet) and type
-each sentence. Check the plan that appears before confirming anything:
+Now open **Movie Brain** and type each sentence. Check the plan before confirming:
 
 | # | Type this | Expected plan step |
 |---|---|---|
-| 1 | make Maya more mysterious | `edit_character`, name `Maya`, description contains "mysterious" |
-| 2 | add Maya to the Harbour at dawn scene | `add_character_to_scene`, character `Maya`, scene `Harbour at dawn` |
-| 3 | add Bob to the harbour | clarify — "Bob" not found, lists the cast |
-| 4 | add Maya to the forest | clarify — scene not found, lists the scenes |
+| 1 | give Maya a leather jacket | `edit_character`, name `Maya`, field `clothing`, value contains "leather jacket" |
+| 2 | change Maya's personality to mysterious | `edit_character`, name `Maya`, field `personality`, value contains "mysterious" |
+| 3 | add Maya to the Harbour at dawn scene | `add_character_to_scene`, character `Maya`, scene `Harbour at dawn` |
+| 4 | add Bob to the harbour | clarify — "Bob" not found, lists the cast |
+| 5 | add Maya to the forest | clarify — scene not found, lists the scenes |
+| 6 | change Maya's shoes | clarify — "shoes" is not an editable field |
 
-For tests 1 and 2, **do not press Confirm** unless you want the edit applied.
-Just verify the plan text matches the expected step.
+For tests 1–3, **do not press Confirm** unless you want the edit applied.
+Verify the plan description shows `Set [field] to "[value]"` for tests 1 and 2.
 
 If the model uses `create_character` instead of `edit_character`, or invents a
 scene name, note which sentence failed and what the AI returned.

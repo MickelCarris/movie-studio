@@ -5,7 +5,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:movie_studio/character_profile.dart';
 import 'package:movie_studio/media_library.dart';
+import 'package:movie_studio/movie_brain/brain_ai_client.dart';
+import 'package:movie_studio/movie_brain_core.dart';
 
 void main() {
   testWidgets('shows an empty library and an import action', (tester) async {
@@ -131,6 +134,52 @@ void main() {
     expect(submitted?.containsKey('music'), isFalse);
     expect(submitted?['settings'], {'resolution': '720p', 'aspect': '16:9', 'fit': 'pad'});
   });
+  // --- Render package helpers (pure-function unit tests) ---
+
+  test('enrichShotsWithSceneCharacters: fills characters from scene when shot has none', () {
+    final scenes = [
+      ScenePlanningSnapshot(
+        id: 's1', title: 'Harbour', characterNames: ['Callum', 'Zara'],
+      ),
+    ];
+    final shots = [
+      const BrainShot(number: 1, description: 'Wide shot', scene: 'harbour'),
+      const BrainShot(number: 2, description: 'Close-up', scene: 'harbour', characters: ['Unit 7']),
+    ];
+    final enriched = enrichShotsWithSceneCharacters(shots, scenes);
+    expect(enriched[0].characters, ['Callum', 'Zara']);
+    expect(enriched[1].characters, ['Unit 7']); // already set, unchanged
+  });
+
+  test('enrichShotsWithSceneCharacters: case-insensitive scene match', () {
+    final scenes = [
+      ScenePlanningSnapshot(id: 's1', title: 'Jungle Scene', characterNames: ['Tomas']),
+    ];
+    final shots = [const BrainShot(number: 1, description: 'd', scene: 'jungle scene')];
+    final enriched = enrichShotsWithSceneCharacters(shots, scenes);
+    expect(enriched[0].characters, ['Tomas']);
+  });
+
+  test('buildCharacterSheets: returns sheets only for characters in shots', () {
+    final profile = CharacterProfile(
+      id: 'p1', name: 'Zara Voss', age: '28', genderPresentation: 'Feminine',
+      storyRole: 'Pilot', personality: 'Brave', appearance: 'Athletic',
+      faceDetails: '', hairstyle: 'Short bob', clothing: 'Flight suit',
+      voiceDescription: 'Firm', background: '',
+    );
+    final shots = [const BrainShot(number: 1, description: 'd', characters: ['Zara Voss'])];
+    final sheets = buildCharacterSheets(shots, [profile]);
+    expect(sheets.keys, containsAll(['Zara Voss']));
+    expect(sheets['Zara Voss'], contains('Zara Voss'));
+    expect(sheets['Zara Voss'], contains('Pilot'));
+  });
+
+  test('buildCharacterSheets: excludes characters with no matching profile', () {
+    final shots = [const BrainShot(number: 1, description: 'd', characters: ['Ghost'])];
+    final sheets = buildCharacterSheets(shots, []);
+    expect(sheets, isEmpty);
+  });
+
   testWidgets('multi-track UI is hidden when flag is off (default)', (tester) async {
     final client = MockClient((request) async {
       return http.Response('[]', 200);

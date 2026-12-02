@@ -60,7 +60,7 @@ ACTIONS: dict[str, str] = {
     "redo": "no fields",
     "write_story": "idea, genre, title",
     "create_character": "name, role, description",
-    "edit_character": "name (existing character to update), description (what to change), role (new story role, optional)",
+    "edit_character": "name (existing character), field (which field to change: appearance/hairstyle/clothing/personality/voiceDescription/storyRole/age), new_value (the replacement text)",
     "add_character_to_scene": "name (existing character), scene (scene title to add them to)",
     "auto_edit": "target_seconds, style (cinematic, fast-paced, documentary, relaxed)",
     "generate_shotlist": "idea (leave out to use the current story), max_shots",
@@ -162,6 +162,8 @@ class BrainAction(BaseModel):
     name: str | None = None
     role: str | None = None
     description: str | None = None
+    field: str | None = None
+    new_value: str | None = None
     target_seconds: float | None = None
     style: str | None = None
     max_shots: int | None = None
@@ -485,6 +487,14 @@ EXAMPLES = [
     ("make it a YouTube Short in 1080p",
      [{"action": "set_export", "resolution": "1080p", "aspect": "9:16"}]),
     ("undo that", [{"action": "undo"}]),
+    ("give Zara a leather jacket",
+     [{"action": "edit_character", "name": "Zara", "field": "clothing", "new_value": "leather jacket"}]),
+    ("change Unit 7's personality to cold and calculating",
+     [{"action": "edit_character", "name": "Unit 7", "field": "personality", "new_value": "cold and calculating"}]),
+    ("put Callum in the harbour scene",
+     [{"action": "add_character_to_scene", "name": "Callum", "scene": "harbour"}]),
+    ("add Tomas Reyes to the jungle scene",
+     [{"action": "add_character_to_scene", "name": "Tomas Reyes", "scene": "jungle"}]),
 ]
 
 SYSTEM_PROMPT = (
@@ -622,6 +632,28 @@ def _target(action: BrainAction) -> str:
     if target in {"clip", "music", "movie"}:
         return target
     return "clip" if action.clip is not None else "movie"
+
+
+# Fields the user can ask Movie Brain to change on a character profile.
+EDIT_CHARACTER_FIELDS = frozenset(
+    {"appearance", "hairstyle", "clothing", "personality", "voiceDescription", "storyRole", "age"}
+)
+
+
+def _match_name(query: str, choices: list[str]) -> tuple[str, None] | tuple[None, BrainAction]:
+    """Return (matched_name, None) on success or (None, clarify_action) on failure.
+
+    Exact case-insensitive match first; falls back to a unique substring match.
+    """
+    lower = query.strip().lower()
+    exact = [c for c in choices if c.lower() == lower]
+    if exact:
+        return exact[0], None
+    partial = [c for c in choices if lower and lower in c.lower()]
+    if len(partial) == 1:
+        return partial[0], None
+    names = ", ".join(choices[:6]) if choices else "none"
+    return None, _clarify(f"I can't find '{query}'. Available: {names}.")
 
 
 def _color(value: str | None) -> str | None:
@@ -952,34 +984,39 @@ def validate_action(action: BrainAction, context: BrainContext) -> BrainAction:
     if kind == "edit_character":
         if not action.name or not action.name.strip():
             return _clarify("Which character should I edit?")
-        name_lower = action.name.strip().lower()
-        matched = [c for c in context.characters if c.lower() == name_lower]
-        if not matched:
-            partial = [c for c in context.characters if name_lower in c.lower()]
-            if len(partial) == 1:
-                return action.model_copy(update={"name": partial[0]})
+        char_name, err = _match_name(action.name, context.characters)
+        if err:
             names = ", ".join(context.characters[:6]) if context.characters else "none"
             return _clarify(
                 f"I can't find a character called '{action.name}'. "
                 f"Your cast: {names}."
             )
-        return action.model_copy(update={"name": matched[0]})
+        field = (action.field or "").strip()
+        if not field:
+            return _clarify(
+                f"Which field should I change for {char_name}? "
+                f"Options: {', '.join(sorted(EDIT_CHARACTER_FIELDS))}."
+            )
+        if field not in EDIT_CHARACTER_FIELDS:
+            return _clarify(
+                f"I can't change '{field}'. "
+                f"I can change: {', '.join(sorted(EDIT_CHARACTER_FIELDS))}."
+            )
+        new_value = (action.new_value or "").strip()
+        if not new_value:
+            return _clarify(f"What should the new {field} be for {char_name}?")
+        return action.model_copy(update={"name": char_name, "field": field, "new_value": new_value})
 
     if kind == "add_character_to_scene":
         if not action.name or not action.name.strip():
             return _clarify("Which character should I add to a scene?")
-        name_lower = action.name.strip().lower()
-        matched = [c for c in context.characters if c.lower() == name_lower]
-        if not matched:
-            partial = [c for c in context.characters if name_lower in c.lower()]
-            if len(partial) == 1:
-                return action.model_copy(update={"name": partial[0]})
+        char_name, err = _match_name(action.name, context.characters)
+        if err:
             names = ", ".join(context.characters[:6]) if context.characters else "none"
             return _clarify(
                 f"I can't find a character called '{action.name}'. "
                 f"Your cast: {names}."
             )
-        char_name = matched[0]
         scene_title = (action.scene or "").strip()
         if not scene_title:
             scenes = ", ".join(context.scenes[:6]) if context.scenes else "none"
@@ -987,18 +1024,14 @@ def validate_action(action: BrainAction, context: BrainContext) -> BrainAction:
                 f"Which scene should {char_name} appear in? "
                 f"Your scenes: {scenes}."
             )
-        scene_lower = scene_title.lower()
-        matched_scenes = [s for s in context.scenes if s.lower() == scene_lower]
-        if not matched_scenes:
-            partial_scenes = [s for s in context.scenes if scene_lower in s.lower()]
-            if len(partial_scenes) == 1:
-                return action.model_copy(update={"name": char_name, "scene": partial_scenes[0]})
+        scene, err = _match_name(scene_title, context.scenes)
+        if err:
             scenes = ", ".join(context.scenes[:6]) if context.scenes else "none"
             return _clarify(
                 f"I can't find a scene called '{scene_title}'. "
                 f"Your scenes: {scenes}."
             )
-        return action.model_copy(update={"name": char_name, "scene": matched_scenes[0]})
+        return action.model_copy(update={"name": char_name, "scene": scene})
 
     if kind == "auto_edit":
         if action.target_seconds is not None and action.target_seconds <= 0:

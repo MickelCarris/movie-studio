@@ -399,18 +399,18 @@ class BrainCharacterStep extends BrainStep {
   }
 }
 
-/// Update an existing character's fields via Character Studio.
+/// Update a specific field of an existing character via Character Studio.
 class BrainEditCharacterStep extends BrainStep {
   final String name;
-  final String? newRole;
-  final String? editDescription;
+  final String? field;
+  final String? newValue;
 
   const BrainEditCharacterStep({
     required super.id,
     required super.description,
     required this.name,
-    this.newRole,
-    this.editDescription,
+    this.field,
+    this.newValue,
     super.requiresApproval = true,
     super.status,
   }) : super(module: BrainModule.character);
@@ -421,8 +421,8 @@ class BrainEditCharacterStep extends BrainStep {
       id: id,
       description: description,
       name: name,
-      newRole: newRole,
-      editDescription: editDescription,
+      field: field,
+      newValue: newValue,
       requiresApproval: requiresApproval,
       status: status ?? this.status,
     );

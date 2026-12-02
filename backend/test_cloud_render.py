@@ -272,5 +272,95 @@ class EndpointTests(unittest.TestCase):
         self.assertIn("isn't a zip", response.json()["detail"])
 
 
+# Shared fixture for cross-language character sheet tests (Task 5).
+# Must match the CharacterProfile used in the Dart characterSheet test.
+_FIXTURE_PROFILE = {
+    "name": "Zara Voss",
+    "age": "28",
+    "genderPresentation": "Feminine",
+    "storyRole": "Pilot",
+    "appearance": "Athletic build, sharp eyes",
+    "clothing": "Flight suit",
+    "hairstyle": "Short bob",
+    "personality": "Brave and decisive",
+    "voiceDescription": "Firm and clear",
+}
+_FIXTURE_SHEET = (
+    "Zara Voss (28, Feminine). Pilot. "
+    "Appearance: Athletic build, sharp eyes. "
+    "Outfit: Flight suit. Hair: Short bob. "
+    "Personality: Brave and decisive. Voice: Firm and clear"
+)
+
+
+class CharacterSheetInPromptTests(unittest.TestCase):
+    """Task 1: character sheets are embedded in the render script and appear in prompts."""
+
+    def _build_with_chars(self):
+        shots = [
+            {"number": 1, "scene": "Cockpit", "description": "Zara checks instruments",
+             "characters": ["Zara Voss"], "duration_seconds": 4},
+            {"number": 2, "scene": "Cockpit", "description": "Empty cockpit",
+             "duration_seconds": 3},
+        ]
+        request = cloud_render.RenderPackageRequest.model_validate({
+            "title": "Test",
+            "shots": shots,
+            "character_sheets": {"Zara Voss": _FIXTURE_SHEET},
+        })
+        return cloud_render.build_package(request)
+
+    def _run_script(self, work: Path):
+        _, data = self._build_with_chars()
+        source = zip_files(data)["render_shots.py"].decode()
+        namespace: dict = {"__name__": "render_shots"}
+        exec(compile(source.rstrip()[:-len("main()")], "render_shots.py", "exec"), namespace)
+        namespace["WORK"] = str(work)
+        namespace["SHOT_DIR"] = str(work / "shots")
+        namespace["OUTPUT_ZIP"] = str(work / cloud_render.OUTPUT_ZIP_NAME)
+        namespace["DRY_RUN"] = True
+
+        def fake_render(shots):
+            return [{"seconds": 2.0} for _ in shots]
+
+        namespace["render_dry_run"] = fake_render
+        namespace["main"]()
+        return namespace
+
+    def test_character_sheet_in_prompt_for_matching_shot(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ns = self._run_script(Path(tmp))
+        shots_data = ns["PACKAGE"]["shots"]
+        shot_with_char = next(s for s in shots_data if s["number"] == 1)
+        shot_without_char = next(s for s in shots_data if s["number"] == 2)
+        prompt1 = ns["prompt_for"](shot_with_char)
+        prompt2 = ns["prompt_for"](shot_without_char)
+        self.assertIn("Zara Voss", prompt1)
+        self.assertIn(_FIXTURE_SHEET, prompt1)
+        self.assertNotIn("Zara Voss", prompt2)
+
+    def test_character_sheet_embedded_in_script(self):
+        _, data = self._build_with_chars()
+        script = zip_files(data)["render_shots.py"].decode()
+        self.assertIn("Zara Voss", script)
+        self.assertIn("Pilot", script)
+
+
+class CharacterSheetCrossLanguageTests(unittest.TestCase):
+    """Task 5: Python character_sheet() matches the Dart characterSheet getter for the same fixture."""
+
+    def test_fixture_sheet_matches_python_function(self):
+        result = cloud_render.character_sheet(_FIXTURE_PROFILE)
+        self.assertEqual(result, _FIXTURE_SHEET)
+
+    def test_empty_optional_fields_omitted(self):
+        profile = dict(_FIXTURE_PROFILE, clothing="", hairstyle="", voiceDescription="")
+        sheet = cloud_render.character_sheet(profile)
+        self.assertIn("Zara Voss (28, Feminine)", sheet)
+        self.assertNotIn("Outfit:", sheet)
+        self.assertNotIn("Hair:", sheet)
+        self.assertNotIn("Voice:", sheet)
+
+
 if __name__ == "__main__":
     unittest.main()

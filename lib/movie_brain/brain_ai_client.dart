@@ -520,17 +520,17 @@ List<BrainStep> stepsFromAiActions(
         );
       case 'edit_character':
         final name = _str(a, 'name') ?? '';
-        final role = _str(a, 'role');
-        final editDesc = _str(a, 'description');
+        final field = _str(a, 'field');
+        final newValue = _str(a, 'new_value');
         steps.add(
           BrainEditCharacterStep(
             id: id,
-            description:
-                'Edit character $name'
-                '${role != null ? ": set role to $role" : ""}',
+            description: field != null && newValue != null
+                ? 'Edit $name: set $field to "$newValue"'
+                : 'Edit character $name',
             name: name,
-            newRole: role,
-            editDescription: editDesc,
+            field: field,
+            newValue: newValue,
           ),
         );
       case 'add_character_to_scene':
