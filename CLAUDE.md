@@ -152,7 +152,11 @@ file size. Verified by real-FFmpeg tests and frame inspection.
 
 ## Saved projects and subtitles
 - `/projects` (POST/PUT/GET) JSON files in `D:\MovieStudio\projects`
-  (`MOVIE_PROJECTS_DIR`). Project = editor snapshot + story + shot list.
+  (`MOVIE_PROJECTS_DIR`). Project = editor snapshot + story + shot list +
+  serialized Movie Brain context (project ID, characters, scenes, creative
+  settings and render-package state). Opening a project restores that context;
+  starting a new project clears project-specific story/scenes while preserving
+  available character profiles.
 - `/audio` music library under the media folder `audio/`.
 - `/subtitles/transcribe` builds the soundtrack with the export's trims and
   crossfades, runs whisper.cpp, returns cues; `/subtitles/srt` for download.

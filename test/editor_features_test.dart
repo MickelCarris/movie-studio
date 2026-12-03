@@ -7,6 +7,8 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:movie_studio/media_library.dart';
 import 'package:movie_studio/movie_brain/brain_hub.dart';
+import 'package:movie_studio/movie_brain_core.dart';
+import 'package:movie_studio/movie_brain_session.dart';
 
 /// Editor features: subtitles, saved projects and the title dialog.
 void main() {
@@ -109,13 +111,23 @@ void main() {
     return client;
   }
 
-  Future<void> pumpEditor(WidgetTester tester) async {
+  Future<void> pumpEditor(
+    WidgetTester tester, {
+    MovieBrainProjectStore? projectContextStore,
+  }) async {
     tester.view.physicalSize = const Size(1280, 3400);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     MovieBrainHub.instance.resetForTest();
-    await tester.pumpWidget(MaterialApp(home: MediaLibraryScreen(client: fakeBackend())));
+    await tester.pumpWidget(
+      MaterialApp(
+        home: MediaLibraryScreen(
+          client: fakeBackend(),
+          projectContextStore: projectContextStore,
+        ),
+      ),
+    );
     await tester.pumpAndSettle();
     for (var i = 0; i < 2; i++) {
       await tester.tap(find.byTooltip('Add to sequence').first);
@@ -155,7 +167,22 @@ void main() {
   });
 
   testWidgets('save a project, start a new one, then reopen it', (tester) async {
-    await pumpEditor(tester);
+    final contextStore = _MemoryProjectContextStore(
+      MovieBrainProjectContext(
+        currentStory: 'A dog finds its way home.',
+        characters: const [
+          CharacterProfileSnapshot(
+            id: 'hero',
+            name: 'Milo',
+            storyRole: 'Hero',
+          ),
+        ],
+        scenes: const [
+          ScenePlanningSnapshot(id: 'home', title: 'The journey home'),
+        ],
+      ),
+    );
+    await pumpEditor(tester, projectContextStore: contextStore);
     await tapKey(tester, 'clip-effects-0');
     await tapKey(tester, 'clip-mute-0');
     await tapKey(tester, 'saveProjectButton');
@@ -163,6 +190,11 @@ void main() {
     await tapKey(tester, 'confirmProjectName');
     expect(find.text('Project "Lost Dog" saved.'), findsOneWidget);
     final saved = savedProjects.values.single['project'] as Map<String, dynamic>;
+    final savedBrainContext =
+        saved['movie_brain_context'] as Map<String, dynamic>;
+    expect(savedBrainContext['currentStory'], 'A dog finds its way home.');
+    expect(savedBrainContext['scenes'], hasLength(1));
+    expect(savedBrainContext['characters'], hasLength(1));
     final clips = saved.containsKey('tracks')
         ? (saved['tracks'] as List).expand((track) => (track['clips'] as List?) ?? const []).toList()
         : (saved['timeline'] as List?) ?? const [];
@@ -173,6 +205,10 @@ void main() {
     await tester.tap(find.text('New project'));
     await tester.pumpAndSettle();
     expect(find.text('1. first.mp4'), findsNothing);
+    expect(contextStore.context.currentStory, isNull);
+    expect(contextStore.context.scenes, isEmpty);
+    expect(contextStore.context.characters.single.name, 'Milo');
+    expect(contextStore.context.projectId, isNull);
 
     await tapKey(tester, 'projectMenu');
     await tester.tap(find.text('Open project...'));
@@ -183,6 +219,9 @@ void main() {
     expect(find.text('1. first.mp4'), findsOneWidget);
     expect(find.text('2. second.mp4'), findsOneWidget);
     expect(find.textContaining('Muted'), findsOneWidget);
+    expect(contextStore.context.currentStory, 'A dog finds its way home.');
+    expect(contextStore.context.scenes.single.title, 'The journey home');
+    expect(contextStore.context.projectId, 'p' * 32);
   });
 
   testWidgets('add a title with colour and position through the dialog', (tester) async {
@@ -204,6 +243,26 @@ void main() {
     expect(title['color'], '#FFD60A');
     expect(title['start_seconds'], 0);
   });
+}
+
+class _MemoryProjectContextStore implements MovieBrainProjectStore {
+  _MemoryProjectContextStore(this.context);
+
+  MovieBrainProjectContext context;
+
+  @override
+  Future<MovieBrainProjectContext> load() async => context;
+
+  @override
+  Future<bool> save(MovieBrainProjectContext value) async {
+    context = value;
+    return true;
+  }
+
+  @override
+  Future<void> clear() async {
+    context = const MovieBrainProjectContext();
+  }
 }
 
 Map<String, dynamic> _asset(String id, String filename) => {

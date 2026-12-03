@@ -152,11 +152,14 @@ void main() {
       final updated = context.copyWith(genre: 'Comedy', clearStory: true);
       expect(updated.genre, 'Comedy');
       expect(updated.targetDuration, '5 minutes');
+      expect(context.copyWith(projectId: 'project-1').projectId, 'project-1');
+      expect(context.copyWith(clearProjectId: true).projectId, isNull);
     });
 
     test('toJson and fromJson round-trip', () {
       const context = MovieBrainProjectContext(
         projectName: 'My Movie',
+        projectId: 'project-1',
         genre: 'Sci-Fi',
         targetDuration: '30 seconds',
         creativeStyle: 'cinematic',
@@ -176,6 +179,7 @@ void main() {
       final json = context.toJson();
       final restored = MovieBrainProjectContext.fromJson(json);
       expect(restored.projectName, 'My Movie');
+      expect(restored.projectId, 'project-1');
       expect(restored.genre, 'Sci-Fi');
       expect(restored.targetDuration, '30 seconds');
       expect(restored.creativeStyle, 'cinematic');

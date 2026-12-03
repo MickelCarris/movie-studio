@@ -142,6 +142,9 @@ class MovieBrainProjectContext {
   /// User-facing project name, if set.
   final String? projectName;
 
+  /// Backend project identifier that owns this shared context.
+  final String? projectId;
+
   /// Genre chosen by the user (e.g. "Sci-Fi", "Documentary").
   final String? genre;
 
@@ -189,6 +192,7 @@ class MovieBrainProjectContext {
 
   const MovieBrainProjectContext({
     this.projectName,
+    this.projectId,
     this.genre,
     this.targetDuration,
     this.creativeStyle,
@@ -208,6 +212,7 @@ class MovieBrainProjectContext {
 
   MovieBrainProjectContext copyWith({
     String? projectName,
+    String? projectId,
     String? genre,
     String? targetDuration,
     String? creativeStyle,
@@ -226,9 +231,11 @@ class MovieBrainProjectContext {
     bool clearStory = false,
     bool clearCharacters = false,
     bool clearRenderPackage = false,
+    bool clearProjectId = false,
   }) {
     return MovieBrainProjectContext(
       projectName: projectName ?? this.projectName,
+      projectId: clearProjectId ? null : (projectId ?? this.projectId),
       genre: genre ?? this.genre,
       targetDuration: targetDuration ?? this.targetDuration,
       creativeStyle: creativeStyle ?? this.creativeStyle,
@@ -254,6 +261,7 @@ class MovieBrainProjectContext {
   Map<String, dynamic> toJson() {
     return {
       if (projectName != null) 'projectName': projectName,
+      if (projectId != null) 'projectId': projectId,
       if (genre != null) 'genre': genre,
       if (targetDuration != null) 'targetDuration': targetDuration,
       if (creativeStyle != null) 'creativeStyle': creativeStyle,
@@ -276,6 +284,7 @@ class MovieBrainProjectContext {
   factory MovieBrainProjectContext.fromJson(Map<String, dynamic> json) {
     return MovieBrainProjectContext(
       projectName: json['projectName'] as String?,
+      projectId: json['projectId'] as String?,
       genre: json['genre'] as String?,
       targetDuration: json['targetDuration'] as String?,
       creativeStyle: json['creativeStyle'] as String?,

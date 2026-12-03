@@ -116,6 +116,7 @@ class MediaLibraryScreen extends StatefulWidget {
     super.key,
     this.client,
     this.previewVideoFactory,
+    this.projectContextStore,
     this.multiTrackEnabled = false,
     this.workspaceMode = MediaLibraryWorkspaceMode.legacy,
   });
@@ -131,6 +132,9 @@ class MediaLibraryScreen extends StatefulWidget {
   /// Video player for the live preview (tests pass a fake).
   final PreviewVideoFactory? previewVideoFactory;
 
+  /// Shared context storage (tests may provide an isolated in-memory store).
+  final MovieBrainProjectStore? projectContextStore;
+
   /// Feature flag: multi-track timeline UI (add-track buttons, audio tracks).
   final bool multiTrackEnabled;
   final MediaLibraryWorkspaceMode workspaceMode;
@@ -143,6 +147,8 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
     implements MovieBrainHost {
   late final http.Client _client;
   late final bool _ownsClient;
+  MovieBrainProjectStore get _projectContextStore =>
+      widget.projectContextStore ?? movieBrainProjectStore();
   List<MediaAsset> _assets = [];
   bool _isLoading = true;
   bool _isUploading = false;
@@ -294,7 +300,7 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
 
   Future<void> _loadSavedProjectContext() async {
     try {
-      final saved = await movieBrainProjectStore().load();
+      final saved = await _projectContextStore.load();
       if (!mounted) return;
       setState(() {
         _projectContext = saved;
@@ -309,7 +315,7 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
   Future<void> _saveProjectContext() async {
     _pushMakeFilmStatus();
     try {
-      await movieBrainProjectStore().save(_projectContext);
+      await _projectContextStore.save(_projectContext);
     } on Object {
       // Saving is best effort; the in-memory project still works.
     }
@@ -1575,15 +1581,21 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
     }
     setState(() => _projectBusy = true);
     try {
+      final existing = saveAs ? null : _projectId;
       final body = jsonEncode({
         'name': name,
         'project': {
           ..._snapshot(),
           'story': _projectContext.currentStory,
           'shot_list': _projectContext.shotList,
+          'movie_brain_context': _buildProjectContext()
+              .copyWith(
+                projectName: name,
+                clearProjectId: existing == null,
+              )
+              .toJson(),
         },
       });
-      final existing = saveAs ? null : _projectId;
       final response =
           await (existing == null
                   ? _client.post(
@@ -1608,9 +1620,14 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
       setState(() {
         _projectId = decoded['id'] as String;
         _projectName = name;
+        _projectContext = _buildProjectContext().copyWith(
+          projectId: _projectId,
+          projectName: name,
+        );
         _projectDirty = false;
         _successMessage = 'Project "$name" saved.';
       });
+      await _saveProjectContext();
     } on _MediaRequestException catch (error) {
       _setError('Could not save the project: ${error.message}');
     } on http.ClientException {
@@ -1720,20 +1737,35 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
         _projectDirty = false;
         final story = project['story'];
         final shots = project['shot_list'];
-        if (story is String || shots is List) {
-          _projectContext = _projectContext.copyWith(
-            currentStory: story is String ? story : null,
-            shotList: shots is List
-                ? shots.whereType<Map<String, dynamic>>().toList()
-                : null,
-          );
-          _shotList = _projectContext.shotList.map(BrainShot.fromJson).toList();
-        }
+        final savedContext = project['movie_brain_context'];
+        final context = savedContext is Map<String, dynamic>
+            ? MovieBrainProjectContext.fromJson(savedContext)
+            : MovieBrainProjectContext(
+                characters: _projectContext.characters,
+                currentStory: story is String ? story : null,
+                shotList: shots is List
+                    ? shots.whereType<Map<String, dynamic>>().toList()
+                    : const [],
+              );
+        _projectContext = context.copyWith(
+          projectId: chosen,
+          projectName: _projectName,
+          assetIds: _assets.map((asset) => asset.id).toList(),
+          audioAssetIds: _audioAssets.map((asset) => asset.id).toList(),
+          hasMusic: _music != null,
+          timelineClipIds: _allClips.map((clip) => clip.id).toList(),
+          characters: _mergeCharacterSnapshots(
+            context.characters,
+            _charactersForContext,
+          ),
+        );
+        _shotList = _projectContext.shotList.map(BrainShot.fromJson).toList();
         _successMessage = missing.isEmpty
             ? 'Opened "$_projectName".'
             : 'Opened "$_projectName". These clips are no longer in the media '
                   'library and were left out: ${missing.join(', ')}.';
       });
+      await _saveProjectContext();
     } on _MediaRequestException catch (error) {
       _setError('Could not open the project: ${error.message}');
     } on http.ClientException {
@@ -1754,10 +1786,18 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
       _history.clear();
       _projectId = null;
       _projectName = 'Untitled project';
+      _projectContext = MovieBrainProjectContext(
+        characters: _mergeCharacterSnapshots(
+          _projectContext.characters,
+          _charactersForContext,
+        ),
+      );
+      _shotList = const [];
       _projectDirty = false;
       _successMessage =
           'Started a new project. Your media library is unchanged.';
     });
+    unawaited(_saveProjectContext());
   }
 
   // --------------------------------------------------------------------------
@@ -1893,7 +1933,7 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
             _projectContext.scenes[index],
       ],
     );
-    final saved = await movieBrainProjectStore().save(updatedContext);
+    final saved = await _projectContextStore.save(updatedContext);
     if (!saved) return 'The scene update could not be saved.';
     if (!mounted) return 'The Movie Editor closed before the scene updated.';
     setState(() => _projectContext = updatedContext);
@@ -2050,8 +2090,22 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
       audioAssetIds: _audioAssets.map((a) => a.id).toList(),
       hasMusic: _music != null,
       timelineClipIds: _allClips.map((c) => c.id).toList(),
-      characters: _charactersForContext,
+      characters: _mergeCharacterSnapshots(
+        _projectContext.characters,
+        _charactersForContext,
+      ),
     );
+  }
+
+  List<CharacterProfileSnapshot> _mergeCharacterSnapshots(
+    List<CharacterProfileSnapshot> saved,
+    List<CharacterProfileSnapshot> current,
+  ) {
+    final currentById = {for (final character in current) character.id: character};
+    return [
+      ...saved.where((character) => !currentById.containsKey(character.id)),
+      ...currentById.values,
+    ];
   }
 
   List<CharacterProfileSnapshot> get _charactersForContext {
