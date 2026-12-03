@@ -314,3 +314,82 @@ then scroll down to **Export**.
 
 If everything passes, back up to
 `D:\MovieStudio_Backups\After_StudioUpgrade_2026-12-03` the usual way.
+
+---
+
+# Laptop test: studio-upgrade (Tasks 1–5)
+
+Branch: `studio-upgrade`. All work done on the laptop. About 25 minutes total.
+
+## 1. Backend + Flutter tests (5 min)
+
+```powershell
+cd D:\movie_studio
+python -m unittest discover -s backend -p "test*.py"
+flutter test
+flutter analyze
+```
+
+**Backend:** 206 tests run. Known pre-existing failures: `test_neutral_film_grade`
+(CRC mismatch — LGPL FFmpeg lacks libx264) and 6 `NameError: name 'request'` in
+real-FFmpeg integration tests. All other tests should pass. New test to watch:
+`backend/test_cinematic.py::TestCinematicFilters::test_letterbox_skipped_for_portrait`.
+
+**Flutter:** `+225 ~1: All tests passed!`, `flutter analyze` 0 errors/0 warnings.
+
+## 2. Hand check: Character Studio improvements (10 min)
+
+Start the backend and app. Open **Character Studio**.
+
+**Samples section (Task 1a):**
+1. The roster should always show a **SAMPLES** section at the top with exactly
+   4 entries (Zara, Callum, Unit 7, Tomás). Below it, **MY CHARACTERS** shows
+   any characters you have created.
+2. Delete one sample (popup menu → Delete → confirm). The entry should
+   **remain visible** in the SAMPLES section (rendered from the template) and
+   a **Restore samples** button should appear in the header.
+3. Click **Restore samples**. The deleted sample is re-saved; the button
+   disappears.
+
+**Portraits (Task 1b):**
+4. The 4 sample avatar cards should show detailed drawn portraits (pilot with
+   silver V-collar, fisherman with white beard, robot with optical sensors,
+   explorer with wide-brim hat). Not simple colour blobs.
+
+**3D/Blender tab (Task 1d):**
+5. Click any sample, then click the **3D** tab (7th tab in the inspector).
+   The tab should show the model asset path, a "Placeholder geometry" note,
+   Blender status "not found", an **Open Blender** button (shows "not installed"
+   snackbar), and a blocked-features list.
+6. The same 3D tab must appear in the narrow layout (browser < 900 px).
+
+**Placeholder model chip (Task 1c):**
+7. The 3D stage panel (right column, wide layout) should show a **Placeholder
+   model** chip overlay in the top-right corner of the model viewer.
+
+## 3. Hand check: Make Film real status (Task 2, 5 min)
+
+Open **Make Film** from the dashboard.
+
+1. Without any project data, the header should read **0 of 8 steps done**.
+   No "Mark done" or "Reset" buttons should be visible anywhere.
+2. Write a short story in **Story Writer** (Movie Brain → "write a story about
+   a lighthouse keeper"). Switch back to Make Film: step 1 (Write the Story)
+   should now show a green **Done** badge and the count becomes **1 of 8**.
+3. Open **Character Studio** and create a character. Switch to Make Film: step 2
+   (Create Your Cast) should flip to Done.
+
+## 4. Hand check: letterbox disabled for 9:16 exports (Task 3, 5 min)
+
+In the Movie Editor, import any clip. Under **Export**, set **Aspect** to **9:16
+(shorts/portrait)**. Scroll to the **Cinematic Finish** section.
+
+1. The **2.39:1 letterbox** chip should appear **greyed out** (disabled).
+   Hover over it; a tooltip should say something about portrait exports.
+2. It must not be tappable: clicking it should do nothing.
+3. Switch back to **16:9**. The letterbox chip should become enabled again.
+
+## 5. What to send
+
+- Test result lines from step 1.
+- Any step in 2–4 that looked wrong, ideally with a screenshot.

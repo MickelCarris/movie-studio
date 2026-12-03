@@ -220,6 +220,15 @@ them in shells started earlier. Backend temp: `D:\movie_studio\temp`
   (0 warnings); auto-edit chip finder scoped to prevent false positives.
   `flutter analyze` 0 errors/0 warnings (31 infos, all pre-existing).
   Laptop checks still to do: `LAPTOP_TEST.md`.
+- 2026-12-03 laptop (studio-upgrade, Tasks 1–5): backend **206** run (1 pre-existing
+  CRC failure test_neutral_film_grade — LGPL FFmpeg lacks libx264; 6 pre-existing
+  NameError in real-FFmpeg tests); Flutter **225** + 1 skipped, 0 failing.
+  Character Studio: samples always visible (seeded by ID), Restore samples button,
+  detailed avatar painters, Placeholder model chip, 7-tab inspector with 3D/Blender
+  tab (both layouts). Make Film real status (MakeFilmStatus, hub notifier, no manual
+  toggle). Letterbox skipped for portrait (9:16) exports. THIRD_PARTY_LICENSES.md
+  now lists Lit (BSD-3-Clause) and three.js (MIT) bundled in model-viewer.min.js.
+  Laptop checks still to do: `LAPTOP_TEST.md`.
 
 ## Cloud development (Claude Code on the web)
 **Rule: cloud = code and mocked tests; laptop = final tests with the real
