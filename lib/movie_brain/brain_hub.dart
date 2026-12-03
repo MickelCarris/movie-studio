@@ -53,6 +53,10 @@ class MovieBrainHub extends ChangeNotifier {
   /// Registered by StudioShell so the Make Film adapter can open that screen.
   VoidCallback? openMakeFilmScreen;
 
+  /// Live Make Film step status, updated by the editor whenever its state
+  /// changes (story, characters, timeline, render package).
+  final ValueNotifier<Object?> makeFilmStatusNotifier = ValueNotifier(null);
+
   MovieBrainHost? get host => _hosts.isEmpty ? null : _hosts.last;
   bool get busy => isThinking || isExecuting;
 

@@ -175,6 +175,12 @@ class MovieBrainProjectContext {
   /// Persisted production scenes for cross-module scene planning.
   final List<ScenePlanningSnapshot> scenes;
 
+  /// Package ID returned by POST /render/kaggle/packages (201 response).
+  final String? renderPackageId;
+
+  /// When the render package was created.
+  final DateTime? renderPackageCreatedAt;
+
   const MovieBrainProjectContext({
     this.projectName,
     this.genre,
@@ -188,6 +194,8 @@ class MovieBrainProjectContext {
     this.editingDecisions = const {},
     this.shotList = const [],
     this.scenes = const [],
+    this.renderPackageId,
+    this.renderPackageCreatedAt,
   });
 
   MovieBrainProjectContext copyWith({
@@ -203,8 +211,11 @@ class MovieBrainProjectContext {
     Map<String, dynamic>? editingDecisions,
     List<Map<String, dynamic>>? shotList,
     List<ScenePlanningSnapshot>? scenes,
+    String? renderPackageId,
+    DateTime? renderPackageCreatedAt,
     bool clearStory = false,
     bool clearCharacters = false,
+    bool clearRenderPackage = false,
   }) {
     return MovieBrainProjectContext(
       projectName: projectName ?? this.projectName,
@@ -219,6 +230,10 @@ class MovieBrainProjectContext {
       editingDecisions: editingDecisions ?? this.editingDecisions,
       shotList: shotList ?? this.shotList,
       scenes: scenes ?? this.scenes,
+      renderPackageId: clearRenderPackage ? null : (renderPackageId ?? this.renderPackageId),
+      renderPackageCreatedAt: clearRenderPackage
+          ? null
+          : (renderPackageCreatedAt ?? this.renderPackageCreatedAt),
     );
   }
 
@@ -236,6 +251,9 @@ class MovieBrainProjectContext {
       'editingDecisions': editingDecisions,
       'shotList': shotList,
       'scenes': scenes.map((scene) => scene.toJson()).toList(),
+      if (renderPackageId != null) 'renderPackageId': renderPackageId,
+      if (renderPackageCreatedAt != null)
+        'renderPackageCreatedAt': renderPackageCreatedAt!.toIso8601String(),
     };
   }
 
@@ -274,6 +292,10 @@ class MovieBrainProjectContext {
               .map(ScenePlanningSnapshot.fromJson)
               .toList() ??
           const [],
+      renderPackageId: json['renderPackageId'] as String?,
+      renderPackageCreatedAt: json['renderPackageCreatedAt'] is String
+          ? DateTime.tryParse(json['renderPackageCreatedAt'] as String)
+          : null,
     );
   }
 }

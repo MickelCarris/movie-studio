@@ -77,7 +77,7 @@ class _CharacterStudioScreenState extends State<CharacterStudioScreen>
 
   // ── Inspector tabs ──
   late final TabController _tabController =
-      TabController(length: 6, vsync: this);
+      TabController(length: 7, vsync: this);
 
   // ── Editor state ──
   final _formKey = GlobalKey<FormState>();
@@ -109,11 +109,13 @@ class _CharacterStudioScreenState extends State<CharacterStudioScreen>
   Future<void> _loadCharacters() async {
     try {
       var characters = await _repository.loadAll();
-      if (characters.isEmpty && widget.seedSamplesForTesting) {
-        for (final sample in kSampleCharacters) {
+      if (widget.seedSamplesForTesting) {
+        final savedIds = characters.map((c) => c.id).toSet();
+        final missing = kSampleCharacters.where((s) => !savedIds.contains(s.id)).toList();
+        for (final sample in missing) {
           await _repository.save(sample);
         }
-        characters = await _repository.loadAll();
+        if (missing.isNotEmpty) characters = await _repository.loadAll();
       }
       if (mounted) setState(() => _characters = characters);
     } catch (_) {
@@ -124,6 +126,41 @@ class _CharacterStudioScreenState extends State<CharacterStudioScreen>
       }
     } finally {
       if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  // ── Samples/user split ────────────────────────────────────────────────────
+
+  /// Always returns the 4 sample profiles (saved version if edited, default otherwise).
+  List<CharacterProfile> get _samples {
+    final savedById = {
+      for (final c in _characters.where((p) => p.tag == 'Sample')) c.id: c,
+    };
+    return [for (final s in kSampleCharacters) savedById[s.id] ?? s];
+  }
+
+  List<CharacterProfile> get _userChars =>
+      _characters.where((p) => p.tag != 'Sample').toList();
+
+  List<String> get _missingSampleIds {
+    final savedIds = _characters.where((p) => p.tag == 'Sample').map((p) => p.id).toSet();
+    return kSampleCharacters
+        .where((s) => !savedIds.contains(s.id))
+        .map((s) => s.id)
+        .toList();
+  }
+
+  Future<void> _restoreSamples() async {
+    final savedIds = _characters.where((p) => p.tag == 'Sample').map((p) => p.id).toSet();
+    for (final sample in kSampleCharacters) {
+      if (!savedIds.contains(sample.id)) {
+        await _repository.save(sample);
+      }
+    }
+    final updated = await _repository.loadAll();
+    if (mounted) {
+      setState(() => _characters = updated);
+      _message('Sample characters restored.');
     }
   }
 
@@ -629,32 +666,50 @@ class _CharacterStudioScreenState extends State<CharacterStudioScreen>
     ],
   );
 
-  Widget _rosterHeader() => Container(
-    height: 48,
-    padding: const EdgeInsets.symmetric(horizontal: 14),
-    decoration: const BoxDecoration(
-      border: Border(bottom: BorderSide(color: _divider)),
-    ),
-    child: Row(
-      children: [
-        const Expanded(
-          child: Text(
-            'CHARACTER LIBRARY',
-            style: TextStyle(
-              color: _gold,
-              fontSize: 10,
-              letterSpacing: 1.4,
-              fontWeight: FontWeight.bold,
+  Widget _rosterHeader() {
+    final missingCount = _missingSampleIds.length;
+    return Container(
+      height: 48,
+      padding: const EdgeInsets.symmetric(horizontal: 14),
+      decoration: const BoxDecoration(
+        border: Border(bottom: BorderSide(color: _divider)),
+      ),
+      child: Row(
+        children: [
+          const Expanded(
+            child: Text(
+              'CHARACTER LIBRARY',
+              style: TextStyle(
+                color: _gold,
+                fontSize: 10,
+                letterSpacing: 1.4,
+                fontWeight: FontWeight.bold,
+              ),
             ),
           ),
-        ),
-        Text(
-          '${_characters.length}',
-          style: const TextStyle(fontSize: 11, color: _muted),
-        ),
-      ],
-    ),
-  );
+          if (missingCount > 0)
+            Padding(
+              padding: const EdgeInsets.only(right: 6),
+              child: TextButton(
+                key: const Key('restoreSamples'),
+                onPressed: _restoreSamples,
+                style: TextButton.styleFrom(
+                  foregroundColor: _gold,
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  minimumSize: Size.zero,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                child: const Text('Restore samples', style: TextStyle(fontSize: 11)),
+              ),
+            ),
+          Text(
+            '${_characters.length}',
+            style: const TextStyle(fontSize: 11, color: _muted),
+          ),
+        ],
+      ),
+    );
+  }
 
   Widget _searchBar() => Padding(
     padding: const EdgeInsets.fromLTRB(10, 8, 10, 4),
@@ -732,55 +787,72 @@ class _CharacterStudioScreenState extends State<CharacterStudioScreen>
   }
 
   Widget _rosterList() {
-    final profiles = _filtered;
-    if (profiles.isEmpty && _characters.isNotEmpty) {
-      return const Center(
-        child: Text(
-          'No characters match the filter.',
-          style: TextStyle(color: _muted),
-        ),
+    final hasFilter = _searchQuery.isNotEmpty || _filterRole != null;
+
+    if (hasFilter) {
+      final profiles = _filtered;
+      if (profiles.isEmpty) {
+        return const Center(
+          child: Text(
+            'No characters match the filter.',
+            style: TextStyle(color: _muted),
+          ),
+        );
+      }
+      return ListView(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        children: [
+          if (_successMessage != null) _successBanner(_successMessage!),
+          for (final p in profiles) _characterCard(p),
+        ],
       );
     }
-    if (profiles.isEmpty) {
-      return _emptyState();
-    }
+
+    // No filter: show SAMPLES section always, then MY CHARACTERS section.
+    final userChars = _userChars;
     return ListView(
       padding: const EdgeInsets.symmetric(vertical: 4),
       children: [
         if (_successMessage != null) _successBanner(_successMessage!),
-        for (final profile in profiles)
-          _characterCard(profile),
+        _sectionLabel('SAMPLES', count: 4),
+        for (final p in _samples) _characterCard(p),
+        if (userChars.isNotEmpty) ...[
+          _sectionLabel('MY CHARACTERS', count: userChars.length),
+          for (final p in userChars) _characterCard(p),
+        ] else
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 8, 14, 4),
+            child: OutlinedButton.icon(
+              onPressed: _startNew,
+              icon: const Icon(Icons.add, size: 14),
+              label: const Text('Create your first character'),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: _gold,
+                side: const BorderSide(color: _gold),
+              ),
+            ),
+          ),
       ],
     );
   }
 
-  Widget _emptyState() => Padding(
-    padding: const EdgeInsets.all(24),
-    child: Column(
-      mainAxisAlignment: MainAxisAlignment.center,
+  Widget _sectionLabel(String label, {required int count}) => Padding(
+    padding: const EdgeInsets.fromLTRB(14, 10, 14, 4),
+    child: Row(
       children: [
-        const Icon(Icons.person_search_rounded, color: _gold, size: 36),
-        const SizedBox(height: 12),
-        const Text(
-          'Your cast starts here',
-          style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-          textAlign: TextAlign.center,
-        ),
-        const SizedBox(height: 6),
-        const Text(
-          'Create a detailed profile, then reuse it across your movie workflow.',
-          textAlign: TextAlign.center,
-          style: TextStyle(color: _muted, fontSize: 12),
-        ),
-        const SizedBox(height: 14),
-        OutlinedButton.icon(
-          onPressed: _startNew,
-          icon: const Icon(Icons.add, size: 14),
-          label: const Text('Create your first character'),
-          style: OutlinedButton.styleFrom(
-            foregroundColor: _gold,
-            side: const BorderSide(color: _gold),
+        Text(
+          label,
+          style: const TextStyle(
+            color: _muted,
+            fontSize: 9,
+            letterSpacing: 1.3,
+            fontWeight: FontWeight.bold,
           ),
+        ),
+        const SizedBox(width: 6),
+        Text(
+          '$count',
+          style: const TextStyle(fontSize: 9, color: _muted),
         ),
       ],
     ),
@@ -890,14 +962,40 @@ class _CharacterStudioScreenState extends State<CharacterStudioScreen>
                 AnimatedSwitcher(
                   duration: const Duration(milliseconds: 300),
                   child: profile.modelAsset.isNotEmpty
-                      ? SizedBox(
+                      ? Stack(
                           key: ValueKey('model-${profile.id}'),
-                          width: 220,
-                          height: 220,
-                          child: ModelStageViewer(
-                            assetPath: profile.modelAsset,
-                            fallback: characterAvatar(profile, size: 220),
-                          ),
+                          alignment: Alignment.center,
+                          children: [
+                            SizedBox(
+                              width: 220,
+                              height: 220,
+                              child: ModelStageViewer(
+                                assetPath: profile.modelAsset,
+                                fallback: characterAvatar(profile, size: 220),
+                              ),
+                            ),
+                            Positioned(
+                              top: 4,
+                              right: 4,
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 7,
+                                  vertical: 3,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: Colors.black54,
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                                child: const Text(
+                                  'Placeholder model',
+                                  style: TextStyle(
+                                    fontSize: 9,
+                                    color: Colors.white60,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
                         )
                       : profile.tag == 'Sample'
                           ? SizedBox(
@@ -986,6 +1084,7 @@ class _CharacterStudioScreenState extends State<CharacterStudioScreen>
               _tabStory(profile),
               _tabScenes(profile),
               _tabSheet(profile),
+              _tabBlender(profile),
             ],
           ),
         ),
@@ -1036,6 +1135,7 @@ class _CharacterStudioScreenState extends State<CharacterStudioScreen>
       Tab(text: 'Story'),
       Tab(text: 'Scenes'),
       Tab(text: 'Sheet'),
+      Tab(text: '3D'),
     ],
   );
 
@@ -1144,6 +1244,132 @@ class _CharacterStudioScreenState extends State<CharacterStudioScreen>
     ),
   );
 
+  Widget _tabBlender(CharacterProfile p) => SingleChildScrollView(
+    padding: const EdgeInsets.all(14),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text(
+          '3D / BLENDER',
+          style: TextStyle(
+            color: _gold,
+            fontSize: 10,
+            letterSpacing: 1.3,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+        const SizedBox(height: 10),
+        // Model info
+        Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: _card,
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(color: _divider),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const Icon(Icons.view_in_ar_outlined, size: 14, color: _muted),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      p.modelAsset.isNotEmpty
+                          ? p.modelAsset.split('/').last
+                          : 'No 3D model assigned',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: p.modelAsset.isNotEmpty ? Colors.white : _muted,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              if (p.modelAsset.isNotEmpty) ...[
+                const SizedBox(height: 4),
+                const Text(
+                  'Placeholder geometry — replace with a real export from Blender.',
+                  style: TextStyle(fontSize: 11, color: _muted),
+                ),
+              ],
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+        // Blender status
+        Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: _card,
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(color: _divider),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Row(
+                children: [
+                  Icon(Icons.circle, size: 8, color: _muted),
+                  SizedBox(width: 6),
+                  Text(
+                    'Blender: not found on this system',
+                    style: TextStyle(fontSize: 12, color: _muted),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Tooltip(
+                message: 'Install Blender from blender.org to enable 3D character editing',
+                child: FilledButton.icon(
+                  icon: const Icon(Icons.open_in_new, size: 13),
+                  label: const Text('Open Blender', style: TextStyle(fontSize: 12)),
+                  onPressed: () {
+                    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+                      const SnackBar(
+                        content: Text(
+                          'Blender is not installed. Download it from blender.org.',
+                        ),
+                      ),
+                    );
+                  },
+                  style: FilledButton.styleFrom(
+                    backgroundColor: const Color(0xFF22222C),
+                    foregroundColor: _muted,
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    minimumSize: Size.zero,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+        // Blocked features
+        Container(
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(
+            color: Colors.white.withValues(alpha: .04),
+            borderRadius: BorderRadius.circular(6),
+            border: Border.all(color: Colors.white.withValues(alpha: .08)),
+          ),
+          child: const Text(
+            'Blocked (requires Blender): rig export, pose library, '
+            'animation bake, procedural shaders, physics simulation.',
+            style: TextStyle(
+              color: _muted,
+              fontSize: 11,
+              fontStyle: FontStyle.italic,
+              height: 1.4,
+            ),
+          ),
+        ),
+      ],
+    ),
+  );
+
   Widget _infoTab(List<Widget> rows) => ListView(
     padding: const EdgeInsets.all(14),
     children: rows,
@@ -1231,6 +1457,7 @@ class _CharacterStudioScreenState extends State<CharacterStudioScreen>
             _tabStory(profile),
             _tabScenes(profile),
             _tabSheet(profile),
+            _tabBlender(profile),
           ],
         ),
       ),

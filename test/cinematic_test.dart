@@ -112,6 +112,7 @@ void main() {
     CinematicFinishConfig? config,
     ValueChanged<CinematicFinishConfig>? onChanged,
     bool enabled = true,
+    bool portrait = false,
   }) {
     return MaterialApp(
       home: Scaffold(
@@ -119,6 +120,7 @@ void main() {
           config: config ?? CinematicFinishConfig(),
           onChanged: onChanged ?? (_) {},
           enabled: enabled,
+          portrait: portrait,
         ),
       ),
     );
@@ -175,6 +177,21 @@ void main() {
     await tester.tap(find.byKey(const Key('cinLetterbox')));
     await tester.pumpAndSettle();
     expect(result, isNull);
+  });
+
+  testWidgets('letterbox chip is disabled for portrait (9:16) exports', (tester) async {
+    CinematicFinishConfig? result;
+    await tester.pumpWidget(
+      buildPanel(
+        config: CinematicFinishConfig(letterbox: false),
+        portrait: true,
+        onChanged: (c) => result = c,
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('cinLetterbox')));
+    await tester.pumpAndSettle();
+    expect(result, isNull, reason: 'letterbox chip must not fire for portrait');
   });
 
   testWidgets('no overflow at 360px wide', (tester) async {

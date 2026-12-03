@@ -360,14 +360,23 @@ _GRAIN_FILTER = "noise=c0s=10:c0f=t+u"
 _LOUDNORM_FILTER = "dynaudnorm=f=200:g=5"
 
 
-def cinematic_video_filters(finish: CinematicFinish, movie_seconds: float) -> list[str]:
-    """FFmpeg video filter tokens to append to the main video chain."""
+def cinematic_video_filters(
+    finish: CinematicFinish,
+    movie_seconds: float,
+    *,
+    portrait: bool = False,
+) -> list[str]:
+    """FFmpeg video filter tokens to append to the main video chain.
+
+    Set ``portrait=True`` for 9:16 exports: letterbox is a no-op for portrait
+    because the crop formula would remove most of the frame height.
+    """
     parts: list[str] = []
     if finish.color_grade != "none":
         parts.extend(_COLOR_GRADE_FILTERS[finish.color_grade])
     if finish.grain:
         parts.append(_GRAIN_FILTER)
-    if finish.letterbox:
+    if finish.letterbox and not portrait:
         parts.append(_LETTERBOX_FILTER)
     if finish.fade_in_seconds > 0:
         parts.append(f"fade=t=in:st=0:d={finish.fade_in_seconds:.3f}")
@@ -505,10 +514,11 @@ def final_pass_filter(
 ) -> str:
     parts = []
     cin = cinematic or CinematicFinish()
+    is_portrait = frame_width is not None and frame_height > frame_width
     video_chain = (
         ([subtitle_filter] if subtitle_filter else [])
         + [title_filter(t, i, frame_height, font_file, frame_width) for i, t in enumerate(titles)]
-        + cinematic_video_filters(cin, movie_length)
+        + cinematic_video_filters(cin, movie_length, portrait=is_portrait)
     )
     parts.append(f"[0:v]{','.join(video_chain) if video_chain else 'null'}[vout]")
     cin_audio = cinematic_audio_filters(cin, movie_length)

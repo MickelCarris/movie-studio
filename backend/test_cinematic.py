@@ -103,6 +103,12 @@ class TestCinematicVideoFilters(unittest.TestCase):
         self.assertIn("crop", result[0])
         self.assertIn("2.39", result[0])
 
+    def test_letterbox_skipped_for_portrait(self):
+        # 9:16 exports: letterbox would crop most of the frame, so it is a no-op.
+        fin = CinematicFinish(letterbox=True)
+        result = cinematic_video_filters(fin, 10.0, portrait=True)
+        self.assertEqual(result, [], "letterbox must be skipped for portrait exports")
+
     def test_fade_in(self):
         fin = CinematicFinish(fade_in_seconds=1.0)
         result = cinematic_video_filters(fin, 10.0)

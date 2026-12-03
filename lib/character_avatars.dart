@@ -211,7 +211,7 @@ class _AvatarCanvas extends StatelessWidget {
 }
 
 // ── Pilot: Zara Voss ─────────────────────────────────────────────────────────
-// Orange circle background, flight suit collar, tight bun hair.
+// Orange background, orange flight suit, dark hair in tight bun, olive skin.
 
 class _PilotPainter extends CustomPainter {
   const _PilotPainter();
@@ -221,50 +221,134 @@ class _PilotPainter extends CustomPainter {
     final r = size.width / 2;
     final cx = r;
     final cy = r;
+    final p = Paint();
 
-    // Background circle
-    canvas.drawCircle(
-      Offset(cx, cy),
-      r,
-      Paint()..color = const Color(0xFFE07020),
+    // Background
+    canvas.drawCircle(Offset(cx, cy), r, p..color = const Color(0xFFD06010));
+
+    // Shoulder/chest: orange flight suit
+    final path = Path()
+      ..moveTo(cx - r * 0.72, cy + r)
+      ..lineTo(cx - r * 0.5, cy + r * 0.3)
+      ..quadraticBezierTo(cx, cy + r * 0.1, cx + r * 0.5, cy + r * 0.3)
+      ..lineTo(cx + r * 0.72, cy + r)
+      ..close();
+    canvas.drawPath(path, p..color = const Color(0xFFE05800));
+
+    // Suit collar accent (silver V-stripe)
+    final collar = Path()
+      ..moveTo(cx - r * 0.1, cy + r * 0.14)
+      ..lineTo(cx, cy + r * 0.3)
+      ..lineTo(cx + r * 0.1, cy + r * 0.14);
+    canvas.drawPath(
+      collar,
+      Paint()
+        ..color = const Color(0xFFBBBBBB)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = r * 0.04,
     );
-
-    // Flight suit body (lower half)
-    final suitPaint = Paint()..color = const Color(0xFF7A3800);
-    canvas.drawArc(
-      Rect.fromCircle(center: Offset(cx, cy), radius: r),
-      math.pi * 0.15,
-      math.pi * 0.7,
-      true,
-      suitPaint,
-    );
-
-    // Face (skin circle)
-    final skinPaint = Paint()..color = const Color(0xFFD4956A);
-    canvas.drawCircle(Offset(cx, cy * 0.78), r * 0.34, skinPaint);
-
-    // Hair bun (dark circle above head)
-    final hairPaint = Paint()..color = const Color(0xFF1A0A00);
-    canvas.drawCircle(Offset(cx, cy * 0.44), r * 0.14, hairPaint);
 
     // Neck
-    final neckPaint = Paint()..color = const Color(0xFFD4956A);
     canvas.drawRect(
-      Rect.fromCenter(center: Offset(cx, cy * 0.96), width: r * 0.2, height: r * 0.18),
-      neckPaint,
+      Rect.fromCenter(center: Offset(cx, cy + r * 0.08), width: r * 0.22, height: r * 0.2),
+      p..color = const Color(0xFFCB8A5A),
     );
 
-    // Silver wristband hint (small arc)
+    // Face (oval, olive skin)
+    canvas.drawOval(
+      Rect.fromCenter(center: Offset(cx, cy - r * 0.2), width: r * 0.72, height: r * 0.82),
+      p..color = const Color(0xFFCB8A5A),
+    );
+
+    // Hair bun — dark, above head
+    canvas.drawCircle(Offset(cx, cy - r * 0.78), r * 0.18, p..color = const Color(0xFF1A0800));
+    // Hair pulled back sides
+    canvas.drawOval(
+      Rect.fromCenter(center: Offset(cx - r * 0.32, cy - r * 0.52), width: r * 0.18, height: r * 0.3),
+      p..color = const Color(0xFF1A0800),
+    );
+    canvas.drawOval(
+      Rect.fromCenter(center: Offset(cx + r * 0.32, cy - r * 0.52), width: r * 0.18, height: r * 0.3),
+      p..color = const Color(0xFF1A0800),
+    );
+
+    // Eyes — narrow, dark, watchful
+    final eyeY = cy - r * 0.26;
+    final eyeLx = cx - r * 0.18;
+    final eyeRx = cx + r * 0.18;
+    // Eye whites
+    canvas.drawOval(
+      Rect.fromCenter(center: Offset(eyeLx, eyeY), width: r * 0.18, height: r * 0.11),
+      p..color = Colors.white,
+    );
+    canvas.drawOval(
+      Rect.fromCenter(center: Offset(eyeRx, eyeY), width: r * 0.18, height: r * 0.11),
+      p..color = Colors.white,
+    );
+    // Pupils (dark)
+    canvas.drawCircle(Offset(eyeLx, eyeY), r * 0.05, p..color = const Color(0xFF1A0800));
+    canvas.drawCircle(Offset(eyeRx, eyeY), r * 0.05, p..color = const Color(0xFF1A0800));
+    // Eye highlight
+    canvas.drawCircle(Offset(eyeLx + r * 0.02, eyeY - r * 0.02), r * 0.015,
+        p..color = Colors.white.withValues(alpha: 0.8));
+    canvas.drawCircle(Offset(eyeRx + r * 0.02, eyeY - r * 0.02), r * 0.015,
+        p..color = Colors.white.withValues(alpha: 0.8));
+    // Upper lids (thin arcs)
+    final lidPaint = Paint()
+      ..color = const Color(0xFF1A0800)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = r * 0.025;
+    canvas.drawArc(
+      Rect.fromCenter(center: Offset(eyeLx, eyeY), width: r * 0.2, height: r * 0.14),
+      -math.pi, math.pi, false, lidPaint,
+    );
+    canvas.drawArc(
+      Rect.fromCenter(center: Offset(eyeRx, eyeY), width: r * 0.2, height: r * 0.14),
+      -math.pi, math.pi, false, lidPaint,
+    );
+
+    // Nose — small bump
+    final nosePaint = Paint()
+      ..color = const Color(0xFFB87848)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = r * 0.03;
+    canvas.drawArc(
+      Rect.fromCenter(center: Offset(cx, cy - r * 0.05), width: r * 0.14, height: r * 0.14),
+      math.pi * 0.1, math.pi * 0.8, false, nosePaint,
+    );
+
+    // Mouth — pressed-lips (dry sense of humour)
+    final mouthPaint = Paint()
+      ..color = const Color(0xFF9A5530)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = r * 0.03
+      ..strokeCap = StrokeCap.round;
+    canvas.drawLine(
+      Offset(cx - r * 0.1, cy + r * 0.08),
+      Offset(cx + r * 0.1, cy + r * 0.08),
+      mouthPaint,
+    );
+
+    // Scar above left brow (thin white arc)
+    final scarPaint = Paint()
+      ..color = Colors.white.withValues(alpha: 0.5)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = r * 0.02;
+    canvas.drawLine(
+      Offset(eyeLx - r * 0.06, eyeY - r * 0.1),
+      Offset(eyeLx + r * 0.02, eyeY - r * 0.14),
+      scarPaint,
+    );
+
+    // Silver wristband (bottom-right arc)
     final bandPaint = Paint()
       ..color = const Color(0xFFCCCCCC)
       ..style = PaintingStyle.stroke
-      ..strokeWidth = r * 0.04;
+      ..strokeWidth = r * 0.045
+      ..strokeCap = StrokeCap.round;
     canvas.drawArc(
-      Rect.fromCircle(center: Offset(cx + r * 0.38, cy + r * 0.3), radius: r * 0.09),
-      math.pi * 0.4,
-      math.pi * 1.2,
-      false,
-      bandPaint,
+      Rect.fromCircle(center: Offset(cx + r * 0.52, cy + r * 0.56), radius: r * 0.1),
+      math.pi * 0.3, math.pi * 1.4, false, bandPaint,
     );
   }
 
@@ -273,7 +357,7 @@ class _PilotPainter extends CustomPainter {
 }
 
 // ── Fisherman: Callum Maris ───────────────────────────────────────────────────
-// Deep blue background, white beard, woollen cap.
+// Deep blue background, navy peacoat, white beard + bushy brows, woollen cap.
 
 class _FishermanPainter extends CustomPainter {
   const _FishermanPainter();
@@ -283,61 +367,143 @@ class _FishermanPainter extends CustomPainter {
     final r = size.width / 2;
     final cx = r;
     final cy = r;
+    final p = Paint();
 
-    // Background circle
-    canvas.drawCircle(
-      Offset(cx, cy),
-      r,
-      Paint()..color = const Color(0xFF1A3A6A),
-    );
+    // Background
+    canvas.drawCircle(Offset(cx, cy), r, p..color = const Color(0xFF132840));
 
-    // Peacoat body (lower)
-    final coatPaint = Paint()..color = const Color(0xFF0D2244);
-    canvas.drawArc(
-      Rect.fromCircle(center: Offset(cx, cy), radius: r),
-      math.pi * 0.12,
-      math.pi * 0.76,
-      true,
-      coatPaint,
-    );
+    // Peacoat body
+    final coatPath = Path()
+      ..moveTo(cx - r * 0.9, cy + r)
+      ..lineTo(cx - r * 0.55, cy + r * 0.22)
+      ..quadraticBezierTo(cx, cy + r * 0.08, cx + r * 0.55, cy + r * 0.22)
+      ..lineTo(cx + r * 0.9, cy + r)
+      ..close();
+    canvas.drawPath(coatPath, p..color = const Color(0xFF0A1A30));
 
-    // Face
-    final skinPaint = Paint()..color = const Color(0xFFB87850);
-    canvas.drawCircle(Offset(cx, cy * 0.75), r * 0.3, skinPaint);
+    // Coat lapels (darker V)
+    final lapel = Paint()
+      ..color = const Color(0xFF061222)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = r * 0.06;
+    canvas.drawLine(Offset(cx - r * 0.1, cy + r * 0.08), Offset(cx - r * 0.28, cy + r * 0.3), lapel);
+    canvas.drawLine(Offset(cx + r * 0.1, cy + r * 0.08), Offset(cx + r * 0.28, cy + r * 0.3), lapel);
 
-    // White beard (rounded rect below face)
-    final beardPaint = Paint()..color = Colors.white.withValues(alpha: 0.9);
-    final beardRect = Rect.fromCenter(
-      center: Offset(cx, cy * 0.92),
-      width: r * 0.52,
-      height: r * 0.3,
-    );
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(beardRect, Radius.circular(r * 0.15)),
-      beardPaint,
-    );
-
-    // Woollen cap
-    final capPaint = Paint()..color = const Color(0xFF2244AA);
-    final capRect = Rect.fromCenter(
-      center: Offset(cx, cy * 0.52),
-      width: r * 0.72,
-      height: r * 0.32,
-    );
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(capRect, Radius.circular(r * 0.14)),
-      capPaint,
-    );
-    // Cap brim
+    // Neck (weathered skin)
     canvas.drawRect(
-      Rect.fromCenter(center: Offset(cx, cy * 0.62), width: r * 0.78, height: r * 0.08),
-      capPaint,
+      Rect.fromCenter(center: Offset(cx, cy + r * 0.06), width: r * 0.24, height: r * 0.18),
+      p..color = const Color(0xFFA06030),
     );
 
-    // Grey eyes (two small circles)
-    final eyePaint = Paint()..color = const Color(0xFFCCCCCC);
-    canvas.drawCircle(Offset(cx - r * 0.1, cy * 0.74), r * 0.05, eyePaint);
-    canvas.drawCircle(Offset(cx + r * 0.1, cy * 0.74), r * 0.05, eyePaint);
+    // Face (weathered, sun-browned)
+    canvas.drawOval(
+      Rect.fromCenter(center: Offset(cx, cy - r * 0.2), width: r * 0.7, height: r * 0.78),
+      p..color = const Color(0xFFA06030),
+    );
+
+    // Wrinkle lines (a few horizontal strokes on forehead)
+    final wrinklePaint = Paint()
+      ..color = const Color(0xFF8A4820).withValues(alpha: 0.4)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = r * 0.018;
+    for (var i = 0; i < 3; i++) {
+      final y = cy - r * 0.52 + i * r * 0.1;
+      canvas.drawLine(Offset(cx - r * 0.2, y), Offset(cx + r * 0.2, y), wrinklePaint);
+    }
+
+    // Woollen cap (navy blue)
+    final capPaint = p..color = const Color(0xFF1A3080);
+    canvas.drawOval(
+      Rect.fromCenter(center: Offset(cx, cy - r * 0.6), width: r * 0.78, height: r * 0.5),
+      capPaint,
+    );
+    // Cap brim band
+    canvas.drawRect(
+      Rect.fromCenter(center: Offset(cx, cy - r * 0.4), width: r * 0.82, height: r * 0.09),
+      p..color = const Color(0xFF0E1F5A),
+    );
+    // Cap rib texture lines
+    final ribPaint = Paint()
+      ..color = const Color(0xFF2244AA).withValues(alpha: 0.5)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = r * 0.015;
+    for (var i = 0; i < 4; i++) {
+      final x = cx - r * 0.28 + i * r * 0.18;
+      canvas.drawLine(Offset(x, cy - r * 0.78), Offset(x, cy - r * 0.42), ribPaint);
+    }
+
+    // Eyes — pale grey, squinting
+    final eyeY = cy - r * 0.28;
+    final eyeLx = cx - r * 0.16;
+    final eyeRx = cx + r * 0.16;
+    canvas.drawOval(
+      Rect.fromCenter(center: Offset(eyeLx, eyeY), width: r * 0.14, height: r * 0.09),
+      p..color = Colors.white,
+    );
+    canvas.drawOval(
+      Rect.fromCenter(center: Offset(eyeRx, eyeY), width: r * 0.14, height: r * 0.09),
+      p..color = Colors.white,
+    );
+    // Pale grey irises
+    canvas.drawCircle(Offset(eyeLx, eyeY), r * 0.045, p..color = const Color(0xFFAABBCC));
+    canvas.drawCircle(Offset(eyeRx, eyeY), r * 0.045, p..color = const Color(0xFFAABBCC));
+    canvas.drawCircle(Offset(eyeLx, eyeY), r * 0.025, p..color = const Color(0xFF1A1A1A));
+    canvas.drawCircle(Offset(eyeRx, eyeY), r * 0.025, p..color = const Color(0xFF1A1A1A));
+    canvas.drawCircle(Offset(eyeLx + r * 0.015, eyeY - r * 0.015), r * 0.012,
+        p..color = Colors.white.withValues(alpha: 0.7));
+    canvas.drawCircle(Offset(eyeRx + r * 0.015, eyeY - r * 0.015), r * 0.012,
+        p..color = Colors.white.withValues(alpha: 0.7));
+
+    // Bushy white eyebrows
+    final browPaint = Paint()
+      ..color = Colors.white.withValues(alpha: 0.9)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = r * 0.055
+      ..strokeCap = StrokeCap.round;
+    canvas.drawLine(
+      Offset(eyeLx - r * 0.1, eyeY - r * 0.12),
+      Offset(eyeLx + r * 0.1, eyeY - r * 0.09),
+      browPaint,
+    );
+    canvas.drawLine(
+      Offset(eyeRx - r * 0.1, eyeY - r * 0.09),
+      Offset(eyeRx + r * 0.1, eyeY - r * 0.12),
+      browPaint,
+    );
+
+    // Nose — broad, with nostrils
+    final nosePaint = Paint()
+      ..color = const Color(0xFF8A4820)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = r * 0.035;
+    canvas.drawArc(
+      Rect.fromCenter(center: Offset(cx, cy - r * 0.06), width: r * 0.2, height: r * 0.18),
+      math.pi * 0.1, math.pi * 0.8, false, nosePaint,
+    );
+
+    // White beard (full, rounded below face)
+    final beardPaint = p..color = Colors.white.withValues(alpha: 0.92);
+    final beardPath = Path();
+    beardPath.moveTo(cx - r * 0.32, cy + r * 0.0);
+    beardPath.quadraticBezierTo(cx - r * 0.36, cy + r * 0.3, cx, cy + r * 0.3);
+    beardPath.quadraticBezierTo(cx + r * 0.36, cy + r * 0.3, cx + r * 0.32, cy + r * 0.0);
+    beardPath.close();
+    canvas.drawPath(beardPath, beardPaint);
+    // Beard texture strokes
+    final texturePaint = Paint()
+      ..color = Colors.white.withValues(alpha: 0.3)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = r * 0.015;
+    for (var i = 0; i < 5; i++) {
+      final x = cx - r * 0.22 + i * r * 0.11;
+      canvas.drawLine(Offset(x, cy + r * 0.02), Offset(x + r * 0.03, cy + r * 0.24), texturePaint);
+    }
+
+    // Moustache above beard
+    canvas.drawOval(
+      Rect.fromCenter(center: Offset(cx, cy + r * 0.0), width: r * 0.44, height: r * 0.1),
+      p..color = Colors.white.withValues(alpha: 0.7),
+    );
   }
 
   @override
@@ -345,7 +511,7 @@ class _FishermanPainter extends CustomPainter {
 }
 
 // ── Robot: Unit 7 (Sev) ──────────────────────────────────────────────────────
-// Slate grey background, rectangular head, circular optical sensors, antenna.
+// Brushed titanium chassis, large teal optical sensors, chest status panel.
 
 class _RobotPainter extends CustomPainter {
   const _RobotPainter();
@@ -355,74 +521,143 @@ class _RobotPainter extends CustomPainter {
     final r = size.width / 2;
     final cx = r;
     final cy = r;
+    final p = Paint();
 
-    // Background circle
-    canvas.drawCircle(
-      Offset(cx, cy),
-      r,
-      Paint()..color = const Color(0xFF3A4A5A),
+    // Background
+    canvas.drawCircle(Offset(cx, cy), r, p..color = const Color(0xFF2A3848));
+
+    // Body chassis (lower, dark panel)
+    final bodyPath = Path()
+      ..moveTo(cx - r * 0.9, cy + r)
+      ..lineTo(cx - r * 0.5, cy + r * 0.1)
+      ..lineTo(cx - r * 0.42, cy - r * 0.0)
+      ..lineTo(cx + r * 0.42, cy - r * 0.0)
+      ..lineTo(cx + r * 0.5, cy + r * 0.1)
+      ..lineTo(cx + r * 0.9, cy + r)
+      ..close();
+    canvas.drawPath(bodyPath, p..color = const Color(0xFF1A2430));
+
+    // Chest panel border (titanium finish)
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromCenter(center: Offset(cx, cy + r * 0.3), width: r * 0.7, height: r * 0.5),
+        Radius.circular(r * 0.06),
+      ),
+      p..color = const Color(0xFF3A4A5C),
+    );
+    // Chest panel recess
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromCenter(center: Offset(cx, cy + r * 0.3), width: r * 0.6, height: r * 0.4),
+        Radius.circular(r * 0.04),
+      ),
+      p..color = const Color(0xFF0E1620),
+    );
+    // Status lights (3 green, 1 yellow)
+    final lightColors = [
+      const Color(0xFF33EE55),
+      const Color(0xFF33EE55),
+      const Color(0xFF33EE55),
+      const Color(0xFFEEDD22),
+    ];
+    for (var i = 0; i < 4; i++) {
+      canvas.drawCircle(
+        Offset(cx - r * 0.18 + i * r * 0.12, cy + r * 0.3),
+        r * 0.04,
+        p..color = lightColors[i],
+      );
+    }
+    // Panel vent (horizontal slats)
+    final ventPaint = Paint()
+      ..color = const Color(0xFF0A1018)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = r * 0.03;
+    for (var i = 0; i < 3; i++) {
+      canvas.drawLine(
+        Offset(cx - r * 0.22, cy + r * 0.14 + i * r * 0.1),
+        Offset(cx + r * 0.22, cy + r * 0.14 + i * r * 0.1),
+        ventPaint,
+      );
+    }
+
+    // Neck connector
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromCenter(center: Offset(cx, cy - r * 0.04), width: r * 0.26, height: r * 0.14),
+        Radius.circular(r * 0.04),
+      ),
+      p..color = const Color(0xFF4A5868),
     );
 
-    // Body panel (lower)
-    final bodyPaint = Paint()..color = const Color(0xFF1E2A36);
-    canvas.drawArc(
-      Rect.fromCircle(center: Offset(cx, cy), radius: r),
-      math.pi * 0.1,
-      math.pi * 0.8,
-      true,
-      bodyPaint,
-    );
-
-    // Head rectangle
-    final headPaint = Paint()..color = const Color(0xFF607888);
+    // Head (rounded rectangle, brushed titanium)
     final headRect = Rect.fromCenter(
-      center: Offset(cx, cy * 0.7),
-      width: r * 0.72,
-      height: r * 0.56,
+      center: Offset(cx, cy - r * 0.52),
+      width: r * 0.82,
+      height: r * 0.62,
     );
     canvas.drawRRect(
-      RRect.fromRectAndRadius(headRect, Radius.circular(r * 0.1)),
-      headPaint,
+      RRect.fromRectAndRadius(headRect, Radius.circular(r * 0.12)),
+      p..color = const Color(0xFF5A6878),
+    );
+    // Head edge highlight (lighter top edge)
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromCenter(center: Offset(cx, cy - r * 0.52), width: r * 0.82, height: r * 0.62),
+        Radius.circular(r * 0.12),
+      ),
+      Paint()
+        ..color = const Color(0xFF7A8A98)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = r * 0.025,
     );
 
-    // Optical sensors (two large circles)
-    final leftEye = Offset(cx - r * 0.16, cy * 0.69);
-    final rightEye = Offset(cx + r * 0.16, cy * 0.69);
-    final eyeRingPaint = Paint()
-      ..color = const Color(0xFF1A2530)
-      ..style = PaintingStyle.fill;
-    canvas.drawCircle(leftEye, r * 0.1, eyeRingPaint);
-    canvas.drawCircle(rightEye, r * 0.1, eyeRingPaint);
-    // Glow (teal)
-    final glowPaint = Paint()..color = const Color(0xFF00CCBB);
-    canvas.drawCircle(leftEye, r * 0.06, glowPaint);
-    canvas.drawCircle(rightEye, r * 0.06, glowPaint);
+    // Face plate (smooth oval)
+    canvas.drawOval(
+      Rect.fromCenter(center: Offset(cx, cy - r * 0.52), width: r * 0.72, height: r * 0.52),
+      p..color = const Color(0xFF4A5868),
+    );
+
+    // Optical sensors — large circular, teal glow with ring
+    final leftEye = Offset(cx - r * 0.19, cy - r * 0.52);
+    final rightEye = Offset(cx + r * 0.19, cy - r * 0.52);
+    for (final eye in [leftEye, rightEye]) {
+      canvas.drawCircle(eye, r * 0.14, p..color = const Color(0xFF0A1820));
+      canvas.drawCircle(eye, r * 0.11, p..color = const Color(0xFF006655));
+      canvas.drawCircle(eye, r * 0.08, p..color = const Color(0xFF00CCAA));
+      canvas.drawCircle(eye, r * 0.04, p..color = const Color(0xFF44FFEE));
+      // Lens highlight
+      canvas.drawCircle(
+        Offset(eye.dx - r * 0.03, eye.dy - r * 0.04),
+        r * 0.02,
+        p..color = Colors.white.withValues(alpha: 0.6),
+      );
+      // Sensor ring
+      canvas.drawCircle(
+        eye, r * 0.14,
+        Paint()
+          ..color = const Color(0xFF4A6878)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = r * 0.02,
+      );
+    }
 
     // Antenna
     final antennaPaint = Paint()
-      ..color = const Color(0xFF8899AA)
+      ..color = const Color(0xFF7A8A98)
       ..strokeWidth = r * 0.04
-      ..style = PaintingStyle.stroke;
-    canvas.drawLine(
-      Offset(cx, cy * 0.44),
-      Offset(cx, cy * 0.3),
-      antennaPaint,
-    );
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round;
+    canvas.drawLine(Offset(cx, cy - r * 0.83), Offset(cx, cy - r * 0.72), antennaPaint);
+    // Antenna tip LED
+    canvas.drawCircle(Offset(cx, cy - r * 0.86), r * 0.055, p..color = const Color(0xFFFFDD22));
+    // Antenna glow ring
     canvas.drawCircle(
-      Offset(cx, cy * 0.28),
-      r * 0.05,
-      Paint()..color = const Color(0xFFFFDD44),
+      Offset(cx, cy - r * 0.86), r * 0.07,
+      Paint()
+        ..color = const Color(0xFFFFDD22).withValues(alpha: 0.3)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = r * 0.03,
     );
-
-    // Chest status light strip
-    final lightPaint = Paint()..color = const Color(0xFF44DD44);
-    for (var i = 0; i < 3; i++) {
-      canvas.drawCircle(
-        Offset(cx - r * 0.12 + i * r * 0.12, cy + r * 0.1),
-        r * 0.03,
-        lightPaint,
-      );
-    }
   }
 
   @override
@@ -430,7 +665,7 @@ class _RobotPainter extends CustomPainter {
 }
 
 // ── Explorer: Tomás Reyes ─────────────────────────────────────────────────────
-// Forest green background, wide-brim hat, curly hair.
+// Forest green background, khaki vest with pockets, wide-brim hat, curly hair.
 
 class _ExplorerPainter extends CustomPainter {
   const _ExplorerPainter();
@@ -440,67 +675,168 @@ class _ExplorerPainter extends CustomPainter {
     final r = size.width / 2;
     final cx = r;
     final cy = r;
+    final p = Paint();
 
-    // Background circle
-    canvas.drawCircle(
-      Offset(cx, cy),
-      r,
-      Paint()..color = const Color(0xFF2A6A2A),
-    );
+    // Background
+    canvas.drawCircle(Offset(cx, cy), r, p..color = const Color(0xFF1E5020));
 
-    // Explorer vest body (lower)
-    final vestPaint = Paint()..color = const Color(0xFF5A4A20);
-    canvas.drawArc(
-      Rect.fromCircle(center: Offset(cx, cy), radius: r),
-      math.pi * 0.12,
-      math.pi * 0.76,
-      true,
-      vestPaint,
-    );
+    // Khaki vest body
+    final vestPath = Path()
+      ..moveTo(cx - r * 0.9, cy + r)
+      ..lineTo(cx - r * 0.52, cy + r * 0.22)
+      ..quadraticBezierTo(cx, cy + r * 0.08, cx + r * 0.52, cy + r * 0.22)
+      ..lineTo(cx + r * 0.9, cy + r)
+      ..close();
+    canvas.drawPath(vestPath, p..color = const Color(0xFF7A6428));
 
-    // Face
-    final skinPaint = Paint()..color = const Color(0xFFC07840);
-    canvas.drawCircle(Offset(cx, cy * 0.76), r * 0.3, skinPaint);
-
-    // Wide-brim hat
-    final hatPaint = Paint()..color = const Color(0xFF7A5A18);
-    // Crown
-    final crownRect = Rect.fromCenter(
-      center: Offset(cx, cy * 0.52),
-      width: r * 0.52,
-      height: r * 0.28,
-    );
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(crownRect, Radius.circular(r * 0.12)),
-      hatPaint,
-    );
-    // Brim
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        Rect.fromCenter(center: Offset(cx, cy * 0.63), width: r * 1.3, height: r * 0.1),
-        Radius.circular(r * 0.05),
-      ),
-      hatPaint,
-    );
-
-    // Dark curly hair visible under hat
-    final hairPaint = Paint()..color = const Color(0xFF1A0A00);
-    for (var i = 0; i < 5; i++) {
-      final angle = math.pi * 0.65 + i * math.pi * 0.14;
-      canvas.drawCircle(
-        Offset(
-          cx + math.cos(angle) * r * 0.28,
-          cy * 0.7 + math.sin(angle) * r * 0.1,
+    // Vest pockets (small rectangles on left and right)
+    for (final sign in [-1.0, 1.0]) {
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromCenter(
+            center: Offset(cx + sign * r * 0.32, cy + r * 0.42),
+            width: r * 0.22,
+            height: r * 0.18,
+          ),
+          Radius.circular(r * 0.03),
         ),
-        r * 0.07,
-        hairPaint,
+        p..color = const Color(0xFF5A4A18),
+      );
+      // Pocket flap
+      canvas.drawRect(
+        Rect.fromCenter(
+          center: Offset(cx + sign * r * 0.32, cy + r * 0.34),
+          width: r * 0.22,
+          height: r * 0.04,
+        ),
+        p..color = const Color(0xFF4A3A10),
       );
     }
 
-    // Eyes (wide brown)
-    final eyePaint = Paint()..color = const Color(0xFF4A2800);
-    canvas.drawCircle(Offset(cx - r * 0.1, cy * 0.75), r * 0.05, eyePaint);
-    canvas.drawCircle(Offset(cx + r * 0.1, cy * 0.75), r * 0.05, eyePaint);
+    // Shirt collar visible at V-neck
+    canvas.drawPath(
+      Path()
+        ..moveTo(cx - r * 0.1, cy + r * 0.1)
+        ..lineTo(cx, cy + r * 0.22)
+        ..lineTo(cx + r * 0.1, cy + r * 0.1),
+      Paint()
+        ..color = const Color(0xFFCCB880)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = r * 0.04,
+    );
+
+    // Neck
+    canvas.drawRect(
+      Rect.fromCenter(center: Offset(cx, cy + r * 0.08), width: r * 0.24, height: r * 0.18),
+      p..color = const Color(0xFFB87030),
+    );
+
+    // Face (warm brown skin, young)
+    canvas.drawOval(
+      Rect.fromCenter(center: Offset(cx, cy - r * 0.2), width: r * 0.72, height: r * 0.82),
+      p..color = const Color(0xFFB87030),
+    );
+
+    // Wide-brim hat (canvas/khaki)
+    final hatPaint = p..color = const Color(0xFF8A6A20);
+    // Crown
+    canvas.drawOval(
+      Rect.fromCenter(center: Offset(cx, cy - r * 0.6), width: r * 0.6, height: r * 0.42),
+      hatPaint,
+    );
+    // Brim (wider, tilted slightly)
+    canvas.drawOval(
+      Rect.fromCenter(center: Offset(cx, cy - r * 0.44), width: r * 1.5, height: r * 0.14),
+      p..color = const Color(0xFF7A5A14),
+    );
+    // Hat band (darker stripe)
+    canvas.drawOval(
+      Rect.fromCenter(center: Offset(cx, cy - r * 0.47), width: r * 0.6, height: r * 0.09),
+      p..color = const Color(0xFF5A3A08),
+    );
+
+    // Curly black hair visible under hat brim at sides
+    final hairPaint = p..color = const Color(0xFF1A0A00);
+    for (var i = 0; i < 7; i++) {
+      final angle = math.pi * 0.55 + i * math.pi * 0.13;
+      final hx = cx + math.cos(angle) * r * 0.32;
+      final hy = cy - r * 0.3 + math.sin(angle) * r * 0.08;
+      canvas.drawCircle(Offset(hx, hy), r * 0.065, hairPaint);
+    }
+
+    // Eyebrows (thick, expressive)
+    final browPaint = Paint()
+      ..color = const Color(0xFF1A0A00)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = r * 0.04
+      ..strokeCap = StrokeCap.round;
+    final eyeY = cy - r * 0.26;
+    canvas.drawLine(
+      Offset(cx - r * 0.26, eyeY - r * 0.1),
+      Offset(cx - r * 0.1, eyeY - r * 0.07),
+      browPaint,
+    );
+    canvas.drawLine(
+      Offset(cx + r * 0.1, eyeY - r * 0.07),
+      Offset(cx + r * 0.26, eyeY - r * 0.1),
+      browPaint,
+    );
+
+    // Eyes — wide, warm brown, full of wonder
+    final eyeLx = cx - r * 0.18;
+    final eyeRx = cx + r * 0.18;
+    canvas.drawOval(
+      Rect.fromCenter(center: Offset(eyeLx, eyeY), width: r * 0.16, height: r * 0.13),
+      p..color = Colors.white,
+    );
+    canvas.drawOval(
+      Rect.fromCenter(center: Offset(eyeRx, eyeY), width: r * 0.16, height: r * 0.13),
+      p..color = Colors.white,
+    );
+    // Warm brown irises
+    canvas.drawCircle(Offset(eyeLx, eyeY), r * 0.06, p..color = const Color(0xFF7A4010));
+    canvas.drawCircle(Offset(eyeRx, eyeY), r * 0.06, p..color = const Color(0xFF7A4010));
+    // Pupils
+    canvas.drawCircle(Offset(eyeLx, eyeY), r * 0.03, p..color = const Color(0xFF1A0A00));
+    canvas.drawCircle(Offset(eyeRx, eyeY), r * 0.03, p..color = const Color(0xFF1A0A00));
+    // Highlights
+    canvas.drawCircle(Offset(eyeLx + r * 0.02, eyeY - r * 0.02), r * 0.012,
+        p..color = Colors.white.withValues(alpha: 0.8));
+    canvas.drawCircle(Offset(eyeRx + r * 0.02, eyeY - r * 0.02), r * 0.012,
+        p..color = Colors.white.withValues(alpha: 0.8));
+
+    // Nose — broad, with rounded tip
+    final nosePaint = Paint()
+      ..color = const Color(0xFF9A5820)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = r * 0.03;
+    canvas.drawArc(
+      Rect.fromCenter(center: Offset(cx, cy - r * 0.06), width: r * 0.18, height: r * 0.16),
+      math.pi * 0.1, math.pi * 0.8, false, nosePaint,
+    );
+
+    // Mouth — open smile, tongue-out concentration moment
+    final mouthPaint = Paint()
+      ..color = const Color(0xFF7A3A10)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = r * 0.03
+      ..strokeCap = StrokeCap.round;
+    canvas.drawArc(
+      Rect.fromCenter(center: Offset(cx, cy + r * 0.04), width: r * 0.26, height: r * 0.14),
+      0, math.pi, false, mouthPaint,
+    );
+    // Teeth hint
+    canvas.drawOval(
+      Rect.fromCenter(center: Offset(cx, cy + r * 0.09), width: r * 0.18, height: r * 0.05),
+      p..color = Colors.white.withValues(alpha: 0.7),
+    );
+
+    // Right knee scrape indicator (small pink mark on bottom)
+    canvas.drawCircle(
+      Offset(cx + r * 0.42, cy + r * 0.72),
+      r * 0.04,
+      p..color = const Color(0xFFD07050).withValues(alpha: 0.6),
+    );
   }
 
   @override

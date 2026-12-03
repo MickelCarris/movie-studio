@@ -370,14 +370,19 @@ class _StudioShellState extends State<StudioShell> {
       case WorkspaceModule.vfx:
         return const VfxWorkspace();
       case WorkspaceModule.makeFilm:
-        return MakeFilmScreen(
-          nav: MakeFilmNav(
-            goToStory: () => _switchModule(WorkspaceModule.story),
-            goToCharacters: () => _switchModule(WorkspaceModule.characters),
-            goToScenes: () => _switchModule(WorkspaceModule.scenes),
-            goToMovieBrain: () => _switchModule(WorkspaceModule.movieBrain),
-            goToEditor: () => _switchModule(WorkspaceModule.editor),
-            goToMedia: () => _switchModule(WorkspaceModule.media),
+        final nav = MakeFilmNav(
+          goToStory: () => _switchModule(WorkspaceModule.story),
+          goToCharacters: () => _switchModule(WorkspaceModule.characters),
+          goToScenes: () => _switchModule(WorkspaceModule.scenes),
+          goToMovieBrain: () => _switchModule(WorkspaceModule.movieBrain),
+          goToEditor: () => _switchModule(WorkspaceModule.editor),
+          goToMedia: () => _switchModule(WorkspaceModule.media),
+        );
+        return ValueListenableBuilder<Object?>(
+          valueListenable: MovieBrainHub.instance.makeFilmStatusNotifier,
+          builder: (context2, v, child2) => MakeFilmScreen(
+            nav: nav,
+            status: v is MakeFilmStatus ? v : MakeFilmStatus.empty,
           ),
         );
     }

@@ -22,6 +22,7 @@ import 'movie_brain/story_adapter.dart';
 import 'movie_brain/character_adapter.dart';
 import 'movie_brain/auto_edit_adapter.dart';
 import 'movie_brain/brain_ai_client.dart';
+import 'make_film_screen.dart' show MakeFilmStatus;
 import 'movie_brain/make_film_adapter.dart';
 import 'movie_brain/shotlist_adapter.dart';
 import 'movie_brain/timeline_adapter.dart';
@@ -299,17 +300,34 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
         _projectContext = saved;
         _shotList = saved.shotList.map(BrainShot.fromJson).toList();
       });
+      _pushMakeFilmStatus();
     } on Object {
       // No saved project yet, or storage unavailable (e.g. in tests).
     }
   }
 
   Future<void> _saveProjectContext() async {
+    _pushMakeFilmStatus();
     try {
       await movieBrainProjectStore().save(_projectContext);
     } on Object {
       // Saving is best effort; the in-memory project still works.
     }
+  }
+
+  void _pushMakeFilmStatus() {
+    final ctx = _projectContext;
+    final status = MakeFilmStatus(
+      hasStory: (ctx.currentStory ?? '').trim().isNotEmpty,
+      characterCount: _characterRepositoryCharacters.length,
+      sceneCount: ctx.scenes.length,
+      shotCount: ctx.shotList.length,
+      renderPackageId: ctx.renderPackageId,
+      renderPackageCreatedAt: ctx.renderPackageCreatedAt,
+      assetCountAfterPackage: ctx.renderPackageId != null ? _assets.length : 0,
+      timelineClipCount: _allClips.length,
+    );
+    MovieBrainHub.instance.makeFilmStatusNotifier.value = status;
   }
 
   @override
@@ -359,6 +377,7 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
         _assets = assets;
         _errorMessage = null;
       });
+      _pushMakeFilmStatus();
     } on _MediaRequestException catch (error) {
       _setError(error.message);
     } on http.ClientException {
@@ -471,6 +490,7 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
       }
       _successMessage = '${asset.filename} added to the edit sequence.';
     });
+    _pushMakeFilmStatus();
   }
 
   void _removeFromTimeline(_TimelineClip clip) {
@@ -483,6 +503,7 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
       track.clips.removeWhere((item) => item.id == clip.id);
       clip.dispose();
     });
+    _pushMakeFilmStatus();
   }
 
   void _reorderTimeline(int trackIndex, int oldIndex, int newIndex) {
@@ -2002,6 +2023,7 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
       final chars = await _characterRepository.loadAll();
       if (mounted) {
         setState(() => _characterRepositoryCharacters = chars);
+        _pushMakeFilmStatus();
       }
     } catch (_) {
       // Ignore load errors; context will just have no characters.
@@ -2460,6 +2482,16 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
         throw _MediaRequestException(_responseError(response));
       }
       final decoded = jsonDecode(response.body);
+      if (decoded is Map<String, dynamic>) {
+        final pkgId = decoded['package_id'];
+        if (pkgId is String) {
+          _projectContext = _projectContext.copyWith(
+            renderPackageId: pkgId,
+            renderPackageCreatedAt: DateTime.now(),
+          );
+          await _saveProjectContext();
+        }
+      }
       final url = decoded is Map<String, dynamic>
           ? decoded['download_url']
           : null;
@@ -3935,6 +3967,7 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
             CinematicFinishPanel(
               config: _exportPreset.cinematic,
               enabled: !isRunning,
+              portrait: _exportPreset.aspect == '9:16',
               onChanged: (cfg) => _edit(() => _exportPreset.cinematic = cfg),
             ),
             const SizedBox(height: 8),

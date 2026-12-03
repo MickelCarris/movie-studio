@@ -1223,11 +1223,16 @@ class CinematicFinishPanel extends StatelessWidget {
     required this.config,
     required this.onChanged,
     this.enabled = true,
+    this.portrait = false,
   });
 
   final CinematicFinishConfig config;
   final ValueChanged<CinematicFinishConfig> onChanged;
   final bool enabled;
+  /// True when the export aspect is 9:16 (portrait). The letterbox option is
+  /// silently skipped by the backend for portrait exports, so the chip is
+  /// disabled with a tooltip.
+  final bool portrait;
 
   static const _gradeLabels = {
     CinematicFinishConfig.kNone: 'None',
@@ -1253,13 +1258,18 @@ class CinematicFinishPanel extends StatelessWidget {
           runSpacing: 8,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            _chip(
-              key: const Key('cinLetterbox'),
-              label: '2.39:1 letterbox',
-              active: config.letterbox,
-              onTap: enabled
-                  ? () => onChanged(config.copyWith(letterbox: !config.letterbox))
-                  : null,
+            Tooltip(
+              message: portrait
+                  ? 'Not available for 9:16 portrait exports'
+                  : '',
+              child: _chip(
+                key: const Key('cinLetterbox'),
+                label: '2.39:1 letterbox',
+                active: config.letterbox && !portrait,
+                onTap: (enabled && !portrait)
+                    ? () => onChanged(config.copyWith(letterbox: !config.letterbox))
+                    : null,
+              ),
             ),
             _chip(
               key: const Key('cinGrain'),

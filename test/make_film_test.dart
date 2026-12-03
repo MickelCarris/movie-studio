@@ -25,11 +25,12 @@ void main() {
     );
   });
 
-  Widget buildScreen() => MaterialApp(
+  Widget buildScreen({MakeFilmStatus status = MakeFilmStatus.empty}) =>
+      MaterialApp(
         localizationsDelegates: const [
           DefaultMaterialLocalizations.delegate,
         ],
-        home: MakeFilmScreen(nav: _nav),
+        home: MakeFilmScreen(nav: _nav, status: status),
       );
 
   // ── Screen renders all 8 steps ─────────────────────────────────────────────
@@ -53,48 +54,104 @@ void main() {
     expect(find.text('Finish and Export'), findsOneWidget);
   });
 
-  testWidgets('Make Film screen header shows step count', (tester) async {
+  testWidgets('Make Film screen header shows 0 of 8 when status is empty',
+      (tester) async {
     await tester.pumpWidget(buildScreen());
     await tester.pumpAndSettle();
 
     expect(find.text('0 of 8 steps done'), findsOneWidget);
   });
 
-  // ── Mark done / undone (tall viewport so all 8 cards render) ───────────────
+  // ── MakeFilmStatus computed properties ────────────────────────────────────
 
-  testWidgets('Mark done toggles step badge and count', (tester) async {
-    tester.view.physicalSize = const Size(800, 2400);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(tester.view.reset);
+  test('MakeFilmStatus.empty has all steps false and 0 completedSteps', () {
+    const s = MakeFilmStatus.empty;
+    expect(s.storyDone, isFalse);
+    expect(s.castDone, isFalse);
+    expect(s.scenesDone, isFalse);
+    expect(s.shotsDone, isFalse);
+    expect(s.packageDone, isFalse);
+    expect(s.importDone, isFalse);
+    expect(s.assembleDone, isFalse);
+    expect(s.completedSteps, 0);
+  });
 
-    await tester.pumpWidget(buildScreen());
-    await tester.pumpAndSettle();
+  test('storyDone requires hasStory', () {
+    expect(const MakeFilmStatus(hasStory: true).storyDone, isTrue);
+    expect(const MakeFilmStatus(hasStory: false).storyDone, isFalse);
+  });
 
-    final markDoneFinders = find.text('Mark done');
-    expect(markDoneFinders, findsNWidgets(8));
+  test('castDone requires at least 1 character', () {
+    expect(const MakeFilmStatus(characterCount: 1).castDone, isTrue);
+    expect(const MakeFilmStatus(characterCount: 0).castDone, isFalse);
+  });
 
-    // Mark the first step done
-    await tester.tap(markDoneFinders.first);
+  test('scenesDone requires at least 1 scene', () {
+    expect(const MakeFilmStatus(sceneCount: 1).scenesDone, isTrue);
+    expect(const MakeFilmStatus(sceneCount: 0).scenesDone, isFalse);
+  });
+
+  test('shotsDone requires at least 1 shot', () {
+    expect(const MakeFilmStatus(shotCount: 1).shotsDone, isTrue);
+    expect(const MakeFilmStatus(shotCount: 0).shotsDone, isFalse);
+  });
+
+  test('packageDone requires non-null renderPackageId', () {
+    expect(const MakeFilmStatus(renderPackageId: 'pkg-123').packageDone, isTrue);
+    expect(const MakeFilmStatus().packageDone, isFalse);
+  });
+
+  test('importDone requires assetCountAfterPackage > 0', () {
+    expect(const MakeFilmStatus(assetCountAfterPackage: 2).importDone, isTrue);
+    expect(const MakeFilmStatus(assetCountAfterPackage: 0).importDone, isFalse);
+  });
+
+  test('assembleDone requires timelineClipCount > 0', () {
+    expect(const MakeFilmStatus(timelineClipCount: 3).assembleDone, isTrue);
+    expect(const MakeFilmStatus(timelineClipCount: 0).assembleDone, isFalse);
+  });
+
+  test('completedSteps counts all 7 computed properties', () {
+    const full = MakeFilmStatus(
+      hasStory: true,
+      characterCount: 2,
+      sceneCount: 3,
+      shotCount: 5,
+      renderPackageId: 'pkg-abc',
+      assetCountAfterPackage: 4,
+      timelineClipCount: 4,
+    );
+    expect(full.completedSteps, 7);
+  });
+
+  // ── MakeFilmStatus drives header and badges ────────────────────────────────
+
+  testWidgets('status with story shows 1 of 8 steps done in header',
+      (tester) async {
+    await tester.pumpWidget(
+      buildScreen(status: const MakeFilmStatus(hasStory: true)),
+    );
     await tester.pumpAndSettle();
 
     expect(find.text('1 of 8 steps done'), findsOneWidget);
-    expect(find.text('Mark undone'), findsOneWidget);
-    expect(find.text('Mark done'), findsNWidgets(7));
   });
 
-  testWidgets('Reset clears all done steps', (tester) async {
+  testWidgets('step 1 shows Done badge when storyDone', (tester) async {
+    await tester.pumpWidget(
+      buildScreen(status: const MakeFilmStatus(hasStory: true)),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Done'), findsOneWidget);
+  });
+
+  testWidgets('no Mark done or Reset buttons present', (tester) async {
     await tester.pumpWidget(buildScreen());
     await tester.pumpAndSettle();
 
-    // Mark a step done so Reset button appears
-    await tester.tap(find.text('Mark done').first);
-    await tester.pumpAndSettle();
-
-    expect(find.text('Reset'), findsOneWidget);
-    await tester.tap(find.text('Reset'));
-    await tester.pumpAndSettle();
-
-    expect(find.text('0 of 8 steps done'), findsOneWidget);
+    expect(find.text('Mark done'), findsNothing);
+    expect(find.text('Mark undone'), findsNothing);
+    expect(find.text('Reset'), findsNothing);
   });
 
   // ── Navigation buttons ─────────────────────────────────────────────────────

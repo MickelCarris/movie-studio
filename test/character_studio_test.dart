@@ -412,7 +412,8 @@ void main() {
     expect(emptyRepo.savedProfiles.every((p) => p.tag == 'Sample'), isTrue);
   });
 
-  testWidgets('sample characters do not seed when the library already has profiles', (tester) async {
+  testWidgets('sample characters seed alongside existing profiles', (tester) async {
+    // Samples are always shown — they seed even when the library already has profiles.
     final repo = _MemoryRepository()..savedProfiles.add(_profile());
     await tester.pumpWidget(
       MaterialApp(home: CharacterStudioScreen(repository: repo)),
@@ -420,9 +421,12 @@ void main() {
     await tester.pump(const Duration(milliseconds: 200));
     await tester.pump();
 
-    expect(find.text('Zara Voss'), findsNothing);
+    // All 4 samples appear in the SAMPLES section.
+    expect(find.text('Zara Voss'), findsOneWidget);
+    // User character still present in MY CHARACTERS section.
     expect(find.text('Mara Venn'), findsOneWidget);
-    expect(repo.savedProfiles, hasLength(1));
+    // 4 samples seeded + 1 original = 5.
+    expect(repo.savedProfiles, hasLength(5));
   });
 
   testWidgets('samples do not duplicate if library is loaded twice', (tester) async {
@@ -448,7 +452,9 @@ void main() {
     expect(emptyRepo.savedProfiles, hasLength(4));
   });
 
-  testWidgets('a sample character can be deleted', (tester) async {
+  testWidgets('deleting a sample removes it from the repo but it stays visible', (tester) async {
+    // Samples are always shown via kSampleCharacters; deleting one removes it
+    // from the repo (so edits are lost) but the template still renders.
     final emptyRepo = _MemoryRepository();
     await tester.pumpWidget(
       MaterialApp(home: CharacterStudioScreen(repository: emptyRepo)),
@@ -473,8 +479,12 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Callum Maris'), findsNothing);
+    // Callum still appears in the SAMPLES section (rendered from kSampleCharacters).
+    expect(find.text('Callum Maris'), findsOneWidget);
+    // But the saved repo only has 3 entries (the deletion was persisted).
     expect(emptyRepo.savedProfiles, hasLength(3));
+    // The Restore samples button appears because one sample is missing from the repo.
+    expect(find.text('Restore samples'), findsOneWidget);
   });
 
   test('kSampleCharacters has 4 entries all tagged Sample', () {
