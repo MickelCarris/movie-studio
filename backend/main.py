@@ -813,6 +813,9 @@ def _run_export_job(
             for clip in clips
         ]
         width, height = studio.frame_size(settings)
+        output_width, output_height = studio.cinematic_output_size(
+            cinematic, width, height
+        )
         fades = studio.effective_fades(export_clips)
         crossfades = studio.crossfade_lengths(export_clips)
         expected_duration = total_duration - sum(crossfades)
@@ -835,8 +838,8 @@ def _run_export_job(
             status="processing",
             progress_percent=progress_percent,
             stage="Preparing clips",
-            width=width,
-            height=height,
+            width=output_width,
+            height=output_height,
         )
 
         def set_progress(value: int, stage: str | None = None) -> None:
@@ -1044,8 +1047,8 @@ def _run_export_job(
         if (
             details["video_codec"] != "h264"
             or details["audio_codec"] != "aac"
-            or details["width"] != width
-            or details["height"] != height
+            or details["width"] != output_width
+            or details["height"] != output_height
             or abs(details["duration_seconds"] - expected_duration)
             > duration_tolerance
         ):
@@ -1060,6 +1063,8 @@ def _run_export_job(
             error_message=None,
             stage="Done",
             download_url=f"/exports/{job_id}/download",
+            width=details["width"],
+            height=details["height"],
             duration_seconds=details["duration_seconds"],
             file_size_bytes=final_path.stat().st_size,
             updated_at=datetime.now(timezone.utc).isoformat(),

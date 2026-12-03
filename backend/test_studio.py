@@ -236,6 +236,21 @@ class RealExportTests(unittest.TestCase):
              "-of", "json", str(out)], capture_output=True, text=True, check=True)
         return json.loads(result.stdout), out
 
+    def export(self, body):
+        response = self.client.post("/exports", json=body)
+        self.assertEqual(response.status_code, 202, response.text)
+        job = self.wait(response.json()["id"])
+        self.assertEqual(job["status"], "completed", job.get("error_message"))
+        return self.probe(job["id"])
+
+    def frame_pixels(self, path, video_filter=None):
+        command = [FFMPEG, "-v", "error", "-ss", "1", "-i", str(path)]
+        if video_filter:
+            command.extend(["-vf", video_filter])
+        command.extend(["-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1"])
+        result = subprocess.run(command, capture_output=True, check=True)
+        return result.stdout
+
     def test_audio_library_lists_upload(self):
         listed = self.client.get("/audio").json()
         self.assertEqual(listed[0]["filename"], "music.wav")
@@ -297,6 +312,45 @@ class RealExportTests(unittest.TestCase):
         response = self.client.post("/exports", json=body)
         self.assertEqual(response.status_code, 422)
         self.assertIn("after the movie ends", response.json()["detail"])
+
+    def test_cinematic_letterbox_grade_and_grain_run_through_export_worker(self):
+        red = self.video_ids[0]
+        clip = {"asset_id": red, "start_seconds": 0, "end_seconds": 3}
+        plain_info, plain_path = self.export({"clips": [clip]})
+        cinematic_info, cinematic_path = self.export({
+            "clips": [clip],
+            "cinematic": {
+                "letterbox": True,
+                "color_grade": "warm",
+                "grain": True,
+            },
+        })
+
+        plain_video = next(s for s in plain_info["streams"] if s["codec_type"] == "video")
+        cinematic_video = next(
+            s for s in cinematic_info["streams"] if s["codec_type"] == "video"
+        )
+        self.assertEqual((cinematic_video["width"], cinematic_video["height"]), (1280, 534))
+        self.assertAlmostEqual(
+            cinematic_video["width"] / cinematic_video["height"], 2.39, delta=0.01
+        )
+        self.assertEqual((plain_video["width"], plain_video["height"]), (1280, 720))
+        plain_frame = self.frame_pixels(plain_path, "scale=1280:534")
+        cinematic_frame = self.frame_pixels(cinematic_path)
+        self.assertEqual(len(plain_frame), len(cinematic_frame))
+        self.assertNotEqual(cinematic_frame, plain_frame)
+
+    def test_portrait_export_ignores_requested_letterbox(self):
+        _, tall = self.video_ids
+        info, _ = self.export({
+            "clips": [{"asset_id": tall, "start_seconds": 0, "end_seconds": 3}],
+            "settings": {"resolution": "720p", "aspect": "9:16"},
+            "cinematic": {"letterbox": True},
+        })
+
+        video = next(s for s in info["streams"] if s["codec_type"] == "video")
+        self.assertEqual((video["width"], video["height"]), (720, 1280))
+        self.assertAlmostEqual(video["width"] / video["height"], 9 / 16, delta=0.001)
 
 
 if __name__ == "__main__":

@@ -356,9 +356,22 @@ _COLOR_GRADE_FILTERS: dict[str, list[str]] = {
 }
 
 # 2.39:1 widescreen letterbox: crop from the centre (requires even-pixel height).
-_LETTERBOX_FILTER = "crop=iw:trunc(iw/2.39/2)*2:0:(ih-trunc(iw/2.39/2)*2)/2"
+_LETTERBOX_ASPECT_RATIO = 2.39
+_LETTERBOX_FILTER = (
+    f"crop=iw:trunc(iw/{_LETTERBOX_ASPECT_RATIO}/2)*2:0:"
+    f"(ih-trunc(iw/{_LETTERBOX_ASPECT_RATIO}/2)*2)/2"
+)
 _GRAIN_FILTER = "noise=c0s=10:c0f=t+u"
 _LOUDNORM_FILTER = "dynaudnorm=f=200:g=5"
+
+
+def cinematic_output_size(
+    finish: CinematicFinish, width: int, height: int
+) -> tuple[int, int]:
+    if finish.letterbox and height <= width:
+        cropped_height = int(width / _LETTERBOX_ASPECT_RATIO / 2) * 2
+        return width, cropped_height
+    return width, height
 
 
 def cinematic_video_filters(
