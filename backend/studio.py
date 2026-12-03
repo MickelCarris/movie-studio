@@ -129,11 +129,25 @@ class ExportSettings(BaseModel):
     fit: Fit = "pad"
 
 
+ColorGrade = Literal["none", "warm", "cold", "neutral_film"]
+
+
+class CinematicFinish(BaseModel):
+    """Whole-movie cinematic post-processing applied in the final pass."""
+    letterbox: bool = False
+    color_grade: ColorGrade = "none"
+    grain: bool = False
+    fade_in_seconds: float = Field(default=0.0, ge=0, le=5.0)
+    fade_out_seconds: float = Field(default=0.0, ge=0, le=5.0)
+    loudness_normalize: bool = False
+
+
 class StudioExportRequest(BaseModel):
     clips: list[ExportClip]
     music: ExportMusic | None = None
     titles: list[ExportTitle] = Field(default_factory=list, max_length=MAX_TITLES)
     settings: ExportSettings = Field(default_factory=ExportSettings)
+    cinematic: CinematicFinish = Field(default_factory=CinematicFinish)
     # Burned into the picture when present (edit them before exporting).
     subtitles: list["SubtitleCue"] = Field(default_factory=list, max_length=2000)
 
@@ -328,6 +342,55 @@ def proxy_args(source: str, output: str, encoder: str, has_audio: bool, reverse:
 
 
 # --------------------------------------------------------------------------
+# Cinematic post-processing (final pass)
+# --------------------------------------------------------------------------
+
+# Each grade is a list of filter tokens appended to the video chain.
+_COLOR_GRADE_FILTERS: dict[str, list[str]] = {
+    "warm": ["colorbalance=rs=0.1:gs=0:bs=-0.1:rm=0.07:gm=0:bm=-0.07"],
+    "cold": ["colorbalance=rs=-0.08:gs=0.02:bs=0.1:rm=-0.05:gm=0:bm=0.07"],
+    # Slightly lifted blacks + white clip (film-print look) + subtle desaturation.
+    # format=yuv420p resets after curves which may internally promote to 16-bit.
+    "neutral_film": ["curves=master='0/16 255/235'", "hue=s=0.85", "format=yuv420p"],
+}
+
+# 2.39:1 widescreen letterbox: crop from the centre (requires even-pixel height).
+_LETTERBOX_FILTER = "crop=iw:trunc(iw/2.39/2)*2:0:(ih-trunc(iw/2.39/2)*2)/2"
+_GRAIN_FILTER = "noise=c0s=10:c0f=t+u"
+_LOUDNORM_FILTER = "dynaudnorm=f=200:g=5"
+
+
+def cinematic_video_filters(finish: CinematicFinish, movie_seconds: float) -> list[str]:
+    """FFmpeg video filter tokens to append to the main video chain."""
+    parts: list[str] = []
+    if finish.color_grade != "none":
+        parts.extend(_COLOR_GRADE_FILTERS[finish.color_grade])
+    if finish.grain:
+        parts.append(_GRAIN_FILTER)
+    if finish.letterbox:
+        parts.append(_LETTERBOX_FILTER)
+    if finish.fade_in_seconds > 0:
+        parts.append(f"fade=t=in:st=0:d={finish.fade_in_seconds:.3f}")
+    if finish.fade_out_seconds > 0:
+        st = max(0.0, movie_seconds - finish.fade_out_seconds)
+        parts.append(f"fade=t=out:st={st:.3f}:d={finish.fade_out_seconds:.3f}")
+    return parts
+
+
+def cinematic_audio_filters(finish: CinematicFinish, movie_seconds: float) -> list[str]:
+    """FFmpeg audio filter tokens for the final audio chain."""
+    parts: list[str] = []
+    if finish.loudness_normalize:
+        parts.append(_LOUDNORM_FILTER)
+    if finish.fade_in_seconds > 0:
+        parts.append(f"afade=t=in:ss=0:d={finish.fade_in_seconds:.3f}")
+    if finish.fade_out_seconds > 0:
+        st = max(0.0, movie_seconds - finish.fade_out_seconds)
+        parts.append(f"afade=t=out:st={st:.3f}:d={finish.fade_out_seconds:.3f}")
+    return parts
+
+
+# --------------------------------------------------------------------------
 # Titles and music (final pass over the joined movie)
 # --------------------------------------------------------------------------
 
@@ -438,18 +501,30 @@ def final_pass_filter(
     font_file: str | None,
     subtitle_filter: str | None = None,
     frame_width: int | None = None,
+    cinematic: CinematicFinish | None = None,
 ) -> str:
     parts = []
-    video_chain = ([subtitle_filter] if subtitle_filter else []) + [
-        title_filter(t, i, frame_height, font_file, frame_width) for i, t in enumerate(titles)
-    ]
+    cin = cinematic or CinematicFinish()
+    video_chain = (
+        ([subtitle_filter] if subtitle_filter else [])
+        + [title_filter(t, i, frame_height, font_file, frame_width) for i, t in enumerate(titles)]
+        + cinematic_video_filters(cin, movie_length)
+    )
     parts.append(f"[0:v]{','.join(video_chain) if video_chain else 'null'}[vout]")
+    cin_audio = cinematic_audio_filters(cin, movie_length)
     if music is not None:
         music_part, _ = music_filter(music, movie_length, music_length)
         parts.append(music_part)
-        parts.append("[0:a][m]amix=inputs=2:duration=first:normalize=0:dropout_transition=0[aout]")
+        amix = "[0:a][m]amix=inputs=2:duration=first:normalize=0:dropout_transition=0"
+        if cin_audio:
+            parts.append(f"{amix}[_amix_tmp];[_amix_tmp]{','.join(cin_audio)}[aout]")
+        else:
+            parts.append(f"{amix}[aout]")
     else:
-        parts.append("[0:a]anull[aout]")
+        if cin_audio:
+            parts.append(f"[0:a]{','.join(cin_audio)}[aout]")
+        else:
+            parts.append("[0:a]anull[aout]")
     return ";".join(parts)
 
 

@@ -434,6 +434,7 @@ class AutomaticEditingPanel extends StatelessWidget {
             SizedBox(
               height: 110,
               child: ListView.builder(
+                key: const Key('autoEditClipList'),
                 scrollDirection: Axis.horizontal,
                 itemCount: clips.length,
                 itemBuilder: (context, index) {

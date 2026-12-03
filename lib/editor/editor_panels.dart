@@ -1214,3 +1214,190 @@ class _SubtitleLineTileState extends State<_SubtitleLineTile> {
     );
   }
 }
+
+/// Cinematic finish controls: letterbox, colour grade, film grain,
+/// whole-movie fade in/out, and loudness normalisation.
+class CinematicFinishPanel extends StatelessWidget {
+  const CinematicFinishPanel({
+    super.key,
+    required this.config,
+    required this.onChanged,
+    this.enabled = true,
+  });
+
+  final CinematicFinishConfig config;
+  final ValueChanged<CinematicFinishConfig> onChanged;
+  final bool enabled;
+
+  static const _gradeLabels = {
+    CinematicFinishConfig.kNone: 'None',
+    CinematicFinishConfig.kWarm: 'Warm',
+    CinematicFinishConfig.kCold: 'Cold',
+    CinematicFinishConfig.kNeutralFilm: 'Neutral film',
+  };
+
+  static const _fadeSecs = <double>[0, 0.5, 1, 2, 3];
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'CINEMATIC FINISH',
+          style: Theme.of(context).textTheme.labelMedium,
+        ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            _chip(
+              key: const Key('cinLetterbox'),
+              label: '2.39:1 letterbox',
+              active: config.letterbox,
+              onTap: enabled
+                  ? () => onChanged(config.copyWith(letterbox: !config.letterbox))
+                  : null,
+            ),
+            _chip(
+              key: const Key('cinGrain'),
+              label: 'Film grain',
+              active: config.grain,
+              onTap: enabled
+                  ? () => onChanged(config.copyWith(grain: !config.grain))
+                  : null,
+            ),
+            _chip(
+              key: const Key('cinLoudness'),
+              label: 'Loudness norm',
+              active: config.loudnessNormalize,
+              onTap: enabled
+                  ? () => onChanged(
+                        config.copyWith(loudnessNormalize: !config.loudnessNormalize),
+                      )
+                  : null,
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        // Colour grade + fade controls: each label+control pair as a Wrap item
+        // so they wrap to the next line at narrow widths instead of overflowing.
+        Wrap(
+          spacing: 16,
+          runSpacing: 8,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text('Grade'),
+                const SizedBox(width: 6),
+                SizedBox(
+                  width: 110,
+                  child: DropdownButton<String>(
+                    key: const Key('cinColorGrade'),
+                    isExpanded: true,
+                    isDense: true,
+                    value: config.colorGrade,
+                    items: [
+                      for (final e in _gradeLabels.entries)
+                        DropdownMenuItem(value: e.key, child: Text(e.value)),
+                    ],
+                    onChanged: enabled
+                        ? (v) => onChanged(config.copyWith(colorGrade: v ?? config.colorGrade))
+                        : null,
+                  ),
+                ),
+              ],
+            ),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text('Fade in'),
+                const SizedBox(width: 6),
+                SizedBox(
+                  width: 76,
+                  child: DropdownButton<double>(
+                    key: const Key('cinFadeIn'),
+                    isExpanded: true,
+                    isDense: true,
+                    value: config.fadeInSeconds,
+                    items: [
+                      for (final f in _fadeSecs)
+                        DropdownMenuItem(value: f, child: Text(secondsLabel(f))),
+                    ],
+                    onChanged: enabled
+                        ? (v) =>
+                              onChanged(config.copyWith(fadeInSeconds: v ?? config.fadeInSeconds))
+                        : null,
+                  ),
+                ),
+              ],
+            ),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text('Fade out'),
+                const SizedBox(width: 6),
+                SizedBox(
+                  width: 76,
+                  child: DropdownButton<double>(
+                    key: const Key('cinFadeOut'),
+                    isExpanded: true,
+                    isDense: true,
+                    value: config.fadeOutSeconds,
+                    items: [
+                      for (final f in _fadeSecs)
+                        DropdownMenuItem(value: f, child: Text(secondsLabel(f))),
+                    ],
+                    onChanged: enabled
+                        ? (v) =>
+                              onChanged(config.copyWith(fadeOutSeconds: v ?? config.fadeOutSeconds))
+                        : null,
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+        if (config.hasEffect) ...[
+          const SizedBox(height: 8),
+          _effectPreview(context),
+        ],
+      ],
+    );
+  }
+
+  Widget _chip({
+    required Key key,
+    required String label,
+    required bool active,
+    required VoidCallback? onTap,
+  }) {
+    return FilterChip(
+      key: key,
+      label: Text(label),
+      selected: active,
+      onSelected: onTap == null ? null : (_) => onTap(),
+    );
+  }
+
+  Widget _effectPreview(BuildContext context) {
+    final parts = <String>[];
+    if (config.colorGrade != CinematicFinishConfig.kNone) {
+      parts.add(_gradeLabels[config.colorGrade]!);
+    }
+    if (config.letterbox) parts.add('2.39:1');
+    if (config.grain) parts.add('grain');
+    if (config.fadeInSeconds > 0) parts.add('fade in ${secondsLabel(config.fadeInSeconds)}');
+    if (config.fadeOutSeconds > 0) parts.add('fade out ${secondsLabel(config.fadeOutSeconds)}');
+    if (config.loudnessNormalize) parts.add('loudness norm');
+    return Text(
+      'Applied at export: ${parts.join(' · ')}',
+      key: const Key('cinEffectPreview'),
+      style: Theme.of(context).textTheme.bodySmall,
+    );
+  }
+}

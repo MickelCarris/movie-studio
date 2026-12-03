@@ -109,6 +109,7 @@ void main() {
 
     await tester.enterText(find.byKey(const ValueKey('trim-start-1')), '1.0');
     await tester.enterText(find.byKey(const ValueKey('trim-end-1')), '2.5');
+    await tester.ensureVisible(find.text('Export MP4'));
     await tester.tap(find.text('Export MP4'));
     await tester.pumpAndSettle();
 

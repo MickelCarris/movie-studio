@@ -186,7 +186,8 @@ void main() {
       await tester.pumpAndSettle();
 
       // Select both clips via the automatic editing panel chips.
-      final chipFinder = find.byType(FilterChip);
+      final chipList = find.byKey(const Key('autoEditClipList'));
+      final chipFinder = find.descendant(of: chipList, matching: find.byType(FilterChip));
       expect(chipFinder, findsNWidgets(2));
 
       await tester.ensureVisible(chipFinder.first);
@@ -291,7 +292,8 @@ void main() {
       await tester.pumpAndSettle();
 
       // Select the clip.
-      final chipFinder = find.byType(FilterChip);
+      final chipList = find.byKey(const Key('autoEditClipList'));
+      final chipFinder = find.descendant(of: chipList, matching: find.byType(FilterChip));
       expect(chipFinder, findsNWidgets(1));
       await tester.ensureVisible(chipFinder.first);
       await tester.tap(chipFinder.first);

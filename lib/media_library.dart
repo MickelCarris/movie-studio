@@ -996,7 +996,12 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
     ],
     'music': ?_music?.toExportJson(),
     'titles': [for (final title in _titles) title.toExportJson()],
-    'settings': _exportPreset.toJson(),
+    'settings': {
+      'resolution': _exportPreset.resolution,
+      'aspect': _exportPreset.aspect,
+      'fit': _exportPreset.fit,
+    },
+    'cinematic': _exportPreset.cinematic.toJson(),
     'subtitles': [
       if (_burnSubtitles)
         for (final line in _subtitles) line.toJson(),
@@ -3925,6 +3930,12 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
               preset: _exportPreset,
               enabled: !isRunning,
               onChanged: (preset) => _edit(() => _exportPreset = preset),
+            ),
+            const SizedBox(height: 12),
+            CinematicFinishPanel(
+              config: _exportPreset.cinematic,
+              enabled: !isRunning,
+              onChanged: (cfg) => _edit(() => _exportPreset.cinematic = cfg),
             ),
             const SizedBox(height: 8),
             Text(

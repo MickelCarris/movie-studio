@@ -815,7 +815,13 @@ def _run_export_job(
         fades = studio.effective_fades(export_clips)
         crossfades = studio.crossfade_lengths(export_clips)
         expected_duration = total_duration - sum(crossfades)
-        final_pass = bool(titles) or bool(subtitles) or music is not None
+        final_pass = (
+            bool(titles)
+            or bool(subtitles)
+            or music is not None
+            or bool(studio.cinematic_video_filters(request.cinematic, expected_duration))
+            or bool(studio.cinematic_audio_filters(request.cinematic, expected_duration))
+        )
         # Share of the progress bar for the clip pass; the rest is joining
         # and the titles/music pass.
         clip_share = 70 if final_pass or any(crossfades) else 89
@@ -1008,6 +1014,7 @@ def _run_export_job(
                         font_name,
                         subtitle_filter,
                         width,
+                        request.cinematic,
                     ),
                     "-map",
                     "[vout]",

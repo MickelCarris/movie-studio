@@ -210,6 +210,16 @@ them in shells started earlier. Backend temp: `D:\movie_studio\temp`
   StudioShell + hub; tolerant scene-to-shot matching (strip punctuation,
   substring fallback) in enrichShotsWithSceneCharacters.
   Laptop checks still to do: `LAPTOP_TEST.md`.
+- 2026-12-03 laptop (studio-upgrade, Stage 4): backend **205** (20 skipped —
+  Whisper/Ollama/FFmpeg); Flutter **214** + 1 skipped, 0 failing.
+  Cinematic finish at export: 2.39:1 letterbox, 3 colour-grade presets
+  (warm/cold/neutral_film), film grain, whole-movie fade in/out, loudness-
+  normalised music mix (FFmpeg-only, `CinematicFinish` Pydantic model,
+  `cinematic_video_filters` / `cinematic_audio_filters` helpers, 31 backend
+  tests, 17 Flutter tests). Dead code cluster removed from `main.dart`
+  (0 warnings); auto-edit chip finder scoped to prevent false positives.
+  `flutter analyze` 0 errors/0 warnings (31 infos, all pre-existing).
+  Laptop checks still to do: `LAPTOP_TEST.md`.
 
 ## Cloud development (Claude Code on the web)
 **Rule: cloud = code and mocked tests; laptop = final tests with the real

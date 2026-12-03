@@ -304,17 +304,91 @@ class TitleOverlay {
   }
 }
 
+/// Whole-movie cinematic post-processing applied by the backend in the final pass.
+class CinematicFinishConfig {
+  static const kNone = 'none';
+  static const kWarm = 'warm';
+  static const kCold = 'cold';
+  static const kNeutralFilm = 'neutral_film';
+
+  static const _validGrades = {kNone, kWarm, kCold, kNeutralFilm};
+
+  CinematicFinishConfig({
+    this.letterbox = false,
+    this.colorGrade = kNone,
+    this.grain = false,
+    this.fadeInSeconds = 0.0,
+    this.fadeOutSeconds = 0.0,
+    this.loudnessNormalize = false,
+  });
+
+  bool letterbox;
+  String colorGrade;
+  bool grain;
+  double fadeInSeconds;
+  double fadeOutSeconds;
+  bool loudnessNormalize;
+
+  bool get hasEffect =>
+      letterbox ||
+      colorGrade != kNone ||
+      grain ||
+      fadeInSeconds > 0 ||
+      fadeOutSeconds > 0 ||
+      loudnessNormalize;
+
+  Map<String, dynamic> toJson() => {
+    'letterbox': letterbox,
+    'color_grade': colorGrade,
+    'grain': grain,
+    'fade_in_seconds': fadeInSeconds,
+    'fade_out_seconds': fadeOutSeconds,
+    'loudness_normalize': loudnessNormalize,
+  };
+
+  factory CinematicFinishConfig.fromJson(Object? json) {
+    final m = json is Map<String, dynamic> ? json : const <String, dynamic>{};
+    final grade = m['color_grade'];
+    return CinematicFinishConfig(
+      letterbox: m['letterbox'] as bool? ?? false,
+      colorGrade: (grade is String && _validGrades.contains(grade)) ? grade : kNone,
+      grain: m['grain'] as bool? ?? false,
+      fadeInSeconds: clampDouble(_d(m['fade_in_seconds'], 0.0), 0, 5),
+      fadeOutSeconds: clampDouble(_d(m['fade_out_seconds'], 0.0), 0, 5),
+      loudnessNormalize: m['loudness_normalize'] as bool? ?? false,
+    );
+  }
+
+  CinematicFinishConfig copyWith({
+    bool? letterbox,
+    String? colorGrade,
+    bool? grain,
+    double? fadeInSeconds,
+    double? fadeOutSeconds,
+    bool? loudnessNormalize,
+  }) => CinematicFinishConfig(
+    letterbox: letterbox ?? this.letterbox,
+    colorGrade: colorGrade ?? this.colorGrade,
+    grain: grain ?? this.grain,
+    fadeInSeconds: fadeInSeconds ?? this.fadeInSeconds,
+    fadeOutSeconds: fadeOutSeconds ?? this.fadeOutSeconds,
+    loudnessNormalize: loudnessNormalize ?? this.loudnessNormalize,
+  );
+}
+
 /// Export format: YouTube 16:9 or Shorts 9:16, 720p or 1080p, pad or crop.
 class ExportPreset {
   ExportPreset({
     this.resolution = '720p',
     this.aspect = '16:9',
     this.fit = 'pad',
-  });
+    CinematicFinishConfig? cinematic,
+  }) : cinematic = cinematic ?? CinematicFinishConfig();
 
   String resolution;
   String aspect;
   String fit;
+  CinematicFinishConfig cinematic;
 
   (int, int) get frameSize {
     final short = resolution == '1080p' ? 1080 : 720;
@@ -333,6 +407,7 @@ class ExportPreset {
     'resolution': resolution,
     'aspect': aspect,
     'fit': fit,
+    'cinematic': cinematic.toJson(),
   };
 
   factory ExportPreset.fromJson(Object? json) {
@@ -341,6 +416,7 @@ class ExportPreset {
       resolution: map['resolution'] == '1080p' ? '1080p' : '720p',
       aspect: map['aspect'] == '9:16' ? '9:16' : '16:9',
       fit: map['fit'] == 'crop' ? 'crop' : 'pad',
+      cinematic: CinematicFinishConfig.fromJson(map['cinematic']),
     );
   }
 }
