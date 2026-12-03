@@ -349,9 +349,10 @@ def proxy_args(source: str, output: str, encoder: str, has_audio: bool, reverse:
 _COLOR_GRADE_FILTERS: dict[str, list[str]] = {
     "warm": ["colorbalance=rs=0.1:gs=0:bs=-0.1:rm=0.07:gm=0:bm=-0.07"],
     "cold": ["colorbalance=rs=-0.08:gs=0.02:bs=0.1:rm=-0.05:gm=0:bm=0.07"],
-    # Slightly lifted blacks + white clip (film-print look) + subtle desaturation.
+    # Slightly lifted blacks (16/255≈0.063) + white clip (235/255≈0.922) + subtle
+    # desaturation.  FFmpeg 9 curves= requires normalised [0,1] coordinates.
     # format=yuv420p resets after curves which may internally promote to 16-bit.
-    "neutral_film": ["curves=master='0/16 255/235'", "hue=s=0.85", "format=yuv420p"],
+    "neutral_film": ["curves=master='0/0.0627 1/0.9216'", "hue=s=0.85", "format=yuv420p"],
 }
 
 # 2.39:1 widescreen letterbox: crop from the centre (requires even-pixel height).

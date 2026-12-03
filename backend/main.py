@@ -802,6 +802,7 @@ def _run_export_job(
         encoder = _verify_export_encoders(ffmpeg_path)
         extras = _read_export_extras(job_directory)
         settings = studio.ExportSettings.model_validate(extras.get("settings") or {})
+        cinematic = studio.CinematicFinish.model_validate(extras.get("cinematic") or {})
         titles = [studio.ExportTitle.model_validate(t) for t in extras.get("titles") or []]
         music = extras.get("music")
         subtitles = [studio.SubtitleCue.model_validate(c) for c in extras.get("subtitles") or []]
@@ -819,8 +820,8 @@ def _run_export_job(
             bool(titles)
             or bool(subtitles)
             or music is not None
-            or bool(studio.cinematic_video_filters(request.cinematic, expected_duration))
-            or bool(studio.cinematic_audio_filters(request.cinematic, expected_duration))
+            or bool(studio.cinematic_video_filters(cinematic, expected_duration))
+            or bool(studio.cinematic_audio_filters(cinematic, expected_duration))
         )
         # Share of the progress bar for the clip pass; the rest is joining
         # and the titles/music pass.
@@ -1014,7 +1015,7 @@ def _run_export_job(
                         font_name,
                         subtitle_filter,
                         width,
-                        request.cinematic,
+                        cinematic,
                     ),
                     "-map",
                     "[vout]",
@@ -2298,6 +2299,7 @@ def create_export(
     movie_length = studio.movie_duration(request.clips)
     extras: dict[str, Any] = {
         "settings": request.settings.model_dump(),
+        "cinematic": request.cinematic.model_dump(),
         "titles": [],
         "subtitles": [
             cue.model_dump()
