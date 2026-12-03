@@ -163,6 +163,12 @@ class MovieBrainProjectContext {
   /// IDs of media assets known to the editor.
   final List<String> assetIds;
 
+  /// IDs of audio assets available to project operations.
+  final List<String> audioAssetIds;
+
+  /// Whether a music track is currently present in the timeline.
+  final bool hasMusic;
+
   /// IDs of timeline clips in the current edit sequence.
   final List<int> timelineClipIds;
 
@@ -190,6 +196,8 @@ class MovieBrainProjectContext {
     this.storyId,
     this.characters = const [],
     this.assetIds = const [],
+    this.audioAssetIds = const [],
+    this.hasMusic = false,
     this.timelineClipIds = const [],
     this.editingDecisions = const {},
     this.shotList = const [],
@@ -207,6 +215,8 @@ class MovieBrainProjectContext {
     String? storyId,
     List<CharacterProfileSnapshot>? characters,
     List<String>? assetIds,
+    List<String>? audioAssetIds,
+    bool? hasMusic,
     List<int>? timelineClipIds,
     Map<String, dynamic>? editingDecisions,
     List<Map<String, dynamic>>? shotList,
@@ -226,11 +236,15 @@ class MovieBrainProjectContext {
       storyId: clearStory ? null : (storyId ?? this.storyId),
       characters: clearCharacters ? const [] : (characters ?? this.characters),
       assetIds: assetIds ?? this.assetIds,
+      audioAssetIds: audioAssetIds ?? this.audioAssetIds,
+      hasMusic: hasMusic ?? this.hasMusic,
       timelineClipIds: timelineClipIds ?? this.timelineClipIds,
       editingDecisions: editingDecisions ?? this.editingDecisions,
       shotList: shotList ?? this.shotList,
       scenes: scenes ?? this.scenes,
-      renderPackageId: clearRenderPackage ? null : (renderPackageId ?? this.renderPackageId),
+      renderPackageId: clearRenderPackage
+          ? null
+          : (renderPackageId ?? this.renderPackageId),
       renderPackageCreatedAt: clearRenderPackage
           ? null
           : (renderPackageCreatedAt ?? this.renderPackageCreatedAt),
@@ -247,6 +261,8 @@ class MovieBrainProjectContext {
       if (storyId != null) 'storyId': storyId,
       'characters': characters.map((c) => c.toJson()).toList(),
       'assetIds': assetIds,
+      'audioAssetIds': audioAssetIds,
+      'hasMusic': hasMusic,
       'timelineClipIds': timelineClipIds,
       'editingDecisions': editingDecisions,
       'shotList': shotList,
@@ -273,6 +289,10 @@ class MovieBrainProjectContext {
           const [],
       assetIds:
           (json['assetIds'] as List?)?.whereType<String>().toList() ?? const [],
+      audioAssetIds:
+          (json['audioAssetIds'] as List?)?.whereType<String>().toList() ??
+          const [],
+      hasMusic: json['hasMusic'] as bool? ?? false,
       timelineClipIds:
           (json['timelineClipIds'] as List?)?.whereType<int>().toList() ??
           const [],
@@ -353,6 +373,72 @@ class BrainStep {
     this.status = ExecutionStatus.proposed,
   });
 
+  String? get operationId => switch (this) {
+    BrainStoryStep() => 'write_story',
+    BrainCharacterStep() => 'create_character',
+    BrainEditCharacterStep() => 'edit_character',
+    BrainSceneCharacterStep() => 'add_character_to_scene',
+    BrainEditorStep(commandType: MovieBrainCommandType.addClip) => 'add_clip',
+    BrainEditorStep(commandType: MovieBrainCommandType.trimClip) => 'trim_clip',
+    BrainEditorStep(commandType: MovieBrainCommandType.exportSequence) =>
+      'export',
+    BrainExportStep() => 'export',
+    BrainTimelineStep(op: TimelineOp.remove) => 'remove_clip',
+    BrainTimelineStep(op: TimelineOp.reorder) => 'reorder_clip',
+    BrainTimelineStep(op: TimelineOp.split) => 'split_clip',
+    BrainProjectEditStep(:final op) => op,
+    BrainAutoEditStep() => 'auto_edit',
+    BrainShotlistStep() => 'generate_shotlist',
+    BrainMakeFilmStep() => 'make_film',
+    _ => null,
+  };
+
+  Map<String, Object?> get operationParameters => switch (this) {
+    BrainStoryStep(:final idea, :final title, :final genre, :final duration) =>
+      {'idea': idea, 'title': title, 'genre': genre, 'duration': duration},
+    BrainCharacterStep(:final name, :final fields) => {'name': name, ...fields},
+    BrainEditCharacterStep(:final name, :final field, :final newValue) => {
+      'name': name,
+      'field': field,
+      'new_value': newValue,
+    },
+    BrainSceneCharacterStep(:final characterName, :final sceneTitle) => {
+      'name': characterName,
+      'scene': sceneTitle,
+    },
+    BrainEditorStep(
+      :final assetReference,
+      :final clipReference,
+      :final startSeconds,
+      :final endSeconds,
+    ) =>
+      {
+        'asset': assetReference,
+        'clip': clipReference,
+        'start': startSeconds,
+        'end': endSeconds,
+      },
+    BrainExportStep() => const {},
+    BrainTimelineStep(
+      :final clipPosition,
+      :final toPosition,
+      :final atSeconds,
+    ) =>
+      {'clip': clipPosition, 'to_position': toPosition, 'at': atSeconds},
+    BrainProjectEditStep(:final args) => args,
+    BrainAutoEditStep(:final targetDuration, :final style, :final clipIds) => {
+      'target_seconds': targetDuration,
+      'style': style.name,
+      'clip_ids': clipIds,
+    },
+    BrainShotlistStep(:final idea, :final maxShots) => {
+      'idea': idea,
+      'max_shots': maxShots,
+    },
+    BrainMakeFilmStep() => const {},
+    _ => const {},
+  };
+
   BrainStep copyWith({ExecutionStatus? status}) {
     return BrainStep(
       id: id,
@@ -362,6 +448,299 @@ class BrainStep {
       status: status ?? this.status,
     );
   }
+}
+
+typedef BrainOperationValidator = String? Function(
+  BrainStep step,
+  MovieBrainProjectContext context,
+);
+typedef BrainOperationProgress = void Function(String message);
+typedef BrainOperationHandler = Future<BrainStepResult> Function(
+  BrainStep step,
+  MovieBrainProjectContext context,
+);
+
+class BrainActionDefinition {
+  const BrainActionDefinition({
+    required this.id,
+    required this.description,
+    required this.module,
+    this.requiredParameters = const [],
+    this.dependencies = const [],
+    this.requiresConfirmation = true,
+    this.validate,
+  });
+
+  final String id;
+  final String description;
+  final BrainModule module;
+  final List<String> requiredParameters;
+  final List<String> dependencies;
+  final bool requiresConfirmation;
+  final BrainOperationValidator? validate;
+}
+
+class BrainActionRegistry {
+  BrainActionRegistry(Iterable<BrainActionDefinition> definitions)
+    : _definitions = {
+        for (final definition in definitions) definition.id: definition,
+      };
+
+  final Map<String, BrainActionDefinition> _definitions;
+  final Map<String, BrainOperationHandler> _handlers = {};
+
+  List<BrainActionDefinition> get definitions =>
+      List.unmodifiable(_definitions.values);
+
+  BrainActionDefinition? definition(String id) => _definitions[id];
+
+  void registerHandler(String id, BrainOperationHandler handler) {
+    if (!_definitions.containsKey(id)) {
+      throw ArgumentError.value(
+        id,
+        'id',
+        'No action definition is registered.',
+      );
+    }
+    _handlers[id] = handler;
+  }
+
+  BrainOperationHandler? handler(String id) => _handlers[id];
+
+  List<BrainActionDefinition> get availableOperations => [
+    for (final definition in _definitions.values)
+      if (_handlers.containsKey(definition.id)) definition,
+  ];
+}
+
+final List<BrainActionDefinition> brainActionDefinitions = [
+  const BrainActionDefinition(
+    id: 'add_clip',
+    description: 'Add an existing media asset to the timeline.',
+    module: BrainModule.editor,
+    requiredParameters: ['asset'],
+    dependencies: ['media_library'],
+    requiresConfirmation: false,
+  ),
+  const BrainActionDefinition(
+    id: 'trim_clip',
+    description: 'Set a timeline clip trim range.',
+    module: BrainModule.editor,
+    requiredParameters: ['clip', 'start', 'end'],
+    dependencies: ['timeline'],
+  ),
+  const BrainActionDefinition(
+    id: 'remove_clip',
+    description: 'Remove a clip from the timeline.',
+    module: BrainModule.timeline,
+    requiredParameters: ['clip'],
+    dependencies: ['timeline'],
+  ),
+  const BrainActionDefinition(
+    id: 'reorder_clip',
+    description: 'Move a clip to another timeline position.',
+    module: BrainModule.timeline,
+    requiredParameters: ['clip', 'to_position'],
+    dependencies: ['timeline'],
+  ),
+  const BrainActionDefinition(
+    id: 'split_clip',
+    description: 'Split a timeline clip at a time.',
+    module: BrainModule.timeline,
+    requiredParameters: ['clip', 'at'],
+    dependencies: ['timeline'],
+  ),
+  const BrainActionDefinition(
+    id: 'set_volume',
+    description: 'Change clip, music, or movie volume.',
+    module: BrainModule.project,
+    requiredParameters: ['volume_percent'],
+    validate: _validateVolumeAction,
+  ),
+  const BrainActionDefinition(
+    id: 'add_music',
+    description: 'Add a library audio asset as background music.',
+    module: BrainModule.project,
+    requiredParameters: ['music'],
+    dependencies: ['audio_library'],
+  ),
+  const BrainActionDefinition(
+    id: 'fade',
+    description: 'Set an audio or video fade.',
+    module: BrainModule.project,
+    requiredParameters: ['seconds'],
+    validate: _validateFadeAction,
+  ),
+  const BrainActionDefinition(
+    id: 'add_title',
+    description: 'Add a title to the exported movie.',
+    module: BrainModule.project,
+    requiredParameters: ['text', 'duration_seconds'],
+    dependencies: ['timeline'],
+  ),
+  const BrainActionDefinition(
+    id: 'add_credits',
+    description: 'Add end credits to the exported movie.',
+    module: BrainModule.project,
+    requiredParameters: ['text'],
+    dependencies: ['timeline'],
+  ),
+  const BrainActionDefinition(
+    id: 'add_transition',
+    description: 'Set a transition between timeline clips.',
+    module: BrainModule.project,
+    requiredParameters: ['seconds'],
+    dependencies: ['timeline'],
+    validate: _validateTransitionAction,
+  ),
+  const BrainActionDefinition(
+    id: 'set_speed',
+    description: 'Change timeline playback speed or direction.',
+    module: BrainModule.project,
+    dependencies: ['timeline'],
+    validate: _validateSpeedAction,
+  ),
+  const BrainActionDefinition(
+    id: 'make_subtitles',
+    description: 'Transcribe the movie audio with offline Whisper.',
+    module: BrainModule.project,
+    dependencies: ['timeline'],
+  ),
+  const BrainActionDefinition(
+    id: 'set_export',
+    description: 'Configure the export resolution and aspect ratio.',
+    module: BrainModule.project,
+    validate: _validateExportAction,
+  ),
+  const BrainActionDefinition(
+    id: 'export',
+    description: 'Render the current timeline to an MP4.',
+    module: BrainModule.export,
+    dependencies: ['timeline'],
+  ),
+  const BrainActionDefinition(
+    id: 'undo',
+    description: 'Undo the most recent project edit.',
+    module: BrainModule.project,
+  ),
+  const BrainActionDefinition(
+    id: 'redo',
+    description: 'Redo the most recently undone project edit.',
+    module: BrainModule.project,
+  ),
+  const BrainActionDefinition(
+    id: 'write_story',
+    description: 'Generate a story through Story Writer.',
+    module: BrainModule.story,
+    requiredParameters: ['idea'],
+  ),
+  const BrainActionDefinition(
+    id: 'create_character',
+    description: 'Create a character profile.',
+    module: BrainModule.character,
+    requiredParameters: ['name'],
+  ),
+  const BrainActionDefinition(
+    id: 'edit_character',
+    description: 'Update a supported field on a character profile.',
+    module: BrainModule.character,
+    requiredParameters: ['name', 'field', 'new_value'],
+    dependencies: ['character'],
+  ),
+  const BrainActionDefinition(
+    id: 'add_character_to_scene',
+    description: 'Add a character to an existing scene.',
+    module: BrainModule.character,
+    requiredParameters: ['name', 'scene'],
+    dependencies: ['character', 'scene'],
+  ),
+  const BrainActionDefinition(
+    id: 'auto_edit',
+    description: 'Create a proposed first cut from selected media.',
+    module: BrainModule.autoEdit,
+    requiredParameters: ['target_seconds'],
+    dependencies: ['media_library'],
+  ),
+  const BrainActionDefinition(
+    id: 'generate_shotlist',
+    description: 'Generate a shot list from the current story or an idea.',
+    module: BrainModule.shotlist,
+    requiredParameters: ['max_shots'],
+    validate: _validateShotlistAction,
+  ),
+  const BrainActionDefinition(
+    id: 'make_film',
+    description: 'Open the Make Film production guide.',
+    module: BrainModule.makeFilm,
+  ),
+];
+
+String? _validateVolumeAction(
+  BrainStep step,
+  MovieBrainProjectContext context,
+) {
+  final target = step.operationParameters['target'];
+  if (target == 'music' && !context.hasMusic) {
+    return 'Add music to the project before changing its volume.';
+  }
+  if (target != 'music' && context.timelineClipIds.isEmpty) {
+    return 'Add a clip to the timeline before changing volume.';
+  }
+  return null;
+}
+
+String? _validateFadeAction(BrainStep step, MovieBrainProjectContext context) {
+  final target = step.operationParameters['target'];
+  if (target == 'music' && !context.hasMusic) {
+    return 'Add music to the project before setting its fade.';
+  }
+  if (target != 'music' && context.timelineClipIds.isEmpty) {
+    return 'Add a clip to the timeline before setting a fade.';
+  }
+  return null;
+}
+
+String? _validateTransitionAction(
+  BrainStep step,
+  MovieBrainProjectContext context,
+) {
+  if (context.timelineClipIds.length < 2) {
+    return 'Add at least two clips before setting a transition.';
+  }
+  return null;
+}
+
+String? _validateSpeedAction(BrainStep step, MovieBrainProjectContext context) {
+  final parameters = step.operationParameters;
+  if (parameters['speed'] == null && parameters['reverse'] is! bool) {
+    return 'Provide a speed or playback direction.';
+  }
+  return null;
+}
+
+String? _validateExportAction(
+  BrainStep step,
+  MovieBrainProjectContext context,
+) {
+  final parameters = step.operationParameters;
+  if (!parameters.keys.any(
+    (key) => parameters[key] != null && parameters[key] != '',
+  )) {
+    return 'Provide at least one export setting.';
+  }
+  return null;
+}
+
+String? _validateShotlistAction(
+  BrainStep step,
+  MovieBrainProjectContext context,
+) {
+  final idea = step.operationParameters['idea'];
+  if ((context.currentStory == null || context.currentStory!.trim().isEmpty) &&
+      (idea is! String || idea.trim().isEmpty)) {
+    return 'Write a story or provide an idea before generating a shot list.';
+  }
+  return null;
 }
 
 /// Generate a story via the Story Writer.
@@ -689,9 +1068,9 @@ class BrainMakeFilmStep extends BrainStep {
     super.requiresApproval = true,
     super.status,
   }) : super(
-          module: BrainModule.makeFilm,
-          description: 'Open the Make Film step-by-step guide.',
-        );
+         module: BrainModule.makeFilm,
+         description: 'Open the Make Film step-by-step guide.',
+       );
 
   @override
   BrainMakeFilmStep copyWith({ExecutionStatus? status}) {
@@ -804,22 +1183,30 @@ abstract class BrainCapabilityAdapter {
 
 /// The central orchestrator: parses intent, plans, dispatches, and verifies.
 class MovieBrainOrchestrator {
+  MovieBrainOrchestrator({BrainActionRegistry? actionRegistry})
+    : actionRegistry =
+          actionRegistry ?? BrainActionRegistry(brainActionDefinitions);
+
+  final BrainActionRegistry actionRegistry;
   final List<BrainCapabilityAdapter> _adapters = [];
 
   /// Register a capability adapter. Adapters are consulted in registration
-  /// order; the first adapter that [supports] a module handles it.
+  /// order; the first adapter that [supports] an operation's module handles it.
   void registerAdapter(BrainCapabilityAdapter adapter) {
     _adapters.add(adapter);
-  }
-
-  /// Find the adapter responsible for a module.
-  BrainCapabilityAdapter? _adapterFor(BrainModule module) {
-    try {
-      return _adapters.firstWhere((a) => a.supports(module));
-    } on StateError {
-      return null;
+    for (final definition in actionRegistry.definitions) {
+      if (adapter.supports(definition.module) &&
+          actionRegistry.handler(definition.id) == null) {
+        actionRegistry.registerHandler(definition.id, adapter.execute);
+      }
     }
   }
+
+  bool _needsConfirmation(List<BrainStep> steps) => steps.any((step) {
+    final id = step.operationId;
+    return actionRegistry.definition(id ?? '')?.requiresConfirmation ??
+        step.requiresApproval;
+  });
 
   /// Parse a natural-language instruction into an executable plan.
   ///
@@ -850,13 +1237,11 @@ class MovieBrainOrchestrator {
     }
 
     final steps = _classifyIntent(trimmed, context: context);
-    final needsConfirmation = steps.any((s) => s.requiresApproval);
-
     final plan = MovieBrainPlan(
       id: _planId(trimmed),
       summary: _summarizePlan(steps),
       steps: steps,
-      needsConfirmation: needsConfirmation,
+      needsConfirmation: _needsConfirmation(steps),
     );
 
     return MovieBrainParseResult(plan: plan);
@@ -881,7 +1266,7 @@ class MovieBrainOrchestrator {
           id: _planId(trimmed),
           summary: _summarizePlan(steps),
           steps: steps,
-          needsConfirmation: steps.any((s) => s.requiresApproval),
+          needsConfirmation: _needsConfirmation(steps),
         ),
         usedAi: true,
       );
@@ -903,6 +1288,7 @@ class MovieBrainOrchestrator {
   Future<BrainStepResult> executeStep(
     BrainStep step, {
     required MovieBrainProjectContext context,
+    BrainOperationProgress? onProgress,
   }) async {
     // Steps already in a terminal state (e.g. parser errors) bypass the adapter.
     if (step.status == ExecutionStatus.failed ||
@@ -914,8 +1300,28 @@ class MovieBrainOrchestrator {
       );
     }
 
-    final adapter = _adapterFor(step.module);
-    if (adapter == null) {
+    final operationId = step.operationId;
+    final definition = operationId == null
+        ? null
+        : actionRegistry.definition(operationId);
+    if (definition == null) {
+      return BrainStepResult(
+        stepId: step.id,
+        status: ExecutionStatus.blocked,
+        message:
+            'No executable operation is registered for ${step.description}.',
+      );
+    }
+    if (definition.module != step.module) {
+      return BrainStepResult(
+        stepId: step.id,
+        status: ExecutionStatus.failed,
+        message: 'Operation "$operationId" is registered for the wrong module.',
+      );
+    }
+
+    final handler = actionRegistry.handler(definition.id);
+    if (handler == null) {
       return BrainStepResult(
         stepId: step.id,
         status: ExecutionStatus.blocked,
@@ -923,8 +1329,19 @@ class MovieBrainOrchestrator {
       );
     }
 
+    final validationError = _validateOperation(definition, step, context);
+    if (validationError != null) {
+      return BrainStepResult(
+        stepId: step.id,
+        status: ExecutionStatus.failed,
+        message: validationError,
+      );
+    }
+
     try {
-      final result = await adapter.execute(step, context);
+      onProgress?.call('Executing ${definition.description}');
+      final result = await handler(step, context);
+      onProgress?.call(result.message);
       return BrainStepResult(
         stepId: step.id,
         status: result.status,
@@ -938,6 +1355,55 @@ class MovieBrainOrchestrator {
         message: 'Step failed: $error',
       );
     }
+  }
+
+  String? _validateOperation(
+    BrainActionDefinition definition,
+    BrainStep step,
+    MovieBrainProjectContext context,
+  ) {
+    final parameters = step.operationParameters;
+    for (final parameter in definition.requiredParameters) {
+      final value = parameters[parameter];
+      if (value == null || (value is String && value.trim().isEmpty)) {
+        return 'Operation "${definition.id}" requires "$parameter".';
+      }
+    }
+
+    for (final dependency in definition.dependencies) {
+      switch (dependency) {
+        case 'media_library':
+          if (context.assetIds.isEmpty) {
+            return 'Import media before this operation.';
+          }
+        case 'audio_library':
+          // The adapter resolves the requested filename and can give a
+          // precise error when the named track is unavailable.
+          continue;
+        case 'timeline':
+          if (context.timelineClipIds.isEmpty) {
+            return 'Add at least one clip to the sequence before this operation.';
+          }
+        case 'character':
+          final name = parameters['name'];
+          if (name is! String ||
+              !context.characters.any(
+                (character) =>
+                    character.name.toLowerCase() == name.toLowerCase(),
+              )) {
+            return 'The character was not found in the project.';
+          }
+        case 'scene':
+          final title = parameters['scene'];
+          if (title is! String ||
+              !context.scenes.any(
+                (scene) => scene.title.toLowerCase() == title.toLowerCase(),
+              )) {
+            return 'The scene was not found in the project.';
+          }
+      }
+    }
+    return definition.validate?.call(step, context);
   }
 
   // --------------------------------------------------------------------------

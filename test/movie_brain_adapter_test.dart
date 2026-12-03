@@ -200,7 +200,10 @@ void main() {
         idea: 'test',
       );
 
-      final result = await adapter.execute(wrongStep, MovieBrainProjectContext());
+      final result = await adapter.execute(
+        wrongStep,
+        MovieBrainProjectContext(),
+      );
       expect(result.status, ExecutionStatus.failed);
     });
   });
@@ -311,11 +314,7 @@ void main() {
         id: 's1',
         description: 'Create character',
         name: 'Alice',
-        fields: {
-          'age': '30',
-          'storyRole': 'hero',
-          'personality': 'brave',
-        },
+        fields: {'age': '30', 'storyRole': 'hero', 'personality': 'brave'},
       );
 
       final result = await adapter.execute(step, MovieBrainProjectContext());
@@ -361,23 +360,97 @@ void main() {
       final result = await adapter.execute(step, MovieBrainProjectContext());
       expect(result.status, ExecutionStatus.failed);
     });
+
+    test('addCharacterToScene saves the real scene update', () async {
+      String? addedCharacter;
+      String? addedScene;
+      final adapter = CharacterAdapter(
+        repository: _MockCharacterRepository(),
+        onCharacterCreated: (_) {},
+        onSceneCharacterAdded: (character, scene) async {
+          addedCharacter = character;
+          addedScene = scene;
+          return null;
+        },
+      );
+      final context = MovieBrainProjectContext(
+        characters: const [
+          CharacterProfileSnapshot(
+            id: 'character-1',
+            name: 'Maya',
+            storyRole: 'Hero',
+          ),
+        ],
+        scenes: const [
+          ScenePlanningSnapshot(id: 'scene-1', title: 'Harbor at dawn'),
+        ],
+      );
+      final result = await adapter.execute(
+        const BrainSceneCharacterStep(
+          id: 's1',
+          description: 'Add Maya to the scene',
+          characterName: 'Maya',
+          sceneTitle: 'Harbor at dawn',
+        ),
+        context,
+      );
+
+      expect(result.status, ExecutionStatus.completed);
+      expect(addedCharacter, 'Maya');
+      expect(addedScene, 'Harbor at dawn');
+    });
+
+    test('addCharacterToScene refuses unknown scene before dispatch', () async {
+      var callbackCalled = false;
+      final adapter = CharacterAdapter(
+        repository: _MockCharacterRepository(),
+        onCharacterCreated: (_) {},
+        onSceneCharacterAdded: (_, _) {
+          callbackCalled = true;
+          return null;
+        },
+      );
+      final result = await adapter.execute(
+        const BrainSceneCharacterStep(
+          id: 's1',
+          description: 'Add Maya to the scene',
+          characterName: 'Maya',
+          sceneTitle: 'Missing scene',
+        ),
+        const MovieBrainProjectContext(
+          characters: [
+            CharacterProfileSnapshot(
+              id: 'character-1',
+              name: 'Maya',
+              storyRole: 'Hero',
+            ),
+          ],
+        ),
+      );
+
+      expect(result.status, ExecutionStatus.failed);
+      expect(result.message, contains('not found'));
+      expect(callbackCalled, isFalse);
+    });
   });
 
   group('Orchestrator dispatch', () {
     test('routes editor steps to editor adapter', () async {
       final orchestrator = MovieBrainOrchestrator();
       bool editorCalled = false;
-      orchestrator.registerAdapter(_TestAdapter(
-        module: BrainModule.editor,
-        onExecute: (_) {
-          editorCalled = true;
-          return const BrainStepResult(
-            stepId: 's1',
-            status: ExecutionStatus.completed,
-            message: 'done',
-          );
-        },
-      ));
+      orchestrator.registerAdapter(
+        _TestAdapter(
+          module: BrainModule.editor,
+          onExecute: (_) {
+            editorCalled = true;
+            return const BrainStepResult(
+              stepId: 's1',
+              status: ExecutionStatus.completed,
+              message: 'done',
+            );
+          },
+        ),
+      );
 
       final step = BrainEditorStep(
         id: 's1',
@@ -388,21 +461,78 @@ void main() {
 
       final result = await orchestrator.executeStep(
         step,
-        context: MovieBrainProjectContext(),
+        context: MovieBrainProjectContext(assetIds: ['asset-1']),
       );
       expect(editorCalled, isTrue);
       expect(result.status, ExecutionStatus.completed);
     });
 
+    test('validates parameters before invoking a registered handler', () async {
+      final orchestrator = MovieBrainOrchestrator();
+      var handlerCalled = false;
+      orchestrator.registerAdapter(
+        _TestAdapter(
+          module: BrainModule.editor,
+          onExecute: (_) {
+            handlerCalled = true;
+            return const BrainStepResult(
+              stepId: 's1',
+              status: ExecutionStatus.completed,
+              message: 'done',
+            );
+          },
+        ),
+      );
+
+      final result = await orchestrator.executeStep(
+        const BrainEditorStep(
+          id: 's1',
+          description: 'Add a clip',
+          commandType: MovieBrainCommandType.addClip,
+        ),
+        context: const MovieBrainProjectContext(assetIds: ['asset-1']),
+      );
+
+      expect(result.status, ExecutionStatus.failed);
+      expect(result.message, contains('requires "asset"'));
+      expect(handlerCalled, isFalse);
+    });
+
+    test(
+      'validates declared dependencies before invoking an export handler',
+      () async {
+        final orchestrator = MovieBrainOrchestrator();
+        var handlerCalled = false;
+        orchestrator.registerAdapter(
+          _TestAdapter(
+            module: BrainModule.export,
+            onExecute: (_) {
+              handlerCalled = true;
+              return const BrainStepResult(
+                stepId: 's1',
+                status: ExecutionStatus.completed,
+                message: 'done',
+              );
+            },
+          ),
+        );
+
+        final result = await orchestrator.executeStep(
+          const BrainExportStep(id: 's1', description: 'Export'),
+          context: const MovieBrainProjectContext(),
+        );
+
+        expect(result.status, ExecutionStatus.failed);
+        expect(result.message, contains('Add at least one clip'));
+        expect(handlerCalled, isFalse);
+      },
+    );
+
     test('unregistered module returns blocked', () async {
       final orchestrator = MovieBrainOrchestrator();
       // No adapters registered
 
-      final step = BrainStoryStep(
-        id: 's1',
-        description: 'Story',
-        idea: 'test',
-      );
+      final step = BrainStoryStep(id: 's1', description: 'Story', idea: 'test');
 
       final result = await orchestrator.executeStep(
         step,
@@ -416,10 +546,7 @@ void main() {
 
 /// Test adapter for dispatch testing.
 class _TestAdapter extends BrainCapabilityAdapter {
-  _TestAdapter({
-    required this.module,
-    required this.onExecute,
-  });
+  _TestAdapter({required this.module, required this.onExecute});
 
   final BrainModule module;
   final BrainStepResult Function(BrainStep) onExecute;

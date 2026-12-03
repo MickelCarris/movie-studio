@@ -55,6 +55,22 @@ void main() {
       expect(step.requiresApproval, isFalse);
     });
 
+    test(
+      'action definitions declare executable operations and requirements',
+      () {
+        final registry = BrainActionRegistry(brainActionDefinitions);
+        final addClip = registry.definition('add_clip');
+        final removeClip = registry.definition('remove_clip');
+
+        expect(addClip, isNotNull);
+        expect(addClip!.module, BrainModule.editor);
+        expect(addClip.requiredParameters, ['asset']);
+        expect(addClip.requiresConfirmation, isFalse);
+        expect(removeClip!.dependencies, contains('timeline'));
+        expect(registry.availableOperations, isEmpty);
+      },
+    );
+
     test('trim clip maps to editor step with approval', () {
       final result = orchestrator.parse(
         'trim the first clip start 1 end 3',
@@ -144,6 +160,8 @@ void main() {
         genre: 'Sci-Fi',
         targetDuration: '30 seconds',
         creativeStyle: 'cinematic',
+        audioAssetIds: ['audio-1'],
+        hasMusic: true,
         scenes: [
           ScenePlanningSnapshot(
             id: 'scene-1',
@@ -161,6 +179,8 @@ void main() {
       expect(restored.genre, 'Sci-Fi');
       expect(restored.targetDuration, '30 seconds');
       expect(restored.creativeStyle, 'cinematic');
+      expect(restored.audioAssetIds, ['audio-1']);
+      expect(restored.hasMusic, isTrue);
       expect(restored.scenes, hasLength(1));
       expect(restored.scenes.single.title, 'Harbor chase');
       expect(restored.scenes.single.characterNames, ['Mara']);

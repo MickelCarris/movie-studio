@@ -13,9 +13,11 @@ import 'package:movie_studio/movie_brain/brain_hub.dart';
 void main() {
   final hub = MovieBrainHub.instance;
   late List<String> exportsStarted;
+  late List<Map<String, dynamic>> receivedContexts;
 
   http.Client fakeBackend(Map<String, List<Map<String, dynamic>>> replies) {
     exportsStarted = [];
+    receivedContexts = [];
     final client = MockClient((request) async {
       final path = request.url.path;
       if (path == '/media') {
@@ -44,7 +46,9 @@ void main() {
         );
       }
       if (path == '/brain/interpret') {
-        final text = (jsonDecode(request.body) as Map)['text'] as String;
+        final body = jsonDecode(request.body) as Map<String, dynamic>;
+        receivedContexts.add(Map<String, dynamic>.from(body['context'] as Map));
+        final text = body['text'] as String;
         final reply = replies[text];
         if (reply == null) return http.Response('{"detail":"no reply"}', 500);
         return http.Response(jsonEncode({'actions': reply}), 200);
@@ -148,6 +152,7 @@ void main() {
       const Size(1400, 1000),
     );
     expect(find.text('Story Writer screen'), findsOneWidget);
+    hub.setWorkspace('story');
     await tester.tap(find.byKey(const Key('movieBrainEverywhereButton')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('globalBrainInput')), findsOneWidget);
@@ -156,8 +161,12 @@ void main() {
     await ask(tester, 'add first.mp4');
     expect(find.text('1. first.mp4'), findsOneWidget);
     expect(find.byKey(const Key('globalBrainInput')), findsOneWidget);
+    expect(receivedContexts.single['workspace'], 'story');
+    expect(receivedContexts.single['recent_instructions'], isEmpty);
 
     await ask(tester, 'mute clip 1 and fade it out');
+    expect(receivedContexts.last['workspace'], 'story');
+    expect(receivedContexts.last['recent_instructions'], ['add first.mp4']);
     expect(find.textContaining('Mute clip 1.'), findsWidgets);
     expect(find.byKey(const Key('globalBrainConfirm')), findsOneWidget);
     await tester.tap(find.byKey(const Key('globalBrainConfirm')));

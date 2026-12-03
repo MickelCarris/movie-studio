@@ -46,6 +46,8 @@ class MovieBrainHub extends ChangeNotifier {
   String? notice;
   BrainProvider provider = BrainProvider.ollama;
   BrainAiStatus? aiStatus;
+  String activeWorkspace = 'editor';
+  final List<String> recentInstructions = [];
 
   /// Whether the global panel is showing (so it is never opened twice).
   bool panelOpen = false;
@@ -63,6 +65,11 @@ class MovieBrainHub extends ChangeNotifier {
   void update(VoidCallback change) {
     change();
     notifyListeners();
+  }
+
+  void setWorkspace(String workspace) {
+    if (activeWorkspace == workspace) return;
+    update(() => activeWorkspace = workspace);
   }
 
   void attach(MovieBrainHost newHost) {
@@ -103,7 +110,9 @@ class MovieBrainHub extends ChangeNotifier {
     final builder = editorBuilder;
     if (navigator == null || builder == null) return null;
     final waiter = _hostWaiter ??= Completer<MovieBrainHost>();
-    unawaited(navigator.push(MaterialPageRoute<void>(builder: (_) => builder())));
+    unawaited(
+      navigator.push(MaterialPageRoute<void>(builder: (_) => builder())),
+    );
     try {
       return await waiter.future.timeout(const Duration(seconds: 10));
     } on TimeoutException {
@@ -119,6 +128,9 @@ class MovieBrainHub extends ChangeNotifier {
     final target = await ensureEditor();
     if (target == null) return 'The Movie Editor could not be opened.';
     await target.run(text.trim());
+    recentInstructions.add(text.trim());
+    if (recentInstructions.length > 6) recentInstructions.removeAt(0);
+    notifyListeners();
     return null;
   }
 
@@ -135,6 +147,8 @@ class MovieBrainHub extends ChangeNotifier {
     provider = BrainProvider.ollama;
     aiStatus = null;
     panelOpen = false;
+    activeWorkspace = 'editor';
+    recentInstructions.clear();
     editorBuilder = null;
   }
 }

@@ -17,7 +17,7 @@ from __future__ import annotations
 import json
 import os
 import re
-from typing import Any, Callable, Literal
+from typing import Annotated, Any, Callable, Literal
 
 import httpx
 from pydantic import BaseModel, Field, ValidationError
@@ -214,6 +214,15 @@ class BrainContext(BaseModel):
     title_count: int = 0
     # Scene titles for add_character_to_scene validation.
     scenes: list[str] = Field(default_factory=list)
+    workspace: str | None = Field(default=None, max_length=64)
+    selected_assets: list[Annotated[str, Field(max_length=255)]] = Field(
+        default_factory=list,
+        max_length=10,
+    )
+    recent_instructions: list[Annotated[str, Field(max_length=400)]] = Field(
+        default_factory=list,
+        max_length=6,
+    )
 
     @property
     def movie_seconds(self) -> float:
@@ -508,6 +517,9 @@ SYSTEM_PROMPT = (
     'Reply with JSON only, shaped like {"actions":[{"action":"...", ...}]}.\n'
     "Use exactly one action for each thing the user asks for, in the order asked. "
     "Never add actions the user did not ask for.\n"
+    "Use the current workspace, selected assets, and recent instructions only "
+    "to resolve references in the current request. Never repeat an earlier "
+    "instruction unless the current request asks you to.\n"
     "Actions and their fields:\n"
     + "\n".join(f"- {name}: {fields}" for name, fields in ACTIONS.items())
     + "\nRules:\n"
@@ -551,6 +563,9 @@ def _context_text(context: BrainContext) -> str:
             "characters": context.characters,
             "has_story": context.has_story,
             "scenes": context.scenes,
+            "workspace": context.workspace,
+            "selected_assets": context.selected_assets,
+            "recent_instructions": context.recent_instructions,
         },
         ensure_ascii=False,
     )

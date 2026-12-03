@@ -1828,6 +1828,7 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
         CharacterAdapter(
           repository: _characterRepository,
           onCharacterCreated: _onCharacterCreated,
+          onSceneCharacterAdded: _brainAddCharacterToScene,
         ),
       )
       ..registerAdapter(
@@ -1857,6 +1858,47 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
         ),
       )
       ..registerAdapter(MakeFilmAdapter());
+  }
+
+  Future<String?> _brainAddCharacterToScene(
+    String characterName,
+    String sceneTitle,
+  ) async {
+    final sceneIndex = _projectContext.scenes.indexWhere(
+      (scene) => scene.title.toLowerCase() == sceneTitle.toLowerCase(),
+    );
+    if (sceneIndex < 0) return 'Scene "$sceneTitle" was not found.';
+    final scene = _projectContext.scenes[sceneIndex];
+    if (scene.characterNames.any(
+      (name) => name.toLowerCase() == characterName.toLowerCase(),
+    )) {
+      return null;
+    }
+
+    final updatedScene = ScenePlanningSnapshot(
+      id: scene.id,
+      title: scene.title,
+      description: scene.description,
+      location: scene.location,
+      timeOfDay: scene.timeOfDay,
+      mood: scene.mood,
+      characterNames: [...scene.characterNames, characterName],
+    );
+    final updatedContext = _projectContext.copyWith(
+      scenes: [
+        for (var index = 0; index < _projectContext.scenes.length; index++)
+          if (index == sceneIndex)
+            updatedScene
+          else
+            _projectContext.scenes[index],
+      ],
+    );
+    final saved = await movieBrainProjectStore().save(updatedContext);
+    if (!saved) return 'The scene update could not be saved.';
+    if (!mounted) return 'The Movie Editor closed before the scene updated.';
+    setState(() => _projectContext = updatedContext);
+    _pushMakeFilmStatus();
+    return null;
   }
 
   /// Current timeline index of the clip that was at [planIndex] when the
@@ -1980,6 +2022,12 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
           },
       ],
       'characters': _characterRepositoryCharacters.map((c) => c.name).toList(),
+      'workspace': _hub.activeWorkspace,
+      'selected_assets': _assets
+          .where((asset) => _autoEditSelectedIds.contains(asset.id))
+          .map((asset) => asset.filename)
+          .toList(),
+      'recent_instructions': List<String>.of(_hub.recentInstructions),
       'has_story': (_projectContext.currentStory ?? '').trim().isNotEmpty,
       'story': _projectContext.currentStory,
       'scenes': _projectContext.scenes.map((scene) => scene.toJson()).toList(),
@@ -1999,6 +2047,8 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
   MovieBrainProjectContext _buildProjectContext() {
     return _projectContext.copyWith(
       assetIds: _assets.map((a) => a.id).toList(),
+      audioAssetIds: _audioAssets.map((a) => a.id).toList(),
+      hasMusic: _music != null,
       timelineClipIds: _allClips.map((c) => c.id).toList(),
       characters: _charactersForContext,
     );
@@ -2185,6 +2235,7 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
         final result = await _orchestrator!.executeStep(
           step,
           context: _buildProjectContext(),
+          onProgress: (message) => _showMovieBrainStatus(message),
         );
         if (!mounted) return;
         if (result.status == ExecutionStatus.failed) {

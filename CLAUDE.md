@@ -94,8 +94,10 @@ Realistic scope of "free AI that does everything":
 
 ## How Movie Brain works now
 1. App sends sentence + project state (library files, sequence with
-   positions/trims, music_files, has_music, characters, has_story) to
-   `POST /brain/interpret`.
+   positions/trims, music_files, has_music, characters, has_story, active
+   workspace, selected assets, and up to six recent instructions) to
+   `POST /brain/interpret`. Recent instructions help resolve references in the
+   current request; they are not replayed as new actions.
 2. `brain.py` asks the AI for JSON from a fixed action list: add_clip,
    remove_clip, trim_clip, split_clip, reorder_clip, set_volume (target clip/
    music/movie), add_music, fade, add_title (placement start/end/at, position,
@@ -110,12 +112,14 @@ Realistic scope of "free AI that does everything":
    computed from the sped-up length, clip number read from the sentence,
    music added earlier in a plan counts for later steps, speed numbers from
    "slow motion"/"2x"/"50%", subtitle language from the sentence). Nothing executes in the backend.
-4. App maps actions to steps (new ones are `BrainProjectEditStep`, applied
-   by the editor's `_applyProjectEdit`); shows the plan; only `add_clip` runs
-   without approval. Positions snapshotted at plan time. A whole plan is one
-   undo step.
-5. `MovieBrainHub` shares plan/status between the editor panel and the
-   global panel; a request from another screen opens the editor first.
+4. App maps actions to steps and validates them through the shared
+   `BrainActionRegistry`, then dispatches to module adapters. New project edits
+   are `BrainProjectEditStep`, applied by the editor's `_applyProjectEdit`.
+   The plan is shown; only `add_clip` runs without approval. Positions are
+   snapshotted at plan time. A whole plan is one undo step.
+5. `MovieBrainHub` shares plan/status, workspace, and recent instruction
+   context between the editor panel and the global panel; a request from
+   another screen opens the editor first.
 6. If the AI is unreachable, falls back to the keyword parser with a notice.
 - Live check (2026-11-28): original 12 sentences 12/12 (was 7/12), new 8/8,
   ~20 s per sentence (first ~40 s). 4B model not needed.

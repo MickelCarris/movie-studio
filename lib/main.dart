@@ -908,6 +908,7 @@ class _StudioShellState extends State<StudioShell> {
     setState(() {
       _activeModule = module;
     });
+    MovieBrainHub.instance.setWorkspace(module.name);
   }
 
   Future<void> _onStoryGenerated(String story, String? storyId) async {

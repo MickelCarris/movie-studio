@@ -231,7 +231,7 @@ class _MovieBrainPanelBodyState extends State<MovieBrainPanelBody> {
                       ),
                     ),
                     const SizedBox(width: 8),
-                    const Expanded(
+                    Expanded(
                       child: Column(
                         mainAxisAlignment: MainAxisAlignment.center,
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -245,8 +245,8 @@ class _MovieBrainPanelBodyState extends State<MovieBrainPanelBody> {
                             ),
                           ),
                           Text(
-                            'Filmmaking assistant',
-                            style: TextStyle(
+                            'Workspace: ${hub.activeWorkspace}',
+                            style: const TextStyle(
                               fontSize: 9,
                               color: Colors.white54,
                             ),

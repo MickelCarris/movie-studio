@@ -153,6 +153,19 @@ class ValidationTests(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertEqual(brain.clip_from_text(text, 3), expected)
 
+    def test_interpret_context_includes_workspace_selection_and_recent_requests(self):
+        context = brain.BrainContext(
+            workspace="story",
+            selected_assets=["harbor.mp4"],
+            recent_instructions=["Create a harbor scene."],
+        )
+
+        payload = json.loads(brain._context_text(context))
+
+        self.assertEqual(payload["workspace"], "story")
+        self.assertEqual(payload["selected_assets"], ["harbor.mp4"])
+        self.assertEqual(payload["recent_instructions"], ["Create a harbor scene."])
+
     @patch("backend.brain.httpx.post")
     def test_missing_clip_number_is_taken_from_the_sentence(self, post):
         post.return_value = ollama_reply([{"action": "set_volume", "target": "clip", "volume_percent": 0}])

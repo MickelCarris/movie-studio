@@ -4,6 +4,8 @@
 /// create and edit real character profiles on the user's behalf. The adapter
 /// takes a CharacterRepository so it can be tested with a mock repository.
 
+import 'dart:async';
+
 import '../character_profile.dart';
 import '../character_repository.dart';
 import '../movie_brain_core.dart';
@@ -12,7 +14,7 @@ import '../movie_brain_core.dart';
 typedef CharacterReceiver = void Function(CharacterProfile profile);
 
 /// Callback the screen supplies to add a character to a scene.
-typedef SceneCharacterReceiver = void Function(
+typedef SceneCharacterReceiver = FutureOr<String?> Function(
   String characterName,
   String sceneTitle,
 );
@@ -40,7 +42,7 @@ class CharacterAdapter extends BrainCapabilityAdapter {
   ) async {
     if (step is BrainCharacterStep) return _create(step);
     if (step is BrainEditCharacterStep) return _edit(step);
-    if (step is BrainSceneCharacterStep) return _addToScene(step);
+    if (step is BrainSceneCharacterStep) return _addToScene(step, context);
     return BrainStepResult(
       stepId: step.id,
       status: ExecutionStatus.failed,
@@ -170,7 +172,41 @@ class CharacterAdapter extends BrainCapabilityAdapter {
     }
   }
 
-  Future<BrainStepResult> _addToScene(BrainSceneCharacterStep step) async {
+  Future<BrainStepResult> _addToScene(
+    BrainSceneCharacterStep step,
+    MovieBrainProjectContext context,
+  ) async {
+    final character = context.characters.where(
+      (item) => item.name.toLowerCase() == step.characterName.toLowerCase(),
+    );
+    if (character.isEmpty) {
+      return BrainStepResult(
+        stepId: step.id,
+        status: ExecutionStatus.failed,
+        message: 'Character "${step.characterName}" not found in the project.',
+      );
+    }
+    final scene = context.scenes.where(
+      (item) => item.title.toLowerCase() == step.sceneTitle.toLowerCase(),
+    );
+    if (scene.isEmpty) {
+      return BrainStepResult(
+        stepId: step.id,
+        status: ExecutionStatus.failed,
+        message: 'Scene "${step.sceneTitle}" not found in the project.',
+      );
+    }
+    if (scene.first.characterNames.any(
+      (name) => name.toLowerCase() == step.characterName.toLowerCase(),
+    )) {
+      return BrainStepResult(
+        stepId: step.id,
+        status: ExecutionStatus.completed,
+        message:
+            '${step.characterName} is already in scene "${step.sceneTitle}".',
+      );
+    }
+
     final callback = onSceneCharacterAdded;
     if (callback == null) {
       return BrainStepResult(
@@ -181,7 +217,14 @@ class CharacterAdapter extends BrainCapabilityAdapter {
             'Open Scene Director and try again.',
       );
     }
-    callback(step.characterName, step.sceneTitle);
+    final error = await callback(step.characterName, step.sceneTitle);
+    if (error != null) {
+      return BrainStepResult(
+        stepId: step.id,
+        status: ExecutionStatus.failed,
+        message: error,
+      );
+    }
     return BrainStepResult(
       stepId: step.id,
       status: ExecutionStatus.completed,
