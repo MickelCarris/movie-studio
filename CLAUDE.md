@@ -203,6 +203,13 @@ them in shells started earlier. Backend temp: `D:\movie_studio\temp`
   ModelStageViewer widget (web: HtmlElementView, non-web: avatar fallback);
   kSampleCharacters reference their models; THIRD_PARTY_LICENSES.md.
   Laptop checks still to do: `LAPTOP_TEST.md`.
+- 2026-12-03 laptop (studio-upgrade, Stage 3): backend **174** (0 skipped);
+  Flutter **197** + 1 skipped, 0 failing. Make Film 8-step guided flow screen
+  (MakeFilmScreen + MakeFilmNav); `make_film` Movie Brain action (BrainMakeFilmStep,
+  MakeFilmAdapter, 2 worked examples); makeFilm WorkspaceModule wired into
+  StudioShell + hub; tolerant scene-to-shot matching (strip punctuation,
+  substring fallback) in enrichShotsWithSceneCharacters.
+  Laptop checks still to do: `LAPTOP_TEST.md`.
 
 ## Cloud development (Claude Code on the web)
 **Rule: cloud = code and mocked tests; laptop = final tests with the real

@@ -22,6 +22,7 @@ import 'movie_brain/story_adapter.dart';
 import 'movie_brain/character_adapter.dart';
 import 'movie_brain/auto_edit_adapter.dart';
 import 'movie_brain/brain_ai_client.dart';
+import 'movie_brain/make_film_adapter.dart';
 import 'movie_brain/shotlist_adapter.dart';
 import 'movie_brain/timeline_adapter.dart';
 import 'movie_brain_session.dart';
@@ -35,25 +36,40 @@ enum TimelineTrackType { video, audio }
 
 enum MediaLibraryWorkspaceMode { legacy, editor, media, audio }
 
+/// Normalize a scene name for tolerant matching: lowercase, strip punctuation,
+/// collapse extra whitespace.
+String _normalizeScene(String s) =>
+    s.toLowerCase().replaceAll(RegExp(r'[^\w\s]'), ' ').replaceAll(RegExp(r'\s+'), ' ').trim();
+
 /// For each shot that has no characters yet, fill them from the matching scene.
+/// Matching is case-insensitive and strips punctuation (tolerant matching).
 List<BrainShot> enrichShotsWithSceneCharacters(
   List<BrainShot> shots,
   List<ScenePlanningSnapshot> scenes,
 ) {
+  // Build lookup: normalized title → character names
   final sceneCharacters = {
-    for (final s in scenes) s.title.toLowerCase(): s.characterNames,
+    for (final s in scenes) _normalizeScene(s.title): s.characterNames,
   };
   return shots.map((shot) {
     if (shot.characters.isNotEmpty) return shot;
-    final sceneChars = sceneCharacters[shot.scene.toLowerCase()] ?? const [];
-    if (sceneChars.isEmpty) return shot;
+    final key = _normalizeScene(shot.scene);
+    // Exact normalized match first; then substring match.
+    List<String>? chars = sceneCharacters[key];
+    if (chars == null) {
+      final matches = sceneCharacters.entries
+          .where((e) => key.isNotEmpty && (e.key.contains(key) || key.contains(e.key)))
+          .toList();
+      if (matches.length == 1) chars = matches.first.value;
+    }
+    if (chars == null || chars.isEmpty) return shot;
     return BrainShot(
       number: shot.number,
       scene: shot.scene,
       description: shot.description,
       camera: shot.camera,
       durationSeconds: shot.durationSeconds,
-      characters: sceneChars,
+      characters: chars,
     );
   }).toList();
 }
@@ -1813,7 +1829,8 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
           provider: () => _brainProvider,
           onShotList: _onShotList,
         ),
-      );
+      )
+      ..registerAdapter(MakeFilmAdapter());
   }
 
   /// Current timeline index of the clip that was at [planIndex] when the

@@ -574,6 +574,8 @@ List<BrainStep> stepsFromAiActions(
             maxShots: _int(a, 'max_shots') ?? 8,
           ),
         );
+      case 'make_film':
+        steps.add(BrainMakeFilmStep(id: id));
       case 'clarify':
       default:
         steps.add(

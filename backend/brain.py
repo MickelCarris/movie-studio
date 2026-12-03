@@ -64,6 +64,7 @@ ACTIONS: dict[str, str] = {
     "add_character_to_scene": "name (existing character), scene (scene title to add them to)",
     "auto_edit": "target_seconds, style (cinematic, fast-paced, documentary, relaxed)",
     "generate_shotlist": "idea (leave out to use the current story), max_shots",
+    "make_film": "no fields (open the step-by-step Make Film guide)",
     "clarify": "question (when the request is unclear or refers to something missing)",
 }
 
@@ -91,6 +92,7 @@ ActionName = Literal[
     "add_character_to_scene",
     "auto_edit",
     "generate_shotlist",
+    "make_film",
     "clarify",
 ]
 
@@ -495,6 +497,10 @@ EXAMPLES = [
      [{"action": "add_character_to_scene", "name": "Callum", "scene": "harbour"}]),
     ("add Tomas Reyes to the jungle scene",
      [{"action": "add_character_to_scene", "name": "Tomas Reyes", "scene": "jungle"}]),
+    ("let's make a film",
+     [{"action": "make_film"}]),
+    ("open the make film guide",
+     [{"action": "make_film"}]),
 ]
 
 SYSTEM_PROMPT = (
@@ -1050,6 +1056,9 @@ def validate_action(action: BrainAction, context: BrainContext) -> BrainAction:
         if action.max_shots is not None and not 1 <= action.max_shots <= MAX_SHOTS:
             return action.model_copy(update={"max_shots": min(max(action.max_shots, 1), MAX_SHOTS)})
         return action
+
+    if kind == "make_film":
+        return action  # no fields to validate
 
     return action  # export has no fields to check
 

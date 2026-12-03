@@ -50,6 +50,9 @@ class MovieBrainHub extends ChangeNotifier {
   /// Whether the global panel is showing (so it is never opened twice).
   bool panelOpen = false;
 
+  /// Registered by StudioShell so the Make Film adapter can open that screen.
+  VoidCallback? openMakeFilmScreen;
+
   MovieBrainHost? get host => _hosts.isEmpty ? null : _hosts.last;
   bool get busy => isThinking || isExecuting;
 

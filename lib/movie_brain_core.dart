@@ -30,6 +30,7 @@ enum BrainModule {
   timeline,
   shotlist,
   project,
+  makeFilm,
 }
 
 extension BrainModuleName on BrainModule {
@@ -51,6 +52,8 @@ extension BrainModuleName on BrainModule {
         return 'shotlist';
       case BrainModule.project:
         return 'project';
+      case BrainModule.makeFilm:
+        return 'makeFilm';
     }
   }
 }
@@ -651,6 +654,27 @@ class BrainShotlistStep extends BrainStep {
       description: description,
       idea: idea,
       maxShots: maxShots,
+      requiresApproval: requiresApproval,
+      status: status ?? this.status,
+    );
+  }
+}
+
+/// Open the Make Film guided flow screen (8-step checklist).
+class BrainMakeFilmStep extends BrainStep {
+  const BrainMakeFilmStep({
+    required super.id,
+    super.requiresApproval = true,
+    super.status,
+  }) : super(
+          module: BrainModule.makeFilm,
+          description: 'Open the Make Film step-by-step guide.',
+        );
+
+  @override
+  BrainMakeFilmStep copyWith({ExecutionStatus? status}) {
+    return BrainMakeFilmStep(
+      id: id,
       requiresApproval: requiresApproval,
       status: status ?? this.status,
     );

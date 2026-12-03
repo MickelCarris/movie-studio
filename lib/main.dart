@@ -10,6 +10,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'api_config.dart';
 import 'character_profile.dart';
+import 'make_film_screen.dart';
 import 'media_library.dart';
 import 'story_writer.dart';
 import 'character_studio.dart';
@@ -264,6 +265,13 @@ class _StudioShellState extends State<StudioShell> {
   double _timelineHeight = 300;
 
   @override
+  void initState() {
+    super.initState();
+    MovieBrainHub.instance.openMakeFilmScreen =
+        () => _switchModule(WorkspaceModule.makeFilm);
+  }
+
+  @override
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: backgroundColor,
@@ -290,6 +298,7 @@ class _StudioShellState extends State<StudioShell> {
       WorkspaceModule.movieBrain: ('Movie Brain', Icons.psychology_outlined),
       WorkspaceModule.blender: ('Blender', Icons.view_in_ar_outlined),
       WorkspaceModule.vfx: ('VFX', Icons.auto_fix_high),
+      WorkspaceModule.makeFilm: ('Make Film', Icons.movie_creation_outlined),
     };
     return Container(
       height: 38,
@@ -363,6 +372,17 @@ class _StudioShellState extends State<StudioShell> {
         return const BlenderWorkspace();
       case WorkspaceModule.vfx:
         return const VfxWorkspace();
+      case WorkspaceModule.makeFilm:
+        return MakeFilmScreen(
+          nav: MakeFilmNav(
+            goToStory: () => _switchModule(WorkspaceModule.story),
+            goToCharacters: () => _switchModule(WorkspaceModule.characters),
+            goToScenes: () => _switchModule(WorkspaceModule.scenes),
+            goToMovieBrain: () => _switchModule(WorkspaceModule.movieBrain),
+            goToEditor: () => _switchModule(WorkspaceModule.editor),
+            goToMedia: () => _switchModule(WorkspaceModule.media),
+          ),
+        );
     }
   }
 
@@ -976,6 +996,7 @@ class _StudioShellState extends State<StudioShell> {
       case WorkspaceModule.movieBrain:
       case WorkspaceModule.blender:
       case WorkspaceModule.vfx:
+      case WorkspaceModule.makeFilm:
         return const Center(
           child: Text('Workspace', style: TextStyle(color: mutedColor)),
         );
@@ -1003,6 +1024,7 @@ class _StudioShellState extends State<StudioShell> {
         );
       case WorkspaceModule.blender:
       case WorkspaceModule.vfx:
+      case WorkspaceModule.makeFilm:
         return const Center(
           child: Text(
             'Production inspector',
@@ -1279,6 +1301,7 @@ class _StudioShellState extends State<StudioShell> {
     WorkspaceModule.movieBrain => 'Movie Brain',
     WorkspaceModule.blender => 'Blender 3D',
     WorkspaceModule.vfx => 'VFX and CGI',
+    WorkspaceModule.makeFilm => 'Make Film',
   };
 
   Widget _buildStatusItem(String text) {
@@ -1400,6 +1423,7 @@ enum WorkspaceModule {
   movieBrain,
   blender,
   vfx,
+  makeFilm,
 }
 
 class DashboardWorkspace extends StatefulWidget {
