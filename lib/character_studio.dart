@@ -2,14 +2,39 @@ import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'character_avatars.dart';
-import 'character_profile.dart';
 import 'character_photo.dart';
+import 'character_profile.dart';
 import 'character_repository.dart';
 
+// ── Colour constants (dark cinematic palette) ──────────────────────────────
 const _bg = Color(0xFF101014);
 const _panel = Color(0xFF1B1B22);
+const _card = Color(0xFF20202A);
 const _gold = Color(0xFFD6AD62);
 const _muted = Color(0xFF96949E);
+const _divider = Color(0xFF2A2A34);
+const _selectedBorder = Color(0xFFD6AD62);
+
+// ── Field list used for completeness calculation ────────────────────────────
+const _completenessFields = [
+  'name', 'age', 'storyRole', 'personality', 'appearance',
+  'faceDetails', 'hairstyle', 'clothing', 'voiceDescription', 'background',
+  'motivations', 'goals', 'characterArc', 'relationships', 'dialogueStyle',
+  'costumeVariations', 'expressionReferences', 'continuityNotes',
+];
+
+int _completeness(CharacterProfile p) {
+  final values = [
+    p.name, p.age, p.storyRole, p.personality, p.appearance,
+    p.faceDetails, p.hairstyle, p.clothing, p.voiceDescription, p.background,
+    p.motivations, p.goals, p.characterArc, p.relationships, p.dialogueStyle,
+    p.costumeVariations, p.expressionReferences, p.continuityNotes,
+  ];
+  final filled = values.where((v) => v.isNotEmpty).length;
+  return (filled / values.length * 100).round();
+}
+
+// ── Screen ─────────────────────────────────────────────────────────────────
 
 class CharacterStudioScreen extends StatefulWidget {
   const CharacterStudioScreen({
@@ -29,45 +54,41 @@ class CharacterStudioScreen extends StatefulWidget {
   State<CharacterStudioScreen> createState() => _CharacterStudioScreenState();
 }
 
-class _CharacterStudioScreenState extends State<CharacterStudioScreen> {
+class _CharacterStudioScreenState extends State<CharacterStudioScreen>
+    with SingleTickerProviderStateMixin {
   late final CharacterRepository _repository =
       widget.repository ?? CharacterRepository();
-  final _formKey = GlobalKey<FormState>();
-  final _controllers = <String, TextEditingController>{
-    'name': TextEditingController(),
-    'age': TextEditingController(),
-    'storyRole': TextEditingController(),
-    'personality': TextEditingController(),
-    'appearance': TextEditingController(),
-    'faceDetails': TextEditingController(),
-    'hairstyle': TextEditingController(),
-    'clothing': TextEditingController(),
-    'voiceDescription': TextEditingController(),
-    'background': TextEditingController(),
-    'motivations': TextEditingController(),
-    'goals': TextEditingController(),
-    'characterArc': TextEditingController(),
-    'relationships': TextEditingController(),
-    'dialogueStyle': TextEditingController(),
-    'costumeVariations': TextEditingController(),
-    'expressionReferences': TextEditingController(),
-    'continuityNotes': TextEditingController(),
-  };
 
+  // ── Library state ──
   List<CharacterProfile> _characters = [];
-  CharacterProfile? _editing;
-  String _genderPresentation = 'Feminine';
-  // Existing photo paths from the profile being edited (can be removed).
-  List<String> _existingPhotoPaths = [];
-  // Existing photos the user removed in this edit session.
-  List<String> _removedPhotoPaths = [];
-  // New photo file paths chosen but not yet copied to the repository.
-  List<String> _pendingPhotoPaths = [];
+  bool _loading = true;
   String? _errorMessage;
   String? _successMessage;
-  bool _loading = true;
-  bool _saving = false;
+
+  // ── Selection / navigation ──
+  CharacterProfile? _selected;
   bool _showEditor = false;
+  bool _narrowDetailOpen = false;
+
+  // ── Roster filters ──
+  String _searchQuery = '';
+  String? _filterRole; // null = All
+
+  // ── Inspector tabs ──
+  late final TabController _tabController =
+      TabController(length: 6, vsync: this);
+
+  // ── Editor state ──
+  final _formKey = GlobalKey<FormState>();
+  final _controllers = <String, TextEditingController>{
+    for (final k in _completenessFields) k: TextEditingController(),
+  };
+  CharacterProfile? _editing;
+  String _genderPresentation = 'Feminine';
+  List<String> _existingPhotoPaths = [];
+  List<String> _removedPhotoPaths = [];
+  List<String> _pendingPhotoPaths = [];
+  bool _saving = false;
 
   @override
   void initState() {
@@ -75,11 +96,19 @@ class _CharacterStudioScreenState extends State<CharacterStudioScreen> {
     _loadCharacters();
   }
 
+  @override
+  void dispose() {
+    _tabController.dispose();
+    for (final c in _controllers.values) c.dispose();
+    super.dispose();
+  }
+
+  // ── Data loading ───────────────────────────────────────────────────────────
+
   Future<void> _loadCharacters() async {
     try {
       var characters = await _repository.loadAll();
       if (characters.isEmpty && widget.seedSamplesForTesting) {
-        // Seed sample characters on first run (or after all are deleted).
         for (final sample in kSampleCharacters) {
           await _repository.save(sample);
         }
@@ -97,14 +126,50 @@ class _CharacterStudioScreenState extends State<CharacterStudioScreen> {
     }
   }
 
+  // ── Filtered roster list ───────────────────────────────────────────────────
+
+  List<CharacterProfile> get _filtered {
+    var list = _characters;
+    if (_searchQuery.isNotEmpty) {
+      final q = _searchQuery.toLowerCase();
+      list = list
+          .where(
+            (p) =>
+                p.name.toLowerCase().contains(q) ||
+                p.storyRole.toLowerCase().contains(q),
+          )
+          .toList();
+    }
+    if (_filterRole != null) {
+      if (_filterRole == 'Sample') {
+        list = list.where((p) => p.tag == 'Sample').toList();
+      } else {
+        list = list
+            .where(
+              (p) =>
+                  p.storyRole.toLowerCase().contains(
+                    _filterRole!.toLowerCase(),
+                  ),
+            )
+            .toList();
+      }
+    }
+    return list;
+  }
+
+  List<String> get _rosterRoleChips {
+    final roles = _characters.map((p) => p.storyRole).where((r) => r.isNotEmpty).toSet().take(4).toList();
+    return roles;
+  }
+
+  // ── CRUD operations ────────────────────────────────────────────────────────
+
   void _startNew() {
     _editing = null;
     _existingPhotoPaths = [];
     _removedPhotoPaths = [];
     _pendingPhotoPaths = [];
-    for (final controller in _controllers.values) {
-      controller.clear();
-    }
+    for (final c in _controllers.values) c.clear();
     setState(() {
       _genderPresentation = 'Feminine';
       _errorMessage = null;
@@ -113,7 +178,7 @@ class _CharacterStudioScreenState extends State<CharacterStudioScreen> {
     });
   }
 
-  void _edit(CharacterProfile profile) {
+  void _openEditor(CharacterProfile profile) {
     _editing = profile;
     _existingPhotoPaths = [...profile.referencePhotoPaths];
     _removedPhotoPaths = [];
@@ -149,47 +214,14 @@ class _CharacterStudioScreenState extends State<CharacterStudioScreen> {
     });
   }
 
-  Future<void> _addPhoto() async {
-    try {
-      final files = await FilePicker.pickFiles(
-        type: FileType.custom,
-        allowedExtensions: ['jpg', 'jpeg', 'png', 'webp'],
-      );
-      final path = files.isEmpty ? null : files.single.path;
-      if (path != null && mounted) {
-        setState(() => _pendingPhotoPaths = [..._pendingPhotoPaths, path]);
-      } else if (files.isNotEmpty && mounted) {
-        setState(() {
-          _errorMessage =
-              'Reference photo storage is currently supported on Windows and Android.';
-        });
-      }
-    } catch (_) {
-      if (mounted) {
-        setState(() => _errorMessage = 'Could not open the image picker.');
-      }
-    }
-  }
-
-  void _removeExistingPhoto(String path) {
-    setState(() {
-      _existingPhotoPaths = _existingPhotoPaths.where((p) => p != path).toList();
-      _removedPhotoPaths = [..._removedPhotoPaths, path];
-    });
-  }
-
-  void _removePendingPhoto(String path) {
-    setState(() {
-      _pendingPhotoPaths = _pendingPhotoPaths.where((p) => p != path).toList();
-    });
-  }
+  // Keep old name for compatibility with tests that call _edit via PopupMenu.
+  void _edit(CharacterProfile profile) => _openEditor(profile);
 
   Future<void> _saveCharacter() async {
     if (_saving) return;
     if (!(_formKey.currentState?.validate() ?? false)) {
       setState(() {
-        _errorMessage =
-            'Please complete the required fields highlighted below.';
+        _errorMessage = 'Please complete the required fields highlighted below.';
       });
       _message('Please complete all required fields before saving.');
       return;
@@ -230,7 +262,6 @@ class _CharacterStudioScreenState extends State<CharacterStudioScreen> {
       final id = existing?.id ?? await _repository.createId();
       photoOwnerId = id;
 
-      // Copy newly added photos to the repository.
       final savedPendingPaths = <String>[];
       for (final sourcePath in pendingPaths) {
         final savedPath = await _repository.saveReferencePhoto(id, sourcePath);
@@ -272,7 +303,7 @@ class _CharacterStudioScreenState extends State<CharacterStudioScreen> {
       await _repository.save(profile);
       stagedPhotoPaths.clear();
       widget.onCharacterSaved?.call(profile);
-      // Remove photos the user explicitly deleted in this edit session.
+
       for (final path in removedPaths) {
         try {
           await _repository.deleteReferencePhoto(id, path);
@@ -281,6 +312,7 @@ class _CharacterStudioScreenState extends State<CharacterStudioScreen> {
           debugPrintStack(stackTrace: stackTrace);
         }
       }
+
       if (!mounted) return;
       setState(() {
         final index = _characters.indexWhere((item) => item.id == profile.id);
@@ -289,7 +321,9 @@ class _CharacterStudioScreenState extends State<CharacterStudioScreen> {
         } else {
           _characters = [..._characters]..[index] = profile;
         }
+        _selected = profile;
         _showEditor = false;
+        _narrowDetailOpen = false;
         _editing = null;
         _errorMessage = null;
         _successMessage = 'Character saved to your library.';
@@ -301,12 +335,7 @@ class _CharacterStudioScreenState extends State<CharacterStudioScreen> {
         for (final path in stagedPhotoPaths) {
           try {
             await _repository.deleteReferencePhoto(photoOwnerId, path);
-          } catch (cleanupError, cleanupStackTrace) {
-            debugPrint(
-              'Could not remove an uncommitted character photo: $cleanupError',
-            );
-            debugPrintStack(stackTrace: cleanupStackTrace);
-          }
+          } catch (_) {}
         }
       }
       if (mounted) {
@@ -332,7 +361,7 @@ class _CharacterStudioScreenState extends State<CharacterStudioScreen> {
         backgroundColor: _panel,
         title: const Text('Delete character?'),
         content: Text(
-          '“${profile.name}” and its saved reference photo will be deleted.',
+          '"${profile.name}" and its saved reference photo will be deleted.',
         ),
         actions: [
           TextButton(
@@ -350,9 +379,11 @@ class _CharacterStudioScreenState extends State<CharacterStudioScreen> {
     try {
       await _repository.delete(profile.id);
       if (mounted) {
-        setState(
-          () => _characters.removeWhere((item) => item.id == profile.id),
-        );
+        setState(() {
+          _characters.removeWhere((item) => item.id == profile.id);
+          if (_selected?.id == profile.id) _selected = null;
+          _narrowDetailOpen = false;
+        });
         _message('Character deleted.');
       }
     } catch (_) {
@@ -388,7 +419,10 @@ class _CharacterStudioScreenState extends State<CharacterStudioScreen> {
       );
       await _repository.save(copy);
       if (mounted) {
-        setState(() => _characters.insert(0, copy));
+        setState(() {
+          _characters.insert(0, copy);
+          _selected = copy;
+        });
         _message('Reusable copy added. Edit it to make it your own.');
       }
     } catch (_) {
@@ -398,232 +432,822 @@ class _CharacterStudioScreenState extends State<CharacterStudioScreen> {
     }
   }
 
-  void _view(CharacterProfile profile) {
-    showDialog<void>(
-      context: context,
-      builder: (context) => _CharacterDetailsDialog(
-        profile: profile,
-        onEdit: () {
-          Navigator.pop(context);
-          _edit(profile);
-        },
-        onReuse: () {
-          Navigator.pop(context);
-          _reuse(profile);
-        },
-      ),
-    );
+  Future<void> _addPhoto() async {
+    try {
+      final files = await FilePicker.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: ['jpg', 'jpeg', 'png', 'webp'],
+      );
+      final path = files.isEmpty ? null : files.single.path;
+      if (path != null && mounted) {
+        setState(() => _pendingPhotoPaths = [..._pendingPhotoPaths, path]);
+      } else if (files.isNotEmpty && mounted) {
+        setState(() {
+          _errorMessage =
+              'Reference photo storage is currently supported on Windows and Android.';
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() => _errorMessage = 'Could not open the image picker.');
+      }
+    }
+  }
+
+  void _removeExistingPhoto(String path) {
+    setState(() {
+      _existingPhotoPaths = _existingPhotoPaths.where((p) => p != path).toList();
+      _removedPhotoPaths = [..._removedPhotoPaths, path];
+    });
+  }
+
+  void _removePendingPhoto(String path) {
+    setState(() {
+      _pendingPhotoPaths = _pendingPhotoPaths.where((p) => p != path).toList();
+    });
+  }
+
+  void _select(CharacterProfile profile) {
+    setState(() {
+      _selected = profile;
+      _narrowDetailOpen = true;
+    });
   }
 
   void _message(String message) =>
       ScaffoldMessenger.maybeOf(context)
           ?.showSnackBar(SnackBar(content: Text(message)));
 
-  @override
-  void dispose() {
-    for (final controller in _controllers.values) {
-      controller.dispose();
-    }
-    super.dispose();
-  }
+  // ── Build ──────────────────────────────────────────────────────────────────
 
   @override
   Widget build(BuildContext context) => PopScope(
     canPop: !_saving,
     child: Scaffold(
       backgroundColor: _bg,
-      appBar: AppBar(
-        backgroundColor: _bg,
-        toolbarHeight: 44,
-        foregroundColor: Colors.white,
-        title: const Text('Character Studio'),
-        actions: [
-          if (_showEditor)
-            Padding(
-              padding: const EdgeInsets.only(right: 12),
-              child: FilledButton.icon(
-                key: const ValueKey('character-save-action'),
-                onPressed: _saving ? null : _saveCharacter,
-                icon: _saving
-                    ? const SizedBox.square(
-                        dimension: 16,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.save_outlined, size: 16),
-                label: Text(
-                  _saving ? 'SAVING PROFILE…' : 'SAVE CHARACTER PROFILE',
-                ),
-              ),
-            )
-          else
-            Padding(
-              padding: const EdgeInsets.only(right: 16),
-              child: FilledButton.icon(
-                onPressed: _startNew,
-                icon: const Icon(Icons.add),
-                label: const Text('New Character'),
-              ),
-            ),
-        ],
-      ),
-      body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 1120),
-          child: _showEditor ? _buildEditor() : _buildLibrary(),
-        ),
-      ),
+      appBar: _buildAppBar(),
+      body: _showEditor ? _buildEditor() : _buildWorkspace(),
     ),
   );
 
-  Widget _buildLibrary() => _loading
-      ? const Center(child: CircularProgressIndicator(color: _gold))
-      : Column(
+  PreferredSizeWidget _buildAppBar() {
+    final sel = _selected;
+    return AppBar(
+      backgroundColor: _bg,
+      foregroundColor: Colors.white,
+      toolbarHeight: 52,
+      elevation: 0,
+      title: const Text(
+        'CHARACTER STUDIO',
+        style: TextStyle(
+          color: _gold,
+          fontSize: 11,
+          letterSpacing: 1.6,
+          fontWeight: FontWeight.bold,
+        ),
+      ),
+      actions: [
+        if (sel != null) ...[
+          _completenessChip(sel),
+          const SizedBox(width: 8),
+          TextButton.icon(
+            onPressed: () => _reuse(sel),
+            icon: const Icon(Icons.copy_outlined, size: 15),
+            label: const Text('Duplicate'),
+            style: TextButton.styleFrom(foregroundColor: Colors.white70),
+          ),
+          TextButton.icon(
+            onPressed: () => _delete(sel),
+            icon: const Icon(Icons.delete_outline, size: 15),
+            label: const Text('Delete'),
+            style: TextButton.styleFrom(foregroundColor: Colors.redAccent),
+          ),
+          const SizedBox(width: 4),
+        ],
+        Padding(
+          padding: const EdgeInsets.only(right: 12),
+          child: FilledButton.icon(
+            onPressed: _startNew,
+            icon: const Icon(Icons.add, size: 16),
+            label: const Text('New Character'),
+            style: FilledButton.styleFrom(
+              backgroundColor: _gold,
+              foregroundColor: Colors.black87,
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _completenessChip(CharacterProfile profile) {
+    final pct = _completeness(profile);
+    return Tooltip(
+      message: '$pct% of fields filled',
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+        decoration: BoxDecoration(
+          color: _panel,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: _divider),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
           children: [
-            Container(
-              height: 48,
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              decoration: const BoxDecoration(
-                border: Border(bottom: BorderSide(color: Color(0xFF2A2A34))),
-              ),
-              child: Row(
-                children: [
-                  const Expanded(
-                    child: Text(
-                      'CHARACTER LIBRARY',
-                      style: TextStyle(
-                        color: _gold,
-                        fontSize: 10,
-                        letterSpacing: 1.4,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  ),
-                  Text(
-                    '${_characters.length} profiles',
-                    style: const TextStyle(fontSize: 10, color: _muted),
-                  ),
-                ],
+            SizedBox(
+              width: 36,
+              child: LinearProgressIndicator(
+                value: pct / 100,
+                backgroundColor: _divider,
+                valueColor: const AlwaysStoppedAnimation<Color>(_gold),
+                minHeight: 4,
+                borderRadius: BorderRadius.circular(2),
               ),
             ),
-            if (_errorMessage != null) _errorBanner(_errorMessage!),
-            if (_successMessage != null) _successBanner(_successMessage!),
-            Expanded(
-              child: _characters.isEmpty
-                  ? _emptyState()
-                  : LayoutBuilder(
-                      builder: (context, constraints) {
-                        final crossAxisCount = constraints.maxWidth >= 900
-                            ? 3
-                            : constraints.maxWidth >= 600
-                            ? 2
-                            : 1;
-                        return GridView.builder(
-                          padding: const EdgeInsets.all(12),
-                          gridDelegate:
-                              SliverGridDelegateWithFixedCrossAxisCount(
-                                crossAxisCount: crossAxisCount,
-                                mainAxisExtent: 112,
-                                crossAxisSpacing: 8,
-                                mainAxisSpacing: 8,
-                              ),
-                          itemCount: _characters.length,
-                          itemBuilder: (context, index) =>
-                              _characterCard(_characters[index]),
-                        );
-                      },
-                    ),
+            const SizedBox(width: 6),
+            Text(
+              '$pct%',
+              style: const TextStyle(fontSize: 11, color: _muted),
             ),
           ],
-        );
+        ),
+      ),
+    );
+  }
 
-  Widget _emptyState() => Container(
-    padding: const EdgeInsets.all(32),
-    decoration: BoxDecoration(
-      color: _panel,
-      borderRadius: BorderRadius.circular(18),
-      border: Border.all(color: _gold.withValues(alpha: .22)),
-    ),
-    child: Column(
+  // ── Workspace (3-col or narrow) ────────────────────────────────────────────
+
+  Widget _buildWorkspace() => LayoutBuilder(
+    builder: (context, constraints) {
+      if (constraints.maxWidth >= 900) {
+        return _build3Column(constraints.maxWidth);
+      }
+      return _buildNarrow();
+    },
+  );
+
+  Widget _build3Column(double totalWidth) {
+    const leftW = 280.0;
+    const rightW = 360.0;
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const Icon(Icons.person_search_rounded, color: _gold, size: 42),
-        const SizedBox(height: 14),
-        const Text(
-          'Your cast starts here',
-          style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+        SizedBox(width: leftW, child: _buildRosterPanel()),
+        const VerticalDivider(width: 1, color: _divider),
+        Expanded(child: _buildStagePanel()),
+        const VerticalDivider(width: 1, color: _divider),
+        SizedBox(width: rightW, child: _buildInspectorPanel()),
+      ],
+    );
+  }
+
+  Widget _buildNarrow() {
+    if (_narrowDetailOpen && _selected != null) {
+      return _buildNarrowDetail(_selected!);
+    }
+    return _buildRosterPanel();
+  }
+
+  // ── Roster panel ───────────────────────────────────────────────────────────
+
+  Widget _buildRosterPanel() => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      _rosterHeader(),
+      _searchBar(),
+      _filterChips(),
+      if (_loading)
+        const Expanded(
+          child: Center(child: CircularProgressIndicator(color: _gold)),
+        )
+      else if (_errorMessage != null && _characters.isEmpty)
+        Expanded(child: Center(child: _errorBanner(_errorMessage!)))
+      else
+        Expanded(child: _rosterList()),
+    ],
+  );
+
+  Widget _rosterHeader() => Container(
+    height: 48,
+    padding: const EdgeInsets.symmetric(horizontal: 14),
+    decoration: const BoxDecoration(
+      border: Border(bottom: BorderSide(color: _divider)),
+    ),
+    child: Row(
+      children: [
+        const Expanded(
+          child: Text(
+            'CHARACTER LIBRARY',
+            style: TextStyle(
+              color: _gold,
+              fontSize: 10,
+              letterSpacing: 1.4,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
         ),
-        const SizedBox(height: 6),
-        const Text(
-          'Create a detailed profile, then reuse it across your movie workflow.',
-          textAlign: TextAlign.center,
-          style: TextStyle(color: _muted),
-        ),
-        const SizedBox(height: 16),
-        OutlinedButton.icon(
-          onPressed: _startNew,
-          icon: const Icon(Icons.add),
-          label: const Text('Create your first character'),
+        Text(
+          '${_characters.length}',
+          style: const TextStyle(fontSize: 11, color: _muted),
         ),
       ],
     ),
   );
 
-  Widget _characterCard(CharacterProfile profile) => Card(
-    color: _panel,
-    margin: EdgeInsets.zero,
-    shape: RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(6),
-      side: BorderSide(color: Colors.white.withValues(alpha: .07)),
-    ),
-    child: ListTile(
-      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      leading: profile.tag == 'Sample'
-          ? characterAvatar(profile, size: 48)
-          : _photoAvatar(profile.referencePhotoPath),
-      title: Text(
-        profile.name,
-        style: const TextStyle(fontWeight: FontWeight.bold),
-      ),
-      subtitle: Padding(
-        padding: const EdgeInsets.only(top: 6),
-        child: Text(
-          '${profile.storyRole}  •  ${profile.age}  •  ${profile.personality}\n${profile.appearance}',
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-          style: const TextStyle(color: _muted),
+  Widget _searchBar() => Padding(
+    padding: const EdgeInsets.fromLTRB(10, 8, 10, 4),
+    child: TextField(
+      onChanged: (v) => setState(() => _searchQuery = v),
+      style: const TextStyle(color: Colors.white, fontSize: 13),
+      decoration: InputDecoration(
+        hintText: 'Search characters…',
+        hintStyle: const TextStyle(color: _muted, fontSize: 13),
+        prefixIcon: const Icon(Icons.search, color: _muted, size: 16),
+        filled: true,
+        fillColor: _card,
+        isDense: true,
+        contentPadding:
+            const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(8),
+          borderSide: const BorderSide(color: _divider),
         ),
-      ),
-      isThreeLine: true,
-      onTap: () => _view(profile),
-      trailing: PopupMenuButton<String>(
-        onSelected: (action) {
-          switch (action) {
-            case 'view':
-              _view(profile);
-            case 'edit':
-              _edit(profile);
-            case 'reuse':
-              _reuse(profile);
-            case 'delete':
-              _delete(profile);
-          }
-        },
-        itemBuilder: (context) => const [
-          PopupMenuItem(value: 'view', child: Text('View profile')),
-          PopupMenuItem(value: 'edit', child: Text('Edit')),
-          PopupMenuItem(value: 'reuse', child: Text('Create reusable copy')),
-          PopupMenuItem(value: 'delete', child: Text('Delete')),
-        ],
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(8),
+          borderSide: const BorderSide(color: _divider),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(8),
+          borderSide: const BorderSide(color: _gold),
+        ),
       ),
     ),
   );
 
+  Widget _filterChips() {
+    final chips = ['Sample', ..._rosterRoleChips];
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      child: Row(
+        children: [
+          _filterChip(null, 'All'),
+          for (final chip in chips) _filterChip(chip, chip),
+        ],
+      ),
+    );
+  }
+
+  Widget _filterChip(String? value, String label) {
+    final selected = _filterRole == value;
+    return Padding(
+      padding: const EdgeInsets.only(right: 6),
+      child: GestureDetector(
+        onTap: () => setState(() => _filterRole = selected ? null : value),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 150),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+          decoration: BoxDecoration(
+            color: selected ? _gold.withValues(alpha: .18) : _card,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(
+              color: selected ? _gold : _divider,
+              width: selected ? 1.5 : 1,
+            ),
+          ),
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: 11,
+              color: selected ? _gold : _muted,
+              fontWeight:
+                  selected ? FontWeight.bold : FontWeight.normal,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _rosterList() {
+    final profiles = _filtered;
+    if (profiles.isEmpty && _characters.isNotEmpty) {
+      return const Center(
+        child: Text(
+          'No characters match the filter.',
+          style: TextStyle(color: _muted),
+        ),
+      );
+    }
+    if (profiles.isEmpty) {
+      return _emptyState();
+    }
+    return ListView(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      children: [
+        if (_successMessage != null) _successBanner(_successMessage!),
+        for (final profile in profiles)
+          _characterCard(profile),
+      ],
+    );
+  }
+
+  Widget _emptyState() => Padding(
+    padding: const EdgeInsets.all(24),
+    child: Column(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        const Icon(Icons.person_search_rounded, color: _gold, size: 36),
+        const SizedBox(height: 12),
+        const Text(
+          'Your cast starts here',
+          style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+          textAlign: TextAlign.center,
+        ),
+        const SizedBox(height: 6),
+        const Text(
+          'Create a detailed profile, then reuse it across your movie workflow.',
+          textAlign: TextAlign.center,
+          style: TextStyle(color: _muted, fontSize: 12),
+        ),
+        const SizedBox(height: 14),
+        OutlinedButton.icon(
+          onPressed: _startNew,
+          icon: const Icon(Icons.add, size: 14),
+          label: const Text('Create your first character'),
+          style: OutlinedButton.styleFrom(
+            foregroundColor: _gold,
+            side: const BorderSide(color: _gold),
+          ),
+        ),
+      ],
+    ),
+  );
+
+  Widget _characterCard(CharacterProfile profile) {
+    final isSelected = _selected?.id == profile.id;
+    return Card(
+      color: isSelected ? _gold.withValues(alpha: .08) : _card,
+      margin: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(8),
+        side: BorderSide(
+          color: isSelected ? _selectedBorder.withValues(alpha: .5) : _divider,
+          width: isSelected ? 1.5 : 1,
+        ),
+      ),
+      child: InkWell(
+        onTap: () => _select(profile),
+        borderRadius: BorderRadius.circular(8),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          child: Row(
+            children: [
+              SizedBox(
+                width: 40,
+                height: 40,
+                child: profile.tag == 'Sample'
+                    ? characterAvatar(profile, size: 40)
+                    : _photoAvatar(profile.referencePhotoPath),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      profile.name,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 13,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    Text(
+                      profile.storyRole,
+                      style: const TextStyle(
+                        color: _muted,
+                        fontSize: 11,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
+                ),
+              ),
+              PopupMenuButton<String>(
+                iconSize: 16,
+                onSelected: (action) {
+                  switch (action) {
+                    case 'edit':
+                      _edit(profile);
+                    case 'reuse':
+                      _reuse(profile);
+                    case 'delete':
+                      _delete(profile);
+                  }
+                },
+                itemBuilder: (context) => const [
+                  PopupMenuItem(value: 'edit', child: Text('Edit')),
+                  PopupMenuItem(
+                    value: 'reuse',
+                    child: Text('Create reusable copy'),
+                  ),
+                  PopupMenuItem(value: 'delete', child: Text('Delete')),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  // ── Stage panel (centre, wide) ─────────────────────────────────────────────
+
+  Widget _buildStagePanel() {
+    final profile = _selected;
+    if (profile == null) {
+      return const Center(
+        child: Text(
+          'Select a character to see them on stage.',
+          style: TextStyle(color: _muted),
+        ),
+      );
+    }
+    return Column(
+      children: [
+        Expanded(
+          child: Container(
+            color: _bg,
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                // Large avatar or photo
+                AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 300),
+                  child: profile.tag == 'Sample'
+                      ? SizedBox(
+                          key: ValueKey(profile.id),
+                          child: characterAvatar(profile, size: 220),
+                        )
+                      : _largePhotoAvatar(
+                          profile.referencePhotoPath,
+                          key: ValueKey(profile.id),
+                        ),
+                ),
+                // Name + role overlay at bottom
+                Positioned(
+                  bottom: 0,
+                  left: 0,
+                  right: 0,
+                  child: Container(
+                    padding: const EdgeInsets.fromLTRB(20, 32, 20, 16),
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [
+                          _bg.withValues(alpha: 0),
+                          _bg.withValues(alpha: .95),
+                        ],
+                      ),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          profile.name,
+                          style: const TextStyle(
+                            fontSize: 24,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        Text(
+                          profile.storyRole,
+                          style: const TextStyle(
+                            color: _gold,
+                            fontSize: 13,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _largePhotoAvatar(String? path, {Key? key}) => SizedBox(
+    key: key,
+    width: 200,
+    height: 200,
+    child: characterPhoto(path),
+  );
+
+  // ── Inspector panel (right, wide) ─────────────────────────────────────────
+
+  Widget _buildInspectorPanel() {
+    final profile = _selected;
+    if (profile == null) {
+      return const Center(
+        child: Text('Select a character.', style: TextStyle(color: _muted)),
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _inspectorHeader(profile),
+        _inspectorTabs(),
+        Expanded(
+          child: TabBarView(
+            controller: _tabController,
+            children: [
+              _tabProfile(profile),
+              _tabLook(profile),
+              _tabVoice(profile),
+              _tabStory(profile),
+              _tabScenes(profile),
+              _tabSheet(profile),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _inspectorHeader(CharacterProfile profile) => Container(
+    padding: const EdgeInsets.fromLTRB(14, 12, 8, 8),
+    decoration: const BoxDecoration(
+      border: Border(bottom: BorderSide(color: _divider)),
+    ),
+    child: Row(
+      children: [
+        Expanded(
+          child: Text(
+            profile.name,
+            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
+        TextButton(
+          onPressed: () => _openEditor(profile),
+          style: TextButton.styleFrom(
+            foregroundColor: _gold,
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+          ),
+          child: const Text('Edit profile', style: TextStyle(fontSize: 12)),
+        ),
+      ],
+    ),
+  );
+
+  Widget _inspectorTabs() => TabBar(
+    controller: _tabController,
+    isScrollable: true,
+    tabAlignment: TabAlignment.start,
+    indicatorColor: _gold,
+    labelColor: _gold,
+    unselectedLabelColor: _muted,
+    indicatorSize: TabBarIndicatorSize.label,
+    labelStyle: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
+    dividerColor: _divider,
+    tabs: const [
+      Tab(text: 'Profile'),
+      Tab(text: 'Look'),
+      Tab(text: 'Voice'),
+      Tab(text: 'Story'),
+      Tab(text: 'Scenes'),
+      Tab(text: 'Sheet'),
+    ],
+  );
+
+  Widget _tabProfile(CharacterProfile p) => _infoTab([
+    _infoRow('Age', p.age),
+    _infoRow('Gender', p.genderPresentation),
+    _infoRow('Role', p.storyRole),
+    _infoRow('Personality', p.personality),
+  ]);
+
+  Widget _tabLook(CharacterProfile p) => _infoTab([
+    _infoRow('Appearance', p.appearance),
+    _infoRow('Face', p.faceDetails),
+    _infoRow('Hair', p.hairstyle),
+    _infoRow('Clothing', p.clothing),
+    if (p.costumeVariations.isNotEmpty)
+      _infoRow('Costume variations', p.costumeVariations),
+    if (p.expressionReferences.isNotEmpty)
+      _infoRow('Expressions', p.expressionReferences),
+  ]);
+
+  Widget _tabVoice(CharacterProfile p) => _infoTab([
+    _infoRow('Voice', p.voiceDescription),
+    if (p.dialogueStyle.isNotEmpty)
+      _infoRow('Dialogue style', p.dialogueStyle),
+  ]);
+
+  Widget _tabStory(CharacterProfile p) => _infoTab([
+    _infoRow('Background', p.background),
+    if (p.motivations.isNotEmpty) _infoRow('Motivations', p.motivations),
+    if (p.goals.isNotEmpty) _infoRow('Goals', p.goals),
+    if (p.characterArc.isNotEmpty) _infoRow('Character arc', p.characterArc),
+    if (p.relationships.isNotEmpty) _infoRow('Relationships', p.relationships),
+    if (p.continuityNotes.isNotEmpty)
+      _infoRow('Continuity', p.continuityNotes),
+  ]);
+
+  Widget _tabScenes(CharacterProfile p) => _infoTab([
+    const Padding(
+      padding: EdgeInsets.only(bottom: 8),
+      child: Text(
+        'Scenes this character appears in are managed in Scene Director.',
+        style: TextStyle(color: _muted, fontSize: 12),
+      ),
+    ),
+    if (p.tag == 'Sample')
+      Container(
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(
+          color: _card,
+          borderRadius: BorderRadius.circular(6),
+          border: Border.all(color: _divider),
+        ),
+        child: const Text(
+          'Sample character — add to scenes via Scene Director.',
+          style: TextStyle(color: _muted, fontSize: 12),
+        ),
+      ),
+  ]);
+
+  Widget _tabSheet(CharacterProfile p) => SingleChildScrollView(
+    padding: const EdgeInsets.all(14),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text(
+          'CHARACTER SHEET',
+          style: TextStyle(
+            color: _gold,
+            fontSize: 10,
+            letterSpacing: 1.3,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+        const SizedBox(height: 8),
+        Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: _card,
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(color: _divider),
+          ),
+          child: Text(
+            p.characterSheet,
+            style: const TextStyle(fontSize: 12, height: 1.6),
+          ),
+        ),
+        const SizedBox(height: 14),
+        Container(
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(
+            color: Colors.white.withValues(alpha: .04),
+            borderRadius: BorderRadius.circular(6),
+            border: Border.all(color: Colors.white.withValues(alpha: .08)),
+          ),
+          child: const Text(
+            'Image to 3D model: not available yet (blocked)',
+            style: TextStyle(
+              color: _muted,
+              fontSize: 11,
+              fontStyle: FontStyle.italic,
+            ),
+          ),
+        ),
+      ],
+    ),
+  );
+
+  Widget _infoTab(List<Widget> rows) => ListView(
+    padding: const EdgeInsets.all(14),
+    children: rows,
+  );
+
+  Widget _infoRow(String label, String value) => Padding(
+    padding: const EdgeInsets.only(bottom: 12),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          label.toUpperCase(),
+          style: const TextStyle(
+            color: _gold,
+            fontSize: 9,
+            letterSpacing: 1.2,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+        const SizedBox(height: 2),
+        Text(
+          value.isNotEmpty ? value : '—',
+          style: const TextStyle(fontSize: 12, height: 1.5),
+        ),
+      ],
+    ),
+  );
+
+  // ── Narrow detail view ────────────────────────────────────────────────────
+
+  Widget _buildNarrowDetail(CharacterProfile profile) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      // Detail top bar
+      Container(
+        decoration: const BoxDecoration(
+          border: Border(bottom: BorderSide(color: _divider)),
+        ),
+        child: Row(
+          children: [
+            IconButton(
+              icon: const Icon(Icons.arrow_back),
+              onPressed: () =>
+                  setState(() => _narrowDetailOpen = false),
+            ),
+            Expanded(
+              child: Text(
+                profile.name,
+                style: const TextStyle(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 15,
+                ),
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            TextButton(
+              onPressed: () => _openEditor(profile),
+              style: TextButton.styleFrom(foregroundColor: _gold),
+              child: const Text('Edit profile'),
+            ),
+          ],
+        ),
+      ),
+      // Avatar
+      SizedBox(
+        height: 160,
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            profile.tag == 'Sample'
+                ? characterAvatar(profile, size: 120)
+                : _largePhotoAvatar(profile.referencePhotoPath),
+          ],
+        ),
+      ),
+      // Tabs
+      _inspectorTabs(),
+      Expanded(
+        child: TabBarView(
+          controller: _tabController,
+          children: [
+            _tabProfile(profile),
+            _tabLook(profile),
+            _tabVoice(profile),
+            _tabStory(profile),
+            _tabScenes(profile),
+            _tabSheet(profile),
+          ],
+        ),
+      ),
+    ],
+  );
+
+  // ── Editor form ────────────────────────────────────────────────────────────
+
   Widget _buildEditor() => Form(
     key: _formKey,
-    child: SingleChildScrollView(
-      padding: const EdgeInsets.all(24),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Expanded(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(24, 24, 24, 0),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: _buildEditorFields(),
+            ),
+          ),
+        ),
+        _buildSaveFooter(),
+      ],
+    ),
+  );
+
+  List<Widget> _buildEditorFields() => [
           Row(
             children: [
               IconButton(
@@ -644,9 +1268,9 @@ class _CharacterStudioScreenState extends State<CharacterStudioScreen> {
           ),
           const Text(
             'Design the character.',
-            style: TextStyle(fontSize: 28, fontWeight: FontWeight.bold),
+            style: TextStyle(fontSize: 26, fontWeight: FontWeight.bold),
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 4),
           const Text(
             'These details create reusable text for visual development. No image is generated.',
             style: TextStyle(color: _muted),
@@ -760,11 +1384,35 @@ class _CharacterStudioScreenState extends State<CharacterStudioScreen> {
           ),
           const SizedBox(height: 10),
           if (_errorMessage != null) _errorBanner(_errorMessage!),
-          const SizedBox(height: 28),
-        ],
+          const SizedBox(height: 16),
+        ];
+
+  Widget _buildSaveFooter() => Container(
+    padding: const EdgeInsets.fromLTRB(24, 10, 24, 20),
+    decoration: const BoxDecoration(
+      border: Border(top: BorderSide(color: _divider)),
+    ),
+    child: FilledButton.icon(
+      key: const ValueKey('character-save-action'),
+      onPressed: _saving ? null : _saveCharacter,
+      icon: _saving
+          ? const SizedBox.square(
+              dimension: 16,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            )
+          : const Icon(Icons.save_outlined, size: 16),
+      label: Text(
+        _saving ? 'SAVING PROFILE…' : 'SAVE CHARACTER PROFILE',
+      ),
+      style: FilledButton.styleFrom(
+        backgroundColor: _gold,
+        foregroundColor: Colors.black87,
+        minimumSize: const Size.fromHeight(44),
       ),
     ),
   );
+
+  // ── Form helpers ───────────────────────────────────────────────────────────
 
   Widget _section(String title, IconData icon) => Padding(
     padding: const EdgeInsets.only(top: 24, bottom: 12),
@@ -826,18 +1474,18 @@ class _CharacterStudioScreenState extends State<CharacterStudioScreen> {
         fillColor: _panel,
         border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
       ),
-      items:
-          const [
-                'Feminine',
-                'Masculine',
-                'Androgynous',
-                'Non-binary',
-                'Unspecified',
-              ]
-              .map(
-                (value) => DropdownMenuItem(value: value, child: Text(value)),
-              )
-              .toList(),
+      items: const [
+        'Feminine',
+        'Masculine',
+        'Androgynous',
+        'Non-binary',
+        'Unspecified',
+      ]
+          .map(
+            (value) =>
+                DropdownMenuItem(value: value, child: Text(value)),
+          )
+          .toList(),
       onChanged: _saving
           ? null
           : (value) {
@@ -883,7 +1531,9 @@ class _CharacterStudioScreenState extends State<CharacterStudioScreen> {
           OutlinedButton.icon(
             onPressed: _saving ? null : _addPhoto,
             icon: const Icon(Icons.add_photo_alternate_outlined),
-            label: const Text('Add reference photo (JPG, PNG, WEBP · max 10 MB)'),
+            label: const Text(
+              'Add reference photo (JPG, PNG, WEBP · max 10 MB)',
+            ),
             style: OutlinedButton.styleFrom(
               foregroundColor: _gold,
               padding: const EdgeInsets.all(14),
@@ -908,13 +1558,19 @@ class _CharacterStudioScreenState extends State<CharacterStudioScreen> {
             : Colors.white.withValues(alpha: .07),
         borderRadius: BorderRadius.circular(6),
         border: Border.all(
-          color: isPending ? _gold.withValues(alpha: .4) : const Color(0xFF2A2A34),
+          color: isPending
+              ? _gold.withValues(alpha: .4)
+              : const Color(0xFF2A2A34),
         ),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(Icons.image_outlined, size: 14, color: isPending ? _gold : _muted),
+          Icon(
+            Icons.image_outlined,
+            size: 14,
+            color: isPending ? _gold : _muted,
+          ),
           const SizedBox(width: 6),
           ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 160),
@@ -952,7 +1608,7 @@ class _CharacterStudioScreenState extends State<CharacterStudioScreen> {
   );
 
   Widget _errorBanner(String message) => Container(
-    margin: const EdgeInsets.only(top: 16),
+    margin: const EdgeInsets.only(top: 8),
     padding: const EdgeInsets.all(12),
     decoration: BoxDecoration(
       color: Colors.redAccent.withValues(alpha: .12),
@@ -967,136 +1623,15 @@ class _CharacterStudioScreenState extends State<CharacterStudioScreen> {
     padding: EdgeInsets.zero,
     children: [
       Container(
-        margin: const EdgeInsets.only(top: 16),
-        padding: const EdgeInsets.all(12),
+        margin: const EdgeInsets.fromLTRB(8, 4, 8, 4),
+        padding: const EdgeInsets.all(10),
         decoration: BoxDecoration(
-          color: _gold.withValues(alpha: .12),
+          color: _gold.withValues(alpha: .10),
           borderRadius: BorderRadius.circular(6),
           border: Border.all(color: _gold.withValues(alpha: .3)),
         ),
-        child: Text(message, style: const TextStyle(color: _gold)),
+        child: Text(message, style: const TextStyle(color: _gold, fontSize: 12)),
       ),
     ],
-  );
-}
-
-class _CharacterDetailsDialog extends StatelessWidget {
-  const _CharacterDetailsDialog({
-    required this.profile,
-    required this.onEdit,
-    required this.onReuse,
-  });
-
-  final CharacterProfile profile;
-  final VoidCallback onEdit;
-  final VoidCallback onReuse;
-
-  @override
-  Widget build(BuildContext context) => AlertDialog(
-    backgroundColor: _panel,
-    title: Text(profile.name),
-    content: SizedBox(
-      width: 680,
-      child: SingleChildScrollView(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // Avatar + character sheet + 3D model (side by side)
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                characterAvatar(profile, size: 80),
-                const SizedBox(width: 16),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      _detail('CHARACTER SHEET', profile.characterSheet),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 6,
-                        ),
-                        decoration: BoxDecoration(
-                          color: Colors.white.withValues(alpha: .05),
-                          borderRadius: BorderRadius.circular(6),
-                          border: Border.all(
-                            color: Colors.white.withValues(alpha: .10),
-                          ),
-                        ),
-                        child: const Text(
-                          '3D model: not available yet (blocked)',
-                          style: TextStyle(
-                            color: _muted,
-                            fontSize: 11,
-                            fontStyle: FontStyle.italic,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 16),
-            _detail('STABLE CHARACTER ID', profile.id),
-            _detail('VISUAL CHARACTER DESCRIPTION', profile.visualDescription),
-            _detail('IMAGE-GENERATION PROMPT', profile.imagePrompt),
-            if (profile.motivations.isNotEmpty)
-              _detail('MOTIVATIONS', profile.motivations),
-            if (profile.goals.isNotEmpty) _detail('GOALS', profile.goals),
-            if (profile.characterArc.isNotEmpty)
-              _detail('CHARACTER ARC', profile.characterArc),
-            if (profile.relationships.isNotEmpty)
-              _detail('RELATIONSHIPS', profile.relationships),
-            if (profile.dialogueStyle.isNotEmpty)
-              _detail('DIALOGUE STYLE', profile.dialogueStyle),
-            if (profile.costumeVariations.isNotEmpty)
-              _detail('COSTUME VARIATIONS', profile.costumeVariations),
-            if (profile.expressionReferences.isNotEmpty)
-              _detail('EXPRESSION REFERENCES', profile.expressionReferences),
-            if (profile.continuityNotes.isNotEmpty)
-              _detail('CONTINUITY NOTES', profile.continuityNotes),
-            if (profile.referencePhotoPaths.isNotEmpty)
-              _detail(
-                'REFERENCE PHOTOS',
-                profile.referencePhotoPaths.join('\n'),
-              ),
-            if (profile.tag.isEmpty)
-              const Text(
-                'These are reusable text assets; no image has been generated.',
-                style: TextStyle(color: _muted),
-              ),
-          ],
-        ),
-      ),
-    ),
-    actions: [
-      TextButton(onPressed: onReuse, child: const Text('Create reusable copy')),
-      FilledButton(onPressed: onEdit, child: const Text('Edit profile')),
-      TextButton(
-        onPressed: () => Navigator.pop(context),
-        child: const Text('Close'),
-      ),
-    ],
-  );
-
-  Widget _detail(String title, String value) => Padding(
-    padding: const EdgeInsets.only(bottom: 16),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          title,
-          style: const TextStyle(
-            color: _gold,
-            fontWeight: FontWeight.bold,
-            fontSize: 11,
-          ),
-        ),
-        const SizedBox(height: 5),
-        SelectableText(value),
-      ],
-    ),
   );
 }

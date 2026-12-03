@@ -597,6 +597,41 @@ void main() {
     expect(sheet, isNot(contains('Personality:')));
     expect(sheet, isNot(contains('Voice:')));
   });
+
+  // Stage 1: layout overflow tests at multiple widths and text scales.
+  group('no overflow at different screen sizes', () {
+    Future<void> _noOverflow(
+      WidgetTester tester,
+      double width, {
+      double textScale = 1.0,
+    }) async {
+      tester.view.physicalSize = Size(width, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(
+        MediaQuery(
+          data: MediaQueryData(textScaler: TextScaler.linear(textScale)),
+          child: MaterialApp(
+            home: CharacterStudioScreen(
+              repository: _MemoryRepository()..savedProfiles.addAll(kSampleCharacters),
+              seedSamplesForTesting: false,
+            ),
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.pump();
+
+      expect(tester.takeException(), isNull,
+          reason: 'No RenderFlex overflow at width=$width textScale=$textScale');
+    }
+
+    testWidgets('360px wide', (t) => _noOverflow(t, 360));
+    testWidgets('700px wide', (t) => _noOverflow(t, 700));
+    testWidgets('1200px wide', (t) => _noOverflow(t, 1200));
+    testWidgets('700px + text scale 1.5', (t) => _noOverflow(t, 700, textScale: 1.5));
+  });
 }
 
 Future<void> _openNewProfile(
@@ -642,12 +677,7 @@ Future<void> _fillRequiredFields(
 }
 
 Future<void> _revealSaveButton(WidgetTester tester) async {
-  final saveButton = find.text('SAVE CHARACTER PROFILE');
-  await tester.dragUntilVisible(
-    saveButton,
-    find.byType(SingleChildScrollView).last,
-    const Offset(0, -250),
-  );
+  // The save button is a sticky footer — always visible, no scrolling needed.
   await tester.pumpAndSettle();
 }
 

@@ -191,6 +191,12 @@ them in shells started earlier. Backend temp: `D:\movie_studio\temp`
   edit_character now field-based; character sheets wired into render packages;
   cross-language fixture test; _match_name helper deduplication.
   Laptop checks still to do: `LAPTOP_TEST.md`.
+- 2026-12-03 laptop (studio-upgrade, Stage 1): Flutter **175** + 1 skipped,
+  0 failing. Character Studio redesigned as 3-column cinematic workspace
+  (LayoutBuilder ≥900px / narrow); 6-tab inspector; search + filter chips;
+  completeness meter; sticky save footer; overflow tests at 360/700/1200px
+  and text scale 1.5. Backend unchanged.
+  Laptop checks still to do: `LAPTOP_TEST.md`.
 
 ## Cloud development (Claude Code on the web)
 **Rule: cloud = code and mocked tests; laptop = final tests with the real
