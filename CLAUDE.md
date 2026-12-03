@@ -197,6 +197,12 @@ them in shells started earlier. Backend temp: `D:\movie_studio\temp`
   completeness meter; sticky save footer; overflow tests at 360/700/1200px
   and text scale 1.5. Backend unchanged.
   Laptop checks still to do: `LAPTOP_TEST.md`.
+- 2026-12-03 laptop (studio-upgrade, Stage 2): Flutter **179** + 1 skipped,
+  0 failing. modelAsset field on CharacterProfile; 4 CC0 placeholder .glb
+  files in assets/models/; bundled model-viewer.min.js (Apache-2.0) in web/;
+  ModelStageViewer widget (web: HtmlElementView, non-web: avatar fallback);
+  kSampleCharacters reference their models; THIRD_PARTY_LICENSES.md.
+  Laptop checks still to do: `LAPTOP_TEST.md`.
 
 ## Cloud development (Claude Code on the web)
 **Rule: cloud = code and mocked tests; laptop = final tests with the real

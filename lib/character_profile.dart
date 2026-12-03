@@ -23,6 +23,7 @@ class CharacterProfile {
     this.expressionReferences = '',
     this.continuityNotes = '',
     this.tag = '',
+    this.modelAsset = '',
   });
 
   final String id;
@@ -50,6 +51,9 @@ class CharacterProfile {
   final String continuityNotes;
   // 'Sample' for built-in sample characters; empty for user-created ones.
   final String tag;
+  // Asset path of the bundled .glb model, e.g. 'assets/models/zara.glb'.
+  // Empty for characters without a 3D model.
+  final String modelAsset;
 
   /// All reference photos: primary first, then additional ones.
   List<String> get referencePhotoPaths => [
@@ -124,6 +128,7 @@ class CharacterProfile {
     String? continuityNotes,
     bool clearReferencePhoto = false,
     String? tag,
+    String? modelAsset,
   }) {
     final String? newPrimary;
     final List<String> newAdditional;
@@ -164,6 +169,7 @@ class CharacterProfile {
       expressionReferences: expressionReferences ?? this.expressionReferences,
       continuityNotes: continuityNotes ?? this.continuityNotes,
       tag: tag ?? this.tag,
+      modelAsset: modelAsset ?? this.modelAsset,
     );
   }
 
@@ -192,6 +198,7 @@ class CharacterProfile {
     'expressionReferences': expressionReferences,
     'continuityNotes': continuityNotes,
     if (tag.isNotEmpty) 'tag': tag,
+    if (modelAsset.isNotEmpty) 'modelAsset': modelAsset,
   };
 
   factory CharacterProfile.fromJson(Map<String, Object?> json) =>
@@ -223,5 +230,6 @@ class CharacterProfile {
         expressionReferences: json['expressionReferences'] as String? ?? '',
         continuityNotes: json['continuityNotes'] as String? ?? '',
         tag: json['tag'] as String? ?? '',
+        modelAsset: json['modelAsset'] as String? ?? '',
       );
 }

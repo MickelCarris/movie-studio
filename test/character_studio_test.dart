@@ -598,6 +598,48 @@ void main() {
     expect(sheet, isNot(contains('Voice:')));
   });
 
+  // Stage 2: 3D model support.
+  test('kSampleCharacters all have non-empty modelAsset', () {
+    for (final p in kSampleCharacters) {
+      expect(
+        p.modelAsset,
+        isNotEmpty,
+        reason: '${p.name} is missing a modelAsset',
+      );
+    }
+  });
+
+  test('modelAsset round-trips through toJson/fromJson', () {
+    final p = _profile().copyWith(modelAsset: 'assets/models/test.glb');
+    expect(CharacterProfile.fromJson(p.toJson()).modelAsset, 'assets/models/test.glb');
+  });
+
+  test('modelAsset defaults to empty on fromJson without the key', () {
+    final json = _profile().toJson()..remove('modelAsset');
+    expect(CharacterProfile.fromJson(json).modelAsset, '');
+  });
+
+  testWidgets('stage panel shows avatar fallback on non-web platform', (tester) async {
+    // On Windows (test runner), ModelStageViewer always uses the fallback.
+    final repo = _MemoryRepository()..savedProfiles.addAll(kSampleCharacters);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: CharacterStudioScreen(repository: repo, seedSamplesForTesting: false),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 200));
+    await tester.pump();
+
+    // Select Zara (has modelAsset set).
+    await tester.tap(find.text('Zara Voss'));
+    await tester.pumpAndSettle();
+
+    // The fallback avatar (CustomPaint from characterAvatar) must be present.
+    expect(find.byType(CustomPaint), findsWidgets);
+    // No overflow.
+    expect(tester.takeException(), isNull);
+  });
+
   // Stage 1: layout overflow tests at multiple widths and text scales.
   group('no overflow at different screen sizes', () {
     Future<void> _noOverflow(

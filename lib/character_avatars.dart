@@ -47,6 +47,7 @@ const kSampleCharacters = <CharacterProfile>[
         'Small scar above left eyebrow; always wears a scratched silver '
         'wristband on her right wrist',
     tag: 'Sample',
+    modelAsset: 'assets/models/zara.glb',
   ),
   CharacterProfile(
     id: _kFishermanId,
@@ -82,6 +83,7 @@ const kSampleCharacters = <CharacterProfile>[
         'Faded anchor tattoo on right forearm; wooden pipe always in a '
         'pocket even if unlit',
     tag: 'Sample',
+    modelAsset: 'assets/models/callum.glb',
   ),
   CharacterProfile(
     id: _kRobotId,
@@ -125,6 +127,7 @@ const kSampleCharacters = <CharacterProfile>[
         'Serial number "7" embossed on left shoulder plate; small dent on '
         'lower-right chassis from the salvage operation',
     tag: 'Sample',
+    modelAsset: 'assets/models/unit7.glb',
   ),
   CharacterProfile(
     id: _kExplorerId,
@@ -161,6 +164,7 @@ const kSampleCharacters = <CharacterProfile>[
         'Worn leather field notebook always in left vest pocket; right knee '
         'always has a fresh scrape',
     tag: 'Sample',
+    modelAsset: 'assets/models/tomas.glb',
   ),
 ];
 

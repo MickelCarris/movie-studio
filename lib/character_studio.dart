@@ -5,6 +5,7 @@ import 'character_avatars.dart';
 import 'character_photo.dart';
 import 'character_profile.dart';
 import 'character_repository.dart';
+import 'model_stage_viewer.dart';
 
 // ── Colour constants (dark cinematic palette) ──────────────────────────────
 const _bg = Color(0xFF101014);
@@ -885,18 +886,28 @@ class _CharacterStudioScreenState extends State<CharacterStudioScreen>
             child: Stack(
               alignment: Alignment.center,
               children: [
-                // Large avatar or photo
+                // Large avatar / photo / 3-D model
                 AnimatedSwitcher(
                   duration: const Duration(milliseconds: 300),
-                  child: profile.tag == 'Sample'
+                  child: profile.modelAsset.isNotEmpty
                       ? SizedBox(
-                          key: ValueKey(profile.id),
-                          child: characterAvatar(profile, size: 220),
+                          key: ValueKey('model-${profile.id}'),
+                          width: 220,
+                          height: 220,
+                          child: ModelStageViewer(
+                            assetPath: profile.modelAsset,
+                            fallback: characterAvatar(profile, size: 220),
+                          ),
                         )
-                      : _largePhotoAvatar(
-                          profile.referencePhotoPath,
-                          key: ValueKey(profile.id),
-                        ),
+                      : profile.tag == 'Sample'
+                          ? SizedBox(
+                              key: ValueKey(profile.id),
+                              child: characterAvatar(profile, size: 220),
+                            )
+                          : _largePhotoAvatar(
+                              profile.referencePhotoPath,
+                              key: ValueKey(profile.id),
+                            ),
                 ),
                 // Name + role overlay at bottom
                 Positioned(
