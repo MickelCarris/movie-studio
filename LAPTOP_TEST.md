@@ -178,3 +178,139 @@ both.
 If everything passes: back up to `D:\MovieStudio_Backups\After_Cloud_2026-11-28`
 the usual way, then push from the laptop if needed (this branch is already on
 GitHub).
+
+---
+
+# Laptop test: studio-upgrade (Stages 1–4)
+
+Branch: `studio-upgrade`. All work was done on the laptop. These checks verify
+the new features with real Ollama, Whisper and FFmpeg. About 40 minutes total.
+
+## 0. Get the branch (1 min)
+
+```powershell
+cd D:\movie_studio
+git fetch origin
+git checkout studio-upgrade
+git pull
+flutter pub get
+```
+
+## 1. Backend tests with real FFmpeg (5 min)
+
+In a PowerShell window with `FFMPEG_PATH`, `FFPROBE_PATH`, `WHISPER_CLI_PATH`
+and `WHISPER_MODEL_PATH` set:
+
+```powershell
+cd D:\movie_studio
+python -m unittest discover -s backend -p "test*.py"
+```
+
+**Expect: `Ran 205 tests ... OK`, with skips only for Whisper/Ollama tests.**
+The 8 cinematic real-FFmpeg tests in `backend/test_cinematic.py` must all pass
+(they're not skipped when `FFMPEG_PATH` is set). Watch especially:
+
+| Test | Proves |
+|---|---|
+| `TestCinematicFFmpeg.test_neutral_film_grade` | `curves+hue+format=yuv420p` works with libopenh264 |
+| `TestCinematicFFmpeg.test_all_on` | All cinematic options at once pass the encoder |
+| `TestCinematicFFmpeg.test_warm_grade`, `test_cold_grade` | `colorbalance` works with libopenh264 |
+
+If any real-FFmpeg test fails, send the error lines from the output.
+
+## 2. Flutter tests and analyze (3 min)
+
+```powershell
+flutter test
+flutter analyze
+```
+
+**Expect: `+214 ~1: All tests passed!`**, `flutter analyze` 0 errors/0 warnings
+(31 infos is normal).
+
+## 3. Hand check in Chrome: Character Studio — Stage 1 & 2 (10 min)
+
+Start the backend and app:
+
+```powershell
+cd D:\movie_studio\backend; python -m uvicorn main:app
+# in another window:
+flutter run -d chrome
+```
+
+Open **Character Studio** from the dashboard.
+
+**Stage 1 — 3-column layout:**
+
+1. At ≥ 900 px wide the screen should show three columns: **Cast** list (left),
+   **Inspector** tabs (centre), **Preview** (right).
+2. Narrow the browser to ~600 px. The layout should switch to a single-column
+   stack (Cast → Inspector → Preview stacked vertically).
+3. The 6 inspector tabs (Appearance, Personality, Background, Dialogue,
+   Relationships, Notes) should switch content without scrolling out of view.
+4. Create a character called **Maya**. The completeness meter should increase
+   as you fill in fields. The sticky **Save** footer should appear when
+   unsaved changes exist and disappear after saving.
+
+**Stage 2 — 3D model viewer:**
+
+5. Click the **3D Model** selector in Maya's inspector. The four sample models
+   (Commander, Wanderer, Scholar, Rogue) should be listed.
+6. Pick **Commander**. The right column should show a spinning 3D model
+   preview in Chrome (uses `model-viewer`). On non-Chrome, an avatar fallback
+   image should appear instead.
+7. The model should respond to drag-to-orbit in Chrome.
+
+## 4. Hand check: Make Film flow — Stage 3 (10 min)
+
+Stay in the app. Open **Make Film** from the dashboard (or the navigation).
+
+**Guided flow (8 steps):**
+
+1. The screen should show an 8-step checklist: Story, Characters, Shot List,
+   Media Import, Sequence, Edit, Export, Render.
+2. Each step should have a status chip (todo/done) and a **Go** button that
+   opens the matching screen.
+3. Steps that are already complete (e.g. if you have a story) should show
+   green automatically.
+
+**Movie Brain `make_film` action:**
+
+4. Open Movie Brain. Type: *make a film about a heist*. The plan should include
+   a `make_film` step (not just `write_story`). Check the plan and press
+   **Confirm**. The Make Film screen should open and the story step should be
+   pre-populated.
+
+## 5. Hand check: Cinematic finish at export — Stage 4 (10 min)
+
+In the Movie Editor, import a short clip with speech, add it to the sequence,
+then scroll down to **Export**.
+
+**Cinematic Finish panel (below preset picker):**
+
+1. The panel should show chips: **2.39:1 letterbox**, **Film grain**,
+   **Loudness normalize**, and dropdowns for **Colour grade** and fade
+   in/out durations.
+2. Toggle **2.39:1 letterbox**. The *Applied at export* preview text should
+   appear below the controls listing the active effects.
+3. Set **Colour grade** to *Warm*. The preview text should update.
+4. Toggle **Film grain** and set a **Fade in** of 1 second.
+5. Press **Export MP4** (1080p preset). The job should complete without error.
+   Open the exported file and confirm:
+   - Black bars top and bottom (letterbox).
+   - A warm golden tint.
+   - Visible film grain over the picture.
+   - The first second fades in from black.
+6. Try **Neutral film** grade. The export should still succeed (this grade
+   needed a `format=yuv420p` fix for libopenh264 — verify it works).
+7. Enable **Loudness normalize** and add music (any audio file). Export again.
+   The final mix should not clip or drop to silence.
+
+## 6. What to send
+
+- Test result lines from steps 1 and 2.
+- Any step in 3–5 that looked wrong, ideally with a screenshot.
+- For step 5, the exported file name so the export path can be confirmed.
+
+If everything passes, back up to
+`D:\MovieStudio_Backups\After_StudioUpgrade_2026-12-03` the usual way.
