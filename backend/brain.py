@@ -1,4 +1,4 @@
-"""Movie Brain AI: turns plain sentences into checked editor actions.
+﻿"""Movie Brain AI: turns plain sentences into checked editor actions.
 
 The AI never acts on its own. It only translates the user's sentence into a
 list of actions from the fixed ACTIONS vocabulary below. Every action is then
@@ -65,6 +65,7 @@ ACTIONS: dict[str, str] = {
     "auto_edit": "target_seconds, style (cinematic, fast-paced, documentary, relaxed)",
     "generate_shotlist": "idea (leave out to use the current story), max_shots",
     "make_film": "no fields (open the step-by-step Make Film guide)",
+    "make_scene": "description (what the scene should show, plain text); character_ids (list of character ids from the library to include, e.g. [\"kittu\", \"meena\"]); duration (seconds, 1–60, default 6); background (sky, room, or street)",
     "clarify": "question (when the request is unclear or refers to something missing)",
 }
 
@@ -93,6 +94,7 @@ ActionName = Literal[
     "auto_edit",
     "generate_shotlist",
     "make_film",
+    "make_scene",
     "clarify",
 ]
 
@@ -174,6 +176,9 @@ class BrainAction(BaseModel):
     reverse: bool | None = None
     question: str | None = None
     scene: str | None = None
+    # make_scene fields
+    character_ids: list[str] | None = None
+    background: str | None = None
 
 
 class BrainActionList(BaseModel):
@@ -510,6 +515,12 @@ EXAMPLES = [
      [{"action": "make_film"}]),
     ("open the make film guide",
      [{"action": "make_film"}]),
+    ("show kittu and meena playing together outside for 8 seconds",
+     [{"action": "make_scene", "description": "kittu and meena playing in a sunny park",
+       "character_ids": ["kittu", "meena"], "background": "sky", "duration_seconds": 8}]),
+    ("create a short cutout scene with vada in a room",
+     [{"action": "make_scene", "description": "vada being funny in a room",
+       "character_ids": ["vada"], "background": "room", "duration_seconds": 6}]),
 ]
 
 SYSTEM_PROMPT = (
@@ -1074,6 +1085,48 @@ def validate_action(action: BrainAction, context: BrainContext) -> BrainAction:
 
     if kind == "make_film":
         return action  # no fields to validate
+
+    if kind == "make_scene":
+        desc = (action.description or action.idea or "").strip()
+        if not desc:
+            return _clarify(
+                "What should the animated scene show? Describe it briefly."
+            )
+        # Validate background
+        bg = (action.background or "sky").strip().lower()
+        valid_bgs = {"sky", "room", "street"}
+        if bg not in valid_bgs:
+            bg = "sky"
+        # Validate character_ids against context
+        char_ids = action.character_ids or []
+        if not char_ids:
+            # Default: include up to 2 characters from the library
+            builtin_ids = ["kittu", "meena", "vada"]
+            char_ids = [c for c in builtin_ids if c in (context.characters or [])][:2]
+            if not char_ids:
+                char_ids = ["kittu"]  # always have at least the default
+        else:
+            # Check each requested id exists in context or is a built-in
+            builtin_ids = {"kittu", "meena", "vada"}
+            valid_ids = []
+            for cid in char_ids:
+                cid_lower = cid.strip().lower()
+                if cid_lower in builtin_ids:
+                    valid_ids.append(cid_lower)
+                elif cid_lower in {c.lower() for c in context.characters}:
+                    valid_ids.append(cid_lower)
+                # else: silently drop unknown ids
+            char_ids = valid_ids or ["kittu"]
+        duration = action.duration_seconds
+        if duration is None:
+            duration = 6.0
+        duration = max(1.0, min(float(duration), 60.0))
+        return action.model_copy(update={
+            "description": desc,
+            "background": bg,
+            "character_ids": char_ids,
+            "duration_seconds": duration,
+        })
 
     return action  # export has no fields to check
 

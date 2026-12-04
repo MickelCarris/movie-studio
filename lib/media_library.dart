@@ -23,6 +23,7 @@ import 'movie_brain/character_adapter.dart';
 import 'movie_brain/auto_edit_adapter.dart';
 import 'movie_brain/brain_ai_client.dart';
 import 'make_film_screen.dart' show MakeFilmStatus;
+import 'movie_brain/animate_adapter.dart';
 import 'movie_brain/make_film_adapter.dart';
 import 'movie_brain/shotlist_adapter.dart';
 import 'movie_brain/timeline_adapter.dart';
@@ -1919,7 +1920,8 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
           onShotList: _onShotList,
         ),
       )
-      ..registerAdapter(MakeFilmAdapter());
+      ..registerAdapter(MakeFilmAdapter())
+      ..registerAdapter(AnimateAdapter());
   }
 
   Future<String?> _brainAddCharacterToScene(

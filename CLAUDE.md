@@ -247,6 +247,17 @@ them in shells started earlier. Backend temp: `D:\movie_studio\temp`
   auto-import when complete); kernel_ref persisted in project context via
   kaggleStateCallback; manual Kaggle steps kept as fallback.
   `kaggle>=1.5.12` added to requirements. Real Kaggle end-to-end check in LAPTOP_TEST.md.
+- 2026-12-05 laptop (cutout-stage1): backend **272** (12 skipped —
+  Whisper/Ollama/FFmpeg); Flutter **249** + 1 skipped, 0 failing.
+  Cutout 2D animation engine: `backend/animation.py` (Pillow renderer, 3 built-in
+  characters Kittu/Meena/Vada, FFmpeg encoder, scene spec validator); animation
+  endpoints (POST /animation/render, GET status/result, GET /animation/characters);
+  `make_scene` Movie Brain action (BrainMakeSceneStep, AnimateAdapter, 2 worked
+  examples, check sentences in ANIMATE_SENTENCES); AnimateScreen (360/700/1200px,
+  character selector, background/duration/quality controls, polling, Add to timeline);
+  Animate tab wired into StudioShell; `Pillow>=10,<12` added to requirements.
+  flutter analyze 0 errors/0 warnings (32 infos, all pre-existing).
+  Real Pillow/FFmpeg render check still to do: LAPTOP_TEST.md.
 
 ## Cloud development (Claude Code on the web)
 **Rule: cloud = code and mocked tests; laptop = final tests with the real

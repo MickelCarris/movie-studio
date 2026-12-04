@@ -8,6 +8,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:url_launcher/url_launcher.dart';
 
+import 'animate_screen.dart';
 import 'api_config.dart';
 import 'character_profile.dart';
 import 'make_film_screen.dart';
@@ -266,7 +267,26 @@ class _StudioShellState extends State<StudioShell> {
     super.initState();
     MovieBrainHub.instance.openMakeFilmScreen =
         () => _switchModule(WorkspaceModule.makeFilm);
+    MovieBrainHub.instance.openAnimateScreen = ({
+      required String sceneDescription,
+      required List<String> characterIds,
+      required String background,
+      required double durationSeconds,
+    }) {
+      setState(() {
+        _animateInitialDescription = sceneDescription;
+        _animateInitialCharacterIds = characterIds;
+        _animateInitialBackground = background;
+        _animateInitialDuration = durationSeconds;
+      });
+      _switchModule(WorkspaceModule.animate);
+    };
   }
+
+  String _animateInitialDescription = '';
+  List<String> _animateInitialCharacterIds = const ['kittu'];
+  String _animateInitialBackground = 'sky';
+  double _animateInitialDuration = 6.0;
 
   @override
   Widget build(BuildContext context) {
@@ -296,6 +316,7 @@ class _StudioShellState extends State<StudioShell> {
       WorkspaceModule.blender: ('Blender', Icons.view_in_ar_outlined),
       WorkspaceModule.vfx: ('VFX', Icons.auto_fix_high),
       WorkspaceModule.makeFilm: ('Make Film', Icons.movie_creation_outlined),
+      WorkspaceModule.animate: ('Animate', Icons.animation),
     };
     return Container(
       height: 38,
@@ -385,6 +406,23 @@ class _StudioShellState extends State<StudioShell> {
             nav: nav,
             status: v is MakeFilmStatus ? v : MakeFilmStatus.empty,
           ),
+        );
+      case WorkspaceModule.animate:
+        return AnimateScreen(
+          key: ValueKey(
+            '${_animateInitialDescription}_${_animateInitialCharacterIds.join(",")}_'
+            '${_animateInitialBackground}_$_animateInitialDuration',
+          ),
+          initialSceneDescription: _animateInitialDescription,
+          initialCharacterIds: _animateInitialCharacterIds,
+          initialBackground: _animateInitialBackground,
+          initialDurationSeconds: _animateInitialDuration,
+          onAddToTimeline: (url) {
+            _switchModule(WorkspaceModule.editor);
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(content: Text('Animation ready — import it from the Media screen.')),
+            );
+          },
         );
     }
   }
@@ -892,6 +930,7 @@ class _StudioShellState extends State<StudioShell> {
     WorkspaceModule.blender => 'Blender 3D',
     WorkspaceModule.vfx => 'VFX and CGI',
     WorkspaceModule.makeFilm => 'Make Film',
+    WorkspaceModule.animate => 'Animate',
   };
 
   Widget _buildStatusItem(String text) {
@@ -1006,6 +1045,7 @@ enum WorkspaceModule {
   blender,
   vfx,
   makeFilm,
+  animate,
 }
 
 class DashboardWorkspace extends StatefulWidget {

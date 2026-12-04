@@ -110,6 +110,17 @@ abstract final class ApiConfig {
   static Uri exportDownloadUri(String jobId) =>
       Uri.parse('$baseUrl/exports/$jobId/download');
 
+  static Uri get animationRenderUri => Uri.parse('$baseUrl/animation/render');
+
+  static Uri animationStatusUri(String jobId) =>
+      Uri.parse('$baseUrl/animation/render/$jobId');
+
+  static Uri animationResultUri(String jobId) =>
+      Uri.parse('$baseUrl/animation/render/$jobId/result');
+
+  static Uri get animationCharactersUri =>
+      Uri.parse('$baseUrl/animation/characters');
+
   static String _validateBaseUrl(String value) {
     final uri = Uri.tryParse(value);
     if (uri == null ||

@@ -24,8 +24,9 @@ from pydantic import BaseModel, Field
 from google import genai
 
 try:
-    from . import brain, cloud_render, kaggle_auto, studio
+    from . import animation, brain, cloud_render, kaggle_auto, studio
 except ImportError:  # Started as `uvicorn main:app` from inside backend/.
+    import animation
     import brain
     import cloud_render
     import kaggle_auto
@@ -2908,3 +2909,173 @@ def download_srt(file_id: str):
     if not path.is_file():
         raise HTTPException(status_code=404, detail="Subtitle file not found.")
     return FileResponse(path, media_type="application/x-subrip", filename="MovieStudio-subtitles.srt")
+
+
+# ---------------------------------------------------------------------------
+# Cutout 2D animation
+# ---------------------------------------------------------------------------
+
+ANIMATION_LOCK = threading.Lock()
+
+
+class AnimationRenderRequest(BaseModel):
+    spec: dict[str, Any] = Field(description="Scene spec JSON (see animation.py).")
+    mode: str = Field(default="preview", pattern=r"^(preview|final)$")
+    character_specs: dict[str, Any] = Field(
+        default_factory=dict,
+        description="Custom CutoutCharacterSpec by id; built-ins are used for kittu/meena/vada.",
+    )
+
+
+def _animation_root() -> Path:
+    root = _media_root() / "animations"
+    root.mkdir(parents=True, exist_ok=True)
+    return root
+
+
+def _run_animation_job(
+    job_id: str,
+    spec: dict[str, Any],
+    mode: str,
+    char_specs: dict[str, Any],
+    ffmpeg_path: str,
+    h264_encoder: str,
+    output_path: Path,
+) -> None:
+    job = animation.ANIMATION_JOBS.get(job_id)
+    if job is None:
+        return
+    try:
+        job["status"] = "processing"
+        width, height, fps = animation._resolve_dimensions(mode, spec)
+        total_frames = int(math.ceil(float(spec.get("duration", 10)) * fps))
+        job["total_frames"] = total_frames
+
+        def _progress(done: int, total: int) -> None:
+            if job_id in animation.ANIMATION_JOBS:
+                animation.ANIMATION_JOBS[job_id]["progress_frames"] = done
+
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        stats = animation.render_scene(
+            spec=spec,
+            output_path=output_path,
+            ffmpeg_path=ffmpeg_path,
+            h264_encoder=h264_encoder,
+            width=width,
+            height=height,
+            fps=fps,
+            character_specs=char_specs,
+            progress_callback=_progress,
+        )
+        job["status"] = "completed"
+        job["output_path"] = str(output_path)
+        job["elapsed_seconds"] = stats["elapsed_seconds"]
+        job["seconds_per_second"] = stats["seconds_per_second"]
+    except Exception as exc:
+        logger.exception("Animation job %s failed", job_id)
+        job["status"] = "failed"
+        job["error"] = str(exc)[:500]
+    finally:
+        ANIMATION_LOCK.release()
+
+
+@app.post("/animation/render", status_code=202)
+def start_animation_render(
+    request: AnimationRenderRequest,
+    background_tasks: BackgroundTasks,
+):
+    try:
+        animation.validate_scene_spec(request.spec)
+    except animation.SceneValidationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+
+    try:
+        ffmpeg_path = _media_engine_path("FFMPEG_PATH")
+        h264_encoder = _verify_export_encoders(ffmpeg_path)
+    except MediaEngineUnavailable:
+        raise HTTPException(
+            status_code=503,
+            detail="Animation requires FFmpeg with H.264 and AAC. Configure FFMPEG_PATH.",
+        ) from None
+
+    if not animation._PILLOW_OK:
+        raise HTTPException(
+            status_code=503,
+            detail="Animation requires Pillow. Run: pip install Pillow",
+        )
+
+    if not ANIMATION_LOCK.acquire(blocking=False):
+        raise HTTPException(
+            status_code=409,
+            detail="An animation is already rendering. Wait for it to finish.",
+        )
+
+    job_id = animation._new_job(request.spec, request.mode)
+    output_path = _animation_root() / job_id / "output.mp4"
+
+    background_tasks.add_task(
+        _run_animation_job,
+        job_id,
+        request.spec,
+        request.mode,
+        request.character_specs,
+        str(ffmpeg_path),
+        h264_encoder,
+        output_path,
+    )
+    return {"job_id": job_id, "status": "queued"}
+
+
+@app.get("/animation/render/{job_id}")
+def get_animation_status(job_id: str):
+    job = animation.get_job(job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="Animation job not found.")
+    result = {
+        "job_id": job_id,
+        "status": job["status"],
+        "progress_frames": job["progress_frames"],
+        "total_frames": job["total_frames"],
+        "mode": job["mode"],
+        "error": job.get("error"),
+        "elapsed_seconds": job.get("elapsed_seconds"),
+        "seconds_per_second": job.get("seconds_per_second"),
+    }
+    if job["status"] == "completed":
+        result["result_url"] = f"/animation/render/{job_id}/result"
+    return result
+
+
+@app.get("/animation/render/{job_id}/result")
+def download_animation_result(job_id: str):
+    job = animation.get_job(job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="Animation job not found.")
+    if job["status"] != "completed":
+        raise HTTPException(status_code=409, detail="Animation is not ready yet.")
+    output_path = Path(job["output_path"])
+    if not output_path.is_file():
+        raise HTTPException(status_code=404, detail="Animation file not found.")
+    return FileResponse(output_path, media_type="video/mp4", filename=f"animation-{job_id}.mp4")
+
+
+@app.get("/animation/characters")
+def list_animation_characters():
+    return {
+        "builtin": [
+            {
+                "id": cid,
+                "name": spec.get("name", cid),
+                "description": _animation_char_description(spec),
+            }
+            for cid, spec in animation.BUILTIN_CHARACTERS.items()
+        ]
+    }
+
+
+def _animation_char_description(spec: dict[str, Any]) -> str:
+    return (
+        f"{spec.get('body_shape', '')} build, "
+        f"{spec.get('head_shape', '')} head, "
+        f"outfit: #{'{:02X}{:02X}{:02X}'.format(*spec.get('outfit_color', (128, 128, 128)))}"
+    )

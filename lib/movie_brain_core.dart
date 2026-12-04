@@ -31,6 +31,7 @@ enum BrainModule {
   shotlist,
   project,
   makeFilm,
+  animate,
 }
 
 extension BrainModuleName on BrainModule {
@@ -54,6 +55,8 @@ extension BrainModuleName on BrainModule {
         return 'project';
       case BrainModule.makeFilm:
         return 'makeFilm';
+      case BrainModule.animate:
+        return 'animate';
     }
   }
 }
@@ -420,6 +423,7 @@ class BrainStep {
     BrainAutoEditStep() => 'auto_edit',
     BrainShotlistStep() => 'generate_shotlist',
     BrainMakeFilmStep() => 'make_film',
+    BrainMakeSceneStep() => 'make_scene',
     _ => null,
   };
 
@@ -466,6 +470,18 @@ class BrainStep {
       'max_shots': maxShots,
     },
     BrainMakeFilmStep() => const {},
+    BrainMakeSceneStep(
+      :final sceneDescription,
+      :final characterIds,
+      :final background,
+      :final durationSeconds,
+    ) =>
+      {
+        'description': sceneDescription,
+        'character_ids': characterIds,
+        'background': background,
+        'duration_seconds': durationSeconds,
+      },
     _ => const {},
   };
 
@@ -702,6 +718,12 @@ final List<BrainActionDefinition> brainActionDefinitions = [
     id: 'make_film',
     description: 'Open the Make Film production guide.',
     module: BrainModule.makeFilm,
+  ),
+  const BrainActionDefinition(
+    id: 'make_scene',
+    description: 'Open the Animate screen with a generated scene.',
+    module: BrainModule.animate,
+    requiredParameters: ['description'],
   ),
 ];
 
@@ -1112,6 +1134,40 @@ class BrainMakeFilmStep extends BrainStep {
   }
 }
 
+/// Open the Animate screen with a pre-built scene description.
+class BrainMakeSceneStep extends BrainStep {
+  final String sceneDescription;
+  final List<String> characterIds;
+  final String background;
+  final double durationSeconds;
+
+  const BrainMakeSceneStep({
+    required super.id,
+    required this.sceneDescription,
+    this.characterIds = const ['kittu'],
+    this.background = 'sky',
+    this.durationSeconds = 6.0,
+    super.requiresApproval = true,
+    super.status,
+  }) : super(
+         module: BrainModule.animate,
+         description: 'Animate: $sceneDescription',
+       );
+
+  @override
+  BrainMakeSceneStep copyWith({ExecutionStatus? status}) {
+    return BrainMakeSceneStep(
+      id: id,
+      sceneDescription: sceneDescription,
+      characterIds: characterIds,
+      background: background,
+      durationSeconds: durationSeconds,
+      requiresApproval: requiresApproval,
+      status: status ?? this.status,
+    );
+  }
+}
+
 /// Ask the user for clarification before proceeding.
 class BrainClarificationStep extends BrainStep {
   final String question;
@@ -1469,6 +1525,10 @@ class MovieBrainOrchestrator {
     );
     if (speedMatch != null) return [speedMatch];
 
+    // Animation / cutout scene request.
+    final animateMatch = _tryAnimateInstruction(lower, original: instruction);
+    if (animateMatch != null) return [animateMatch];
+
     // Export request.
     if (_containsWord(lower, 'export') || _containsWord(lower, 'render')) {
       return [
@@ -1809,6 +1869,43 @@ class MovieBrainOrchestrator {
       clipIds: context.assetIds,
       targetDuration: targetDuration,
       style: style,
+      requiresApproval: true,
+    );
+  }
+
+  static const _animateKeywords = [
+    'animate', 'animation', 'animated scene', 'cutout', 'make a scene',
+    'cartoon scene', '2d animation',
+  ];
+
+  BrainStep? _tryAnimateInstruction(String lower, {required String original}) {
+    final matched = _animateKeywords.any((k) => lower.contains(k));
+    if (!matched) return null;
+
+    final bg = lower.contains('room')
+        ? 'room'
+        : lower.contains('street')
+            ? 'street'
+            : 'sky';
+
+    final durationMatch =
+        RegExp(r'\b(\d+(?:\.\d+)?)\s*(?:second|sec|s\b)').firstMatch(lower);
+    final duration = durationMatch != null
+        ? (double.tryParse(durationMatch.group(1)!) ?? 6.0).clamp(1.0, 60.0)
+        : 6.0;
+
+    // Pick built-in characters mentioned by name
+    final builtins = ['kittu', 'meena', 'vada'];
+    final charIds =
+        builtins.where((id) => lower.contains(id)).toList();
+    if (charIds.isEmpty) charIds.add('kittu');
+
+    return BrainMakeSceneStep(
+      id: 'animate-1',
+      sceneDescription: original,
+      characterIds: charIds,
+      background: bg,
+      durationSeconds: duration,
       requiresApproval: true,
     );
   }

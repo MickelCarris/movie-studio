@@ -55,6 +55,14 @@ class MovieBrainHub extends ChangeNotifier {
   /// Registered by StudioShell so the Make Film adapter can open that screen.
   VoidCallback? openMakeFilmScreen;
 
+  /// Registered by StudioShell so the Animate adapter can open that screen.
+  void Function({
+    required String sceneDescription,
+    required List<String> characterIds,
+    required String background,
+    required double durationSeconds,
+  })? openAnimateScreen;
+
   /// Registered by the editor to persist Kaggle kernel state in the project.
   /// Called by MakeFilmScreen when auto-render starts or its status changes.
   /// Arguments: (kernelRef, status) where status is queued/running/complete/error.

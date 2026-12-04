@@ -58,6 +58,12 @@ LATEST_SENTENCES = [
     "make clip 2 half speed and add subtitles in Hindi",
 ]
 
+# cutout-stage1 features (animate, make_scene). Scored separately.
+ANIMATE_SENTENCES = [
+    "animate kittu and meena in a sunny park for 8 seconds",
+    "make a funny animated scene with vada in a room",
+]
+
 CONTEXT = brain.BrainContext.model_validate(
     {
         "assets": [

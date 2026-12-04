@@ -1,4 +1,4 @@
-# Laptop test: subtitles action, speed control and live preview
+﻿# Laptop test: subtitles action, speed control and live preview
 
 Branch: `claude/gracious-cannon-qpvy52`. This work was built in the cloud, where
 FFmpeg was **Ubuntu's 6.1 with libx264**. Your laptop has **FFmpeg 9 with
@@ -473,3 +473,77 @@ Start the backend and app (`flutter run -d chrome`). Open **Make Film**.
 - Screenshots of steps 2–4 (auth check, running status, final import).
 - Whether step 9 (restart resume) worked.
 - Any error messages that appeared (should be plain English, not Python tracebacks).
+
+
+---
+
+# Laptop test: cutout-stage1 animation engine (Pillow + FFmpeg)
+
+Branch: cutout-stage1. This work was built on the laptop. The Pillow renderer
+and the real-FFmpeg render test need a working FFMPEG_PATH, FFPROBE_PATH, and
+pip install Pillow. Heavy jobs one at a time (8 GB RAM).
+
+About 15 minutes in total.
+
+## 0. Install Pillow (1 min)
+
+`powershell
+pip install "Pillow>=10"
+`
+
+## 1. Run the full animation test suite (5-8 min)
+
+In a PowerShell window with FFMPEG_PATH and FFPROBE_PATH set:
+
+`powershell
+cd D:\movie_studio
+python -m pytest backend/test_animation.py -v
+`
+
+Expected: **~40 tests** pass (28 mocked + 7 Pillow single-frame + 5 real FFmpeg).
+
+The TestRendererFullScene class renders a real 10-second scene with Kittu,
+Meena, and Vada at 320x180 / 12 fps, extracts 5 frames, and verifies:
+- MP4 exists and is > 10 KB
+- Frame count 118-122 (120 expected)
+- 5 PNG frames extracted, each 320x180
+- Colour variation near each character's x-position
+
+Note the render speed printed in the test log; it should be < 2 s/s of video
+on this CPU (each frame is drawn with Pillow, 2x supersampled by default
+but the test uses 1x for speed).
+
+## 2. Run the full backend suite (3-5 min)
+
+`powershell
+python -m pytest backend/ -v
+`
+
+Expected: **272 passed, 12 skipped** (Whisper/Ollama stay mocked unless you
+run brain_live_check.py separately).
+
+## 3. Run flutter test (2 min)
+
+`powershell
+flutter test
+`
+
+Expected: **249 passed, 1 skipped**, 0 failing.
+
+## 4. Quick smoke test of the Animate screen (5 min)
+
+1. Start the backend: python -m uvicorn main:app from ackend/
+2. lutter run -d chrome
+3. Open the Animate tab in StudioShell.
+4. Enter a description, pick characters, tap **Render Animation** (preview mode).
+5. The job should start polling and show progress.
+6. When complete, tap **Add to timeline** and confirm the clip appears in the
+   Movie Editor.
+
+## 5. Movie Brain make_scene (3 min, needs Ollama)
+
+Start ollama serve in a separate window, then in Movie Brain type:
+> animate kittu and meena in a sunny park for 8 seconds
+
+Expected: plan shows a make_scene step, Confirm opens the Animate screen
+pre-filled with the description, Kittu + Meena selected, background = sky.

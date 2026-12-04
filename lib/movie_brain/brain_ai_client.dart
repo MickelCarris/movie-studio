@@ -576,6 +576,22 @@ List<BrainStep> stepsFromAiActions(
         );
       case 'make_film':
         steps.add(BrainMakeFilmStep(id: id));
+      case 'make_scene':
+        final desc = _str(a, 'description') ?? '';
+        final charIds = (a['character_ids'] is List)
+            ? (a['character_ids'] as List).whereType<String>().toList()
+            : <String>['kittu'];
+        final bg = _str(a, 'background') ?? 'sky';
+        final dur = _num(a, 'duration_seconds') ?? 6.0;
+        steps.add(
+          BrainMakeSceneStep(
+            id: id,
+            sceneDescription: desc.isNotEmpty ? desc : 'animated scene',
+            characterIds: charIds.isEmpty ? ['kittu'] : charIds,
+            background: bg,
+            durationSeconds: dur.clamp(1.0, 60.0),
+          ),
+        );
       case 'clarify':
       default:
         steps.add(
