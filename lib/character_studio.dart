@@ -1,6 +1,11 @@
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:file_picker/file_picker.dart';
+import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 
+import 'api_config.dart';
 import 'character_avatars.dart';
 import 'character_photo.dart';
 import 'character_profile.dart';
@@ -66,6 +71,14 @@ class _CharacterStudioScreenState extends State<CharacterStudioScreen>
   String? _errorMessage;
   String? _successMessage;
 
+  // ── Blender (optional 3D engine) ─────────────────────────────────────────
+  bool _blenderLoading = true;
+  bool _blenderAvailable = false;
+  String _blenderMessage = 'Checking Blender...';
+  String? _blenderVersion;
+  String? _blenderPath;
+  bool _blenderLaunchWorking = false;
+
   // ── Selection / navigation ──
   CharacterProfile? _selected;
   bool _showEditor = false;
@@ -95,6 +108,7 @@ class _CharacterStudioScreenState extends State<CharacterStudioScreen>
   void initState() {
     super.initState();
     _loadCharacters();
+    unawaited(_refreshBlenderStatus());
   }
 
   @override
@@ -126,6 +140,78 @@ class _CharacterStudioScreenState extends State<CharacterStudioScreen>
       }
     } finally {
       if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  // ── Blender status (optional 3D engine) ──────────────────────────────────
+
+  Future<void> _refreshBlenderStatus() async {
+    setState(() {
+      _blenderLoading = true;
+      _blenderMessage = 'Checking Blender...';
+    });
+    try {
+      final response = await http
+          .get(ApiConfig.blenderStatusUri)
+          .timeout(const Duration(seconds: 8));
+      if (!mounted) return;
+      final body = jsonDecode(response.body);
+      if (response.statusCode == 200 && body is Map<String, dynamic>) {
+        setState(() {
+          _blenderAvailable = body['available'] == true;
+          _blenderMessage =
+              body['message'] as String? ?? 'Blender status unknown.';
+          _blenderVersion = body['version'] as String?;
+          _blenderPath = body['path'] as String?;
+          _blenderLoading = false;
+        });
+      } else {
+        setState(() {
+          _blenderAvailable = false;
+          _blenderMessage = 'Could not read Blender status.';
+          _blenderLoading = false;
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _blenderAvailable = false;
+          _blenderMessage = 'Backend is unreachable.';
+          _blenderLoading = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _launchBlender() async {
+    if (!_blenderAvailable || _blenderLaunchWorking) return;
+    setState(() => _blenderLaunchWorking = true);
+    try {
+      final response = await http
+          .post(ApiConfig.blenderLaunchUri)
+          .timeout(const Duration(seconds: 15));
+      if (!mounted) return;
+      if (response.statusCode == 200) {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          const SnackBar(content: Text('Blender launched.')),
+        );
+      } else {
+        final body = jsonDecode(response.body);
+        final detail = body is Map<String, dynamic>
+            ? (body['detail'] as String? ?? 'Blender could not start.')
+            : 'Blender could not start.';
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          SnackBar(content: Text(detail)),
+        );
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          const SnackBar(content: Text('The Blender launch request failed.')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _blenderLaunchWorking = false);
     }
   }
 
@@ -254,6 +340,34 @@ class _CharacterStudioScreenState extends State<CharacterStudioScreen>
 
   // Keep old name for compatibility with tests that call _edit via PopupMenu.
   void _edit(CharacterProfile profile) => _openEditor(profile);
+
+  /// Fill the new-character form from a [preset] so the user can edit it into
+  /// their own character before saving.
+  void _applyPreset(CharacterProfile preset) {
+    final p = preset;
+    _controllers['name']!.text = p.name;
+    _controllers['age']!.text = p.age;
+    _controllers['storyRole']!.text = p.storyRole;
+    _controllers['personality']!.text = p.personality;
+    _controllers['appearance']!.text = p.appearance;
+    _controllers['faceDetails']!.text = p.faceDetails;
+    _controllers['hairstyle']!.text = p.hairstyle;
+    _controllers['clothing']!.text = p.clothing;
+    _controllers['voiceDescription']!.text = p.voiceDescription;
+    _controllers['background']!.text = p.background;
+    _controllers['motivations']!.text = p.motivations;
+    _controllers['goals']!.text = p.goals;
+    _controllers['characterArc']!.text = p.characterArc;
+    _controllers['relationships']!.text = p.relationships;
+    _controllers['dialogueStyle']!.text = p.dialogueStyle;
+    _controllers['costumeVariations']!.text = p.costumeVariations;
+    _controllers['expressionReferences']!.text = p.expressionReferences;
+    _controllers['continuityNotes']!.text = p.continuityNotes;
+    setState(() {
+      _genderPresentation = p.genderPresentation;
+      _errorMessage = null;
+    });
+  }
 
   Future<void> _saveCharacter() async {
     if (_saving) return;
@@ -1306,45 +1420,92 @@ class _CharacterStudioScreenState extends State<CharacterStudioScreen>
             borderRadius: BorderRadius.circular(8),
             border: Border.all(color: _divider),
           ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Row(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Icon(Icons.circle, size: 8, color: _muted),
-                  SizedBox(width: 6),
+                  Row(
+                    children: [
+                      Icon(
+                        _blenderLoading
+                            ? Icons.hourglass_empty
+                            : (_blenderAvailable
+                                ? Icons.check_circle
+                                : Icons.block),
+                        size: 16,
+                        color: _blenderLoading
+                            ? _muted
+                            : (_blenderAvailable
+                                ? const Color(0xFF4CAF50)
+                                : _muted),
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          _blenderLoading
+                              ? 'Checking Blender...'
+                              : (_blenderAvailable
+                                  ? 'Blender available'
+                                  : 'Blender unavailable'),
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: _blenderLoading ? _muted : Colors.white,
+                            fontWeight: _blenderAvailable
+                                ? FontWeight.w600
+                                : FontWeight.normal,
+                          ),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
                   Text(
-                    'Blender: not found on this system',
-                    style: TextStyle(fontSize: 12, color: _muted),
+                    _blenderMessage,
+                    style: TextStyle(fontSize: 11, color: _muted),
+                  ),
+                  if (_blenderVersion != null) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      _blenderVersion!,
+                      style: TextStyle(fontSize: 10, color: _muted),
+                    ),
+                  ],
+                  if (_blenderPath != null) ...[
+                    const SizedBox(height: 4),
+                    SelectableText(
+                      _blenderPath!,
+                      style: TextStyle(fontSize: 9, color: _muted),
+                      maxLines: 1,
+                    ),
+                  ],
+                  const SizedBox(height: 8),
+                  Tooltip(
+                    message: _blenderAvailable
+                        ? 'Launch Blender from this system'
+                        : 'Install Blender from blender.org to enable 3D character editing',
+                    child: FilledButton.icon(
+                      icon: const Icon(Icons.open_in_new, size: 13),
+                      label: const Text('Launch Blender',
+                          style: TextStyle(fontSize: 12)),
+                      onPressed: _blenderLoading ||
+                              _blenderLaunchWorking ||
+                              !_blenderAvailable
+                          ? null
+                          : _launchBlender,
+                      style: FilledButton.styleFrom(
+                        backgroundColor: const Color(0xFF22222C),
+                        foregroundColor: _blenderAvailable
+                            ? Colors.white
+                            : _muted,
+                        padding:
+                            const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                        minimumSize: Size.zero,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                    ),
                   ),
                 ],
               ),
-              const SizedBox(height: 8),
-              Tooltip(
-                message: 'Install Blender from blender.org to enable 3D character editing',
-                child: FilledButton.icon(
-                  icon: const Icon(Icons.open_in_new, size: 13),
-                  label: const Text('Open Blender', style: TextStyle(fontSize: 12)),
-                  onPressed: () {
-                    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-                      const SnackBar(
-                        content: Text(
-                          'Blender is not installed. Download it from blender.org.',
-                        ),
-                      ),
-                    );
-                  },
-                  style: FilledButton.styleFrom(
-                    backgroundColor: const Color(0xFF22222C),
-                    foregroundColor: _muted,
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                    minimumSize: Size.zero,
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  ),
-                ),
-              ),
-            ],
-          ),
         ),
         const SizedBox(height: 12),
         // Blocked features
@@ -1504,6 +1665,35 @@ class _CharacterStudioScreenState extends State<CharacterStudioScreen>
               ),
             ],
           ),
+          if (_editing == null) ...[
+            _section('PRESET', Icons.start_outlined),
+            Row(
+              children: [
+                Expanded(
+                  child: DropdownButton<CharacterProfile>(
+                    hint: const Text('Start from a character preset'),
+                    isExpanded: true,
+                    items: kCharacterPresets.map((preset) {
+                      return DropdownMenuItem<CharacterProfile>(
+                        value: preset,
+                        child: Text(
+                          preset.name,
+                        ),
+                      );
+                    }).toList(),
+                    onChanged: (preset) {
+                      if (preset != null) _applyPreset(preset);
+                    },
+                  ),
+                ),
+              ],
+            ),
+            const Text(
+              'A preset fills the form so you can edit it into your own character.',
+              style: TextStyle(color: _muted, fontSize: 12),
+            ),
+            const SizedBox(height: 12),
+          ],
           const Text(
             'Design the character.',
             style: TextStyle(fontSize: 26, fontWeight: FontWeight.bold),

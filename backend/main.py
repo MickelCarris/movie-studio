@@ -25,10 +25,12 @@ from google import genai
 
 try:
     from . import brain, cloud_render, studio
+    from . import blender_engine
 except ImportError:  # Started as `uvicorn main:app` from inside backend/.
     import brain
     import cloud_render
     import studio
+    import blender_engine
 
 # Load optional settings (including the optional Gemini key) from .env.
 load_dotenv()
@@ -1314,42 +1316,8 @@ def _find_blender_executable() -> Path | None:
 
 @app.get("/tools/blender/status")
 def blender_status():
-    blender = _find_blender_executable()
-    if blender is None:
-        return {
-            "available": False,
-            "configured": False,
-            "path": None,
-            "version": None,
-            "message": "Blender was not found. Set BLENDER_PATH to an installed blender.exe.",
-        }
-    try:
-        result = subprocess.run(
-            [str(blender), "--version"],
-            capture_output=True,
-            text=True,
-            timeout=10,
-            check=False,
-        )
-        version_output = (result.stdout or result.stderr).strip()
-        version = version_output.splitlines()[0] if version_output else None
-        if result.returncode != 0:
-            version = None
-        return {
-            "available": result.returncode == 0,
-            "configured": bool(os.getenv("BLENDER_PATH", "").strip()),
-            "path": str(blender),
-            "version": version,
-            "message": "Blender detected." if result.returncode == 0 else "Blender could not start.",
-        }
-    except (subprocess.TimeoutExpired, OSError):
-        return {
-            "available": False,
-            "configured": bool(os.getenv("BLENDER_PATH", "").strip()),
-            "path": str(blender),
-            "version": None,
-            "message": "Blender was found but did not respond.",
-        }
+    """Detect Blender dynamically and report availability, version, and bpy status."""
+    return blender_engine.detect_blender()
 
 
 @app.post("/tools/blender/open")
@@ -1494,6 +1462,61 @@ def get_blender_render_status(job_id: str):
         if job is None:
             raise HTTPException(status_code=404, detail="Blender render job not found.")
         return dict(job)
+
+
+class BlenderAnimateRequest(BaseModel):
+    character_name: str = Field(default="CartoonCharacter", min_length=1, max_length=100)
+    frames: int = Field(default=60, ge=1, le=300)
+    width: int = Field(default=640, ge=160, le=1920)
+    height: int = Field(default=360, ge=120, le=1080)
+    fps: int = Field(default=24, ge=1, le=60)
+
+
+@app.post("/tools/blender/animate", status_code=202)
+def blender_animate(request: BlenderAnimateRequest):
+    """Start a real Blender 3D animation production job in the background.
+
+    Creates a low-poly character, builds an armature, binds the mesh, keyframes
+    a walk cycle, builds an environment with camera+lighting, and renders an MP4.
+    Returns a job id immediately; poll /tools/blender/animate/{job_id} for status.
+    """
+    try:
+        job = blender_engine.start_animation_job(
+            character_name=request.character_name,
+            frames=request.frames,
+            width=request.width,
+            height=request.height,
+            fps=request.fps,
+        )
+    except blender_engine.BlenderEngineUnavailable as error:
+        raise HTTPException(status_code=503, detail=str(error)) from None
+    return job
+
+
+@app.get("/tools/blender/animate/{job_id}")
+def get_blender_animate_status(job_id: str):
+    if not re.fullmatch(r"[0-9a-f]{32}", job_id):
+        raise HTTPException(status_code=404, detail="Blender animation job not found.")
+    job = blender_engine.get_animation_job(job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="Blender animation job not found.")
+    return job
+
+
+@app.get("/tools/blender/verify/{job_id}")
+def verify_blender_render(job_id: str):
+    """Verify that a completed animation job produced a playable MP4."""
+    if not re.fullmatch(r"[0-9a-f]{32}", job_id):
+        raise HTTPException(status_code=404, detail="Blender animation job not found.")
+    job = blender_engine.get_animation_job(job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="Blender animation job not found.")
+    output_path = job.get("output_path")
+    try:
+        verification = blender_engine.verify_render_output(output_path)
+    except ValueError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from None
+    return {"job_id": job_id, "job_status": job.get("status"), **verification}
 
 
 @app.post("/brain/interpret")

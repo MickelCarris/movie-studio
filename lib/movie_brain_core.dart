@@ -31,6 +31,7 @@ enum BrainModule {
   shotlist,
   project,
   makeFilm,
+  animation,
 }
 
 extension BrainModuleName on BrainModule {
@@ -54,6 +55,8 @@ extension BrainModuleName on BrainModule {
         return 'project';
       case BrainModule.makeFilm:
         return 'makeFilm';
+      case BrainModule.animation:
+        return 'animation';
     }
   }
 }
@@ -399,6 +402,14 @@ class BrainStep {
     BrainAutoEditStep() => 'auto_edit',
     BrainShotlistStep() => 'generate_shotlist',
     BrainMakeFilmStep() => 'make_film',
+    BrainCreate3DCharacterStep() => 'create_3d_character',
+    BrainRigCharacterStep() => 'rig_character',
+    BrainBindMeshToRigStep() => 'bind_mesh_to_rig',
+    BrainCreateWalkAnimationStep() => 'create_walk_animation',
+    BrainCreate3DEnvironmentStep() => 'create_3d_environment',
+    BrainSetupCameraLightingStep() => 'setup_camera_lighting',
+    BrainRenderAnimationStep() => 'render_animation',
+    BrainImportRenderedAnimationStep() => 'import_rendered_animation',
     _ => null,
   };
 
@@ -445,6 +456,31 @@ class BrainStep {
       'max_shots': maxShots,
     },
     BrainMakeFilmStep() => const {},
+    BrainCreate3DCharacterStep(:final characterName, :final characterDescription, :final targetPolyCount) => {
+      if (characterName != null) 'name': characterName,
+      if (characterDescription != null) 'description': characterDescription,
+      if (targetPolyCount != null) 'target_poly_count': targetPolyCount,
+    },
+    BrainRigCharacterStep(:final characterName) => {'name': characterName},
+    BrainBindMeshToRigStep(:final characterName) => {'name': characterName},
+    BrainCreateWalkAnimationStep(:final characterName, :final durationSeconds, :final loop) => {
+      'name': characterName,
+      if (durationSeconds != null) 'duration_seconds': durationSeconds,
+      'loop': loop,
+    },
+    BrainCreate3DEnvironmentStep(:final environmentType) => {'environment_type': environmentType},
+    BrainSetupCameraLightingStep(:final cameraAngle, :final lightingStyle) => {
+      'camera_angle': cameraAngle,
+      'lighting_style': lightingStyle,
+    },
+    BrainRenderAnimationStep(:final startFrame, :final endFrame, :final resolution) => {
+      if (startFrame != null) 'start_frame': startFrame,
+      if (endFrame != null) 'end_frame': endFrame,
+      if (resolution != null) 'resolution': resolution,
+    },
+    BrainImportRenderedAnimationStep(:final sourcePath) => {
+      if (sourcePath != null) 'source_path': sourcePath,
+    },
     _ => const {},
   };
 
@@ -681,6 +717,54 @@ final List<BrainActionDefinition> brainActionDefinitions = [
     id: 'make_film',
     description: 'Open the Make Film production guide.',
     module: BrainModule.makeFilm,
+  ),
+  const BrainActionDefinition(
+    id: 'create_3d_character',
+    description: 'Create an original low-poly 3D character model.',
+    module: BrainModule.animation,
+    dependencies: ['blender'],
+  ),
+  const BrainActionDefinition(
+    id: 'rig_character',
+    description: 'Generate a body rig (armature) for a 3D character.',
+    module: BrainModule.animation,
+    dependencies: ['blender', 'character_3d_model'],
+  ),
+  const BrainActionDefinition(
+    id: 'bind_mesh_to_rig',
+    description: 'Bind a 3D character mesh to its rig.',
+    module: BrainModule.animation,
+    dependencies: ['blender', 'rigged_character'],
+  ),
+  const BrainActionDefinition(
+    id: 'create_walk_animation',
+    description: 'Create a basic walking animation for a rigged character.',
+    module: BrainModule.animation,
+    dependencies: ['blender', 'bound_character'],
+  ),
+  const BrainActionDefinition(
+    id: 'create_3d_environment',
+    description: 'Create a simple 3D environment for an animated scene.',
+    module: BrainModule.animation,
+    dependencies: ['blender'],
+  ),
+  const BrainActionDefinition(
+    id: 'setup_camera_lighting',
+    description: 'Set up camera and lighting for an animated scene.',
+    module: BrainModule.animation,
+    dependencies: ['blender', 'character_or_environment'],
+  ),
+  const BrainActionDefinition(
+    id: 'render_animation',
+    description: 'Render an animated scene to video or image sequence.',
+    module: BrainModule.animation,
+    dependencies: ['blender', 'animated_scene'],
+  ),
+  const BrainActionDefinition(
+    id: 'import_rendered_animation',
+    description: 'Import a rendered animation into the media library.',
+    module: BrainModule.animation,
+    dependencies: ['ffmpeg'],
   ),
 ];
 
@@ -1091,6 +1175,219 @@ class BrainMakeFilmStep extends BrainStep {
   }
 }
 
+/// Create an original low-poly 3D character model (requires Blender).
+class BrainCreate3DCharacterStep extends BrainStep {
+  final String? characterName;
+  final String? characterDescription;
+  final int? targetPolyCount;
+
+  const BrainCreate3DCharacterStep({
+    required super.id,
+    required super.description,
+    this.characterName,
+    this.characterDescription,
+    this.targetPolyCount,
+    super.requiresApproval = true,
+    super.status,
+  }) : super(module: BrainModule.animation);
+
+  @override
+  BrainCreate3DCharacterStep copyWith({ExecutionStatus? status}) {
+    return BrainCreate3DCharacterStep(
+      id: id,
+      description: description,
+      characterName: characterName,
+      characterDescription: characterDescription,
+      targetPolyCount: targetPolyCount,
+      requiresApproval: requiresApproval,
+      status: status ?? this.status,
+    );
+  }
+}
+
+/// Generate a body rig (armature) for a 3D character (requires Blender).
+class BrainRigCharacterStep extends BrainStep {
+  final String characterName;
+
+  const BrainRigCharacterStep({
+    required super.id,
+    required super.description,
+    required this.characterName,
+    super.requiresApproval = true,
+    super.status,
+  }) : super(module: BrainModule.animation);
+
+  @override
+  BrainRigCharacterStep copyWith({ExecutionStatus? status}) {
+    return BrainRigCharacterStep(
+      id: id,
+      description: description,
+      characterName: characterName,
+      requiresApproval: requiresApproval,
+      status: status ?? this.status,
+    );
+  }
+}
+
+/// Bind a 3D character mesh to its rig (requires Blender).
+class BrainBindMeshToRigStep extends BrainStep {
+  final String characterName;
+
+  const BrainBindMeshToRigStep({
+    required super.id,
+    required super.description,
+    required this.characterName,
+    super.requiresApproval = true,
+    super.status,
+  }) : super(module: BrainModule.animation);
+
+  @override
+  BrainBindMeshToRigStep copyWith({ExecutionStatus? status}) {
+    return BrainBindMeshToRigStep(
+      id: id,
+      description: description,
+      characterName: characterName,
+      requiresApproval: requiresApproval,
+      status: status ?? this.status,
+    );
+  }
+}
+
+/// Create a basic walking animation for a rigged character (requires Blender).
+class BrainCreateWalkAnimationStep extends BrainStep {
+  final String characterName;
+  final double? durationSeconds;
+  final bool loop;
+
+  const BrainCreateWalkAnimationStep({
+    required super.id,
+    required super.description,
+    required this.characterName,
+    this.durationSeconds,
+    this.loop = true,
+    super.requiresApproval = true,
+    super.status,
+  }) : super(module: BrainModule.animation);
+
+  @override
+  BrainCreateWalkAnimationStep copyWith({ExecutionStatus? status}) {
+    return BrainCreateWalkAnimationStep(
+      id: id,
+      description: description,
+      characterName: characterName,
+      durationSeconds: durationSeconds,
+      loop: loop,
+      requiresApproval: requiresApproval,
+      status: status ?? this.status,
+    );
+  }
+}
+
+/// Create a simple 3D environment for an animated scene (requires Blender).
+class BrainCreate3DEnvironmentStep extends BrainStep {
+  final String environmentType;
+
+  const BrainCreate3DEnvironmentStep({
+    required super.id,
+    required super.description,
+    required this.environmentType,
+    super.requiresApproval = true,
+    super.status,
+  }) : super(module: BrainModule.animation);
+
+  @override
+  BrainCreate3DEnvironmentStep copyWith({ExecutionStatus? status}) {
+    return BrainCreate3DEnvironmentStep(
+      id: id,
+      description: description,
+      environmentType: environmentType,
+      requiresApproval: requiresApproval,
+      status: status ?? this.status,
+    );
+  }
+}
+
+/// Set up camera and lighting for an animated scene (requires Blender).
+class BrainSetupCameraLightingStep extends BrainStep {
+  final String cameraAngle;
+  final String lightingStyle;
+
+  const BrainSetupCameraLightingStep({
+    required super.id,
+    required super.description,
+    required this.cameraAngle,
+    required this.lightingStyle,
+    super.requiresApproval = true,
+    super.status,
+  }) : super(module: BrainModule.animation);
+
+  @override
+  BrainSetupCameraLightingStep copyWith({ExecutionStatus? status}) {
+    return BrainSetupCameraLightingStep(
+      id: id,
+      description: description,
+      cameraAngle: cameraAngle,
+      lightingStyle: lightingStyle,
+      requiresApproval: requiresApproval,
+      status: status ?? this.status,
+    );
+  }
+}
+
+/// Render an animated scene to video or image sequence (requires Blender).
+class BrainRenderAnimationStep extends BrainStep {
+  final int? startFrame;
+  final int? endFrame;
+  final String? resolution;
+
+  const BrainRenderAnimationStep({
+    required super.id,
+    required super.description,
+    this.startFrame,
+    this.endFrame,
+    this.resolution,
+    super.requiresApproval = true,
+    super.status,
+  }) : super(module: BrainModule.animation);
+
+  @override
+  BrainRenderAnimationStep copyWith({ExecutionStatus? status}) {
+    return BrainRenderAnimationStep(
+      id: id,
+      description: description,
+      startFrame: startFrame,
+      endFrame: endFrame,
+      resolution: resolution,
+      requiresApproval: requiresApproval,
+      status: status ?? this.status,
+    );
+  }
+}
+
+/// Import a rendered animation into the media library (uses FFmpeg).
+class BrainImportRenderedAnimationStep extends BrainStep {
+  final String? sourcePath;
+
+  const BrainImportRenderedAnimationStep({
+    required super.id,
+    required super.description,
+    this.sourcePath,
+    super.requiresApproval = true,
+    super.status,
+  }) : super(module: BrainModule.animation);
+
+  @override
+  BrainImportRenderedAnimationStep copyWith({ExecutionStatus? status}) {
+    return BrainImportRenderedAnimationStep(
+      id: id,
+      description: description,
+      sourcePath: sourcePath,
+      requiresApproval: requiresApproval,
+      status: status ?? this.status,
+    );
+  }
+}
+
 /// Ask the user for clarification before proceeding.
 class BrainClarificationStep extends BrainStep {
   final String question;
@@ -1410,6 +1707,20 @@ class MovieBrainOrchestrator {
               )) {
             return 'The scene was not found in the project.';
           }
+        case 'blender':
+          return 'Blender is not installed on this system. Install Blender from blender.org and set BLENDER_PATH, or run on a machine with Blender available.';
+        case 'ffmpeg':
+          return 'FFmpeg is not configured. Set FFMPEG_PATH and FFPROBE_PATH.';
+        case 'character_3d_model':
+          return 'No 3D character model exists yet. Create a 3D character model first (requires Blender).';
+        case 'rigged_character':
+          return 'No rigged character exists yet. Rig the character first (requires Blender).';
+        case 'bound_character':
+          return 'No bound character exists yet. Bind the mesh to the rig first (requires Blender).';
+        case 'character_or_environment':
+          return 'No character or environment scene exists yet. Create a character and environment first (requires Blender).';
+        case 'animated_scene':
+          return 'No animated scene exists yet. Create and animate the character first (requires Blender).';
       }
     }
     return definition.validate?.call(step, context);
@@ -1429,13 +1740,21 @@ class MovieBrainOrchestrator {
     final storyMatch = _tryStoryInstruction(lower, original: instruction);
     if (storyMatch != null) return [storyMatch];
 
-    // Character creation request.
-    final charMatch = _tryCharacterInstruction(lower, original: instruction);
-    if (charMatch != null) return [charMatch];
+    // 3D animation request ("create a 3D cartoon character", "make it walk",
+    // "animate a scene"). Returns a multi-step production plan; individual
+    // steps report blocked when Blender is unavailable. Checked before
+    // character creation so "create 3d animated character" routes to
+    // animation rather than a plain character profile.
+    final animationMatch = _tryAnimationInstruction(lower, original: instruction);
+    if (animationMatch != null) return animationMatch;
 
     // Automatic editing request.
     final autoEditMatch = _tryAutoEditInstruction(lower, context: context);
     if (autoEditMatch != null) return [autoEditMatch];
+
+    // Character creation request.
+    final charMatch = _tryCharacterInstruction(lower, original: instruction);
+    if (charMatch != null) return [charMatch];
 
     // Subtitles request ("add subtitles", "make subtitles in English").
     final subtitlesMatch = trySubtitlesInstruction(lower);
@@ -1790,6 +2109,151 @@ class MovieBrainOrchestrator {
       style: style,
       requiresApproval: true,
     );
+  }
+
+  /// Detect a 3D animation request and return a multi-step production plan.
+  ///
+  /// Keywords: "3D", "animated", "animation", "cartoon character", "rig",
+  /// "walk", "animate", "animated scene". Each step reports blocked when its
+  /// engine (Blender/FFmpeg) is unavailable.
+  List<BrainStep>? _tryAnimationInstruction(
+    String lower, {
+    required String original,
+  }) {
+    final animationKeywords = [
+      '3d',
+      'animated',
+      'animation',
+      'cartoon character',
+      'rig',
+      'walk',
+      'animate',
+      'animated scene',
+      '3d character',
+      'three-dimensional',
+    ];
+    final hasAnimationKeyword =
+        animationKeywords.any((k) => lower.contains(k));
+    if (!hasAnimationKeyword) return null;
+
+    final steps = <BrainStep>[];
+
+    // 1. Create 3D character model
+    steps.add(
+      BrainCreate3DCharacterStep(
+        id: 'anim-1',
+        description: 'Create an original low-poly 3D character model.',
+        characterName: _extractCharacterName(original),
+        targetPolyCount: 1000,
+        requiresApproval: true,
+      ),
+    );
+
+    // 2. Rig character
+    steps.add(
+      BrainRigCharacterStep(
+        id: 'anim-2',
+        description: 'Generate a body rig (armature) for the character.',
+        characterName: _extractCharacterName(original) ?? 'the character',
+        requiresApproval: true,
+      ),
+    );
+
+    // 3. Bind mesh to rig
+    steps.add(
+      BrainBindMeshToRigStep(
+        id: 'anim-3',
+        description: 'Bind the character mesh to its rig.',
+        characterName: _extractCharacterName(original) ?? 'the character',
+        requiresApproval: true,
+      ),
+    );
+
+    // 4. Create walking animation
+    steps.add(
+      BrainCreateWalkAnimationStep(
+        id: 'anim-4',
+        description: 'Create a basic walking animation cycle.',
+        characterName: _extractCharacterName(original) ?? 'the character',
+        durationSeconds: 2,
+        loop: true,
+        requiresApproval: true,
+      ),
+    );
+
+    // 5. Create 3D environment
+    steps.add(
+      BrainCreate3DEnvironmentStep(
+        id: 'anim-5',
+        description: 'Create a simple 3D environment for the scene.',
+        environmentType: 'simple room',
+        requiresApproval: true,
+      ),
+    );
+
+    // 6. Set up camera and lighting
+    steps.add(
+      BrainSetupCameraLightingStep(
+        id: 'anim-6',
+        description: 'Set up camera and lighting for the animated scene.',
+        cameraAngle: 'eye level',
+        lightingStyle: 'three-point',
+        requiresApproval: true,
+      ),
+    );
+
+    // 7. Render animation
+    steps.add(
+      BrainRenderAnimationStep(
+        id: 'anim-7',
+        description: 'Render the animated scene to video.',
+        startFrame: 1,
+        endFrame: 60,
+        resolution: '720p',
+        requiresApproval: true,
+      ),
+    );
+
+    // 8. Import rendered animation (FFmpeg)
+    steps.add(
+      BrainImportRenderedAnimationStep(
+        id: 'anim-8',
+        description: 'Import the rendered animation into the media library.',
+        sourcePath: null,
+        requiresApproval: false,
+      ),
+    );
+
+    // 9. Export video (FFmpeg)
+    steps.add(
+      BrainExportStep(
+        id: 'anim-9',
+        description: 'Export the final animated scene as MP4.',
+        requiresApproval: true,
+      ),
+    );
+
+    return steps;
+  }
+
+  String? _extractCharacterName(String original) {
+    // Try to extract a character name from "create a ... character named X"
+    final named = RegExp(
+      r'\bcharacter\b[^.]*?\b(?:named|called)\s+([^,.;!?]+)',
+      caseSensitive: false,
+    ).firstMatch(original);
+    if (named != null) {
+      final name = named.group(1)!.trim();
+      final words = name.split(RegExp(r'\s+'));
+      final stop = words.indexWhere(
+        (w) => const {
+          'who', 'that', 'with', 'and', 'as', 'for', 'in', 'a', 'the',
+        }.contains(w.toLowerCase()),
+      );
+      final trimmed = (stop > 0 ? words.take(stop) : words.take(3)).join(' ');
+      if (trimmed.isNotEmpty) return trimmed;
+    }
+    return null;
   }
 
   BrainStep _v1CommandToStep(MovieBrainCommand command) {

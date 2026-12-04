@@ -65,6 +65,14 @@ ACTIONS: dict[str, str] = {
     "auto_edit": "target_seconds, style (cinematic, fast-paced, documentary, relaxed)",
     "generate_shotlist": "idea (leave out to use the current story), max_shots",
     "make_film": "no fields (open the step-by-step Make Film guide)",
+    "create_3d_character": "name (character name), description (optional visual description), target_poly_count (optional, e.g. 1000)",
+    "rig_character": "name (existing character name)",
+    "bind_mesh_to_rig": "name (existing character name)",
+    "create_walk_animation": "name (existing character name), duration_seconds (optional, e.g. 2), loop (optional, true/false)",
+    "create_3d_environment": "environment_type (optional, e.g. simple room)",
+    "setup_camera_lighting": "camera_angle (optional, e.g. eye level), lighting_style (optional, e.g. three-point)",
+    "render_animation": "start_frame (optional, default 1), end_frame (optional, default 60), resolution (optional, e.g. 720p)",
+    "import_rendered_animation": "source_path (path to the rendered video file)",
     "clarify": "question (when the request is unclear or refers to something missing)",
 }
 
@@ -93,6 +101,14 @@ ActionName = Literal[
     "auto_edit",
     "generate_shotlist",
     "make_film",
+    "create_3d_character",
+    "rig_character",
+    "bind_mesh_to_rig",
+    "create_walk_animation",
+    "create_3d_environment",
+    "setup_camera_lighting",
+    "render_animation",
+    "import_rendered_animation",
     "clarify",
 ]
 
@@ -174,6 +190,16 @@ class BrainAction(BaseModel):
     reverse: bool | None = None
     question: str | None = None
     scene: str | None = None
+    target_poly_count: int | None = None
+    duration_seconds: float | None = None
+    loop: bool | None = None
+    environment_type: str | None = None
+    camera_angle: str | None = None
+    lighting_style: str | None = None
+    start_frame: int | None = None
+    end_frame: int | None = None
+    resolution: str | None = None
+    source_path: str | None = None
 
 
 class BrainActionList(BaseModel):
@@ -510,6 +536,18 @@ EXAMPLES = [
      [{"action": "make_film"}]),
     ("open the make film guide",
      [{"action": "make_film"}]),
+    ("create a 3D cartoon character named Zara",
+     [{"action": "create_3d_character", "name": "Zara", "description": "A brave space pilot"}]),
+    ("give Zara a complete body rig",
+     [{"action": "rig_character", "name": "Zara"}]),
+    ("make Zara walk",
+     [{"action": "create_walk_animation", "name": "Zara", "duration_seconds": 2}]),
+    ("create a simple 3D environment",
+     [{"action": "create_3d_environment", "environment_type": "simple room"}]),
+    ("set up camera and lighting",
+     [{"action": "setup_camera_lighting", "camera_angle": "eye level", "lighting_style": "three-point"}]),
+    ("render the animated scene",
+     [{"action": "render_animation", "start_frame": 1, "end_frame": 60, "resolution": "720p"}]),
 ]
 
 SYSTEM_PROMPT = (
@@ -1074,6 +1112,30 @@ def validate_action(action: BrainAction, context: BrainContext) -> BrainAction:
 
     if kind == "make_film":
         return action  # no fields to validate
+
+    if kind in {
+        "create_3d_character",
+        "rig_character",
+        "bind_mesh_to_rig",
+        "create_walk_animation",
+        "create_3d_environment",
+        "setup_camera_lighting",
+        "render_animation",
+        "import_rendered_animation",
+    }:
+        # Animation actions are validated by the Flutter adapter against
+        # Blender/FFmpeg availability. The backend only ensures required
+        # fields are present when the action needs them.
+        if kind == "rig_character" or kind == "bind_mesh_to_rig":
+            if not action.name or not action.name.strip():
+                return _clarify("Which character should I rig?")
+        if kind == "create_walk_animation":
+            if not action.name or not action.name.strip():
+                return _clarify("Which character should I animate?")
+        if kind == "import_rendered_animation":
+            if not action.source_path or not action.source_path.strip():
+                return _clarify("Which rendered file should I import?")
+        return action
 
     return action  # export has no fields to check
 

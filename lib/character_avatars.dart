@@ -168,6 +168,122 @@ const kSampleCharacters = <CharacterProfile>[
   ),
 ];
 
+// ── Character presets ──────────────────────────────────────────────────────
+
+/// Practical role templates a user can apply when creating a new character.
+/// Each preset is a complete [CharacterProfile] the form fills from, then the
+/// user edits into their own before saving. Tagged 'Preset' so they are never
+/// confused with saved samples or user-created characters.
+const kCharacterPresets = <CharacterProfile>[
+  CharacterProfile(
+    id: 'preset-lead',
+    name: 'Jordan Vale',
+    age: '32',
+    genderPresentation: 'Masculine',
+    storyRole: 'Reluctant protagonist drawn into a larger conflict',
+    personality:
+        'Steady under pressure and loyal, but full of self-doubt they push past.',
+    appearance:
+        'Average build, practical clothes, tired but alert eyes.',
+    faceDetails: 'Warm eyes, a faint scar on the chin, short dark hair.',
+    hairstyle: 'Short dark hair, kept neat.',
+    clothing: 'A worn jacket, sturdy boots, a simple shirt underneath.',
+    voiceDescription: 'Clear, even tone; quiet but firm.',
+    background:
+        'An ordinary person pulled into events far beyond their experience.',
+    motivations: 'Protect the people they care about.',
+    goals: 'Survive and find a way home.',
+    characterArc: 'From reluctant bystander to someone who acts.',
+    relationships: 'Close to family; wary of strangers.',
+    dialogueStyle: 'Plain spoken, asks direct questions, few flourishes.',
+    costumeVariations:
+        'Field: jacket and boots; at home: simple shirts and trousers.',
+    expressionReferences: 'Tense jaw; a rare, tired smile.',
+    continuityNotes: 'Chin scar; wears a watch on the left wrist.',
+    tag: 'Preset',
+    modelAsset: '',
+  ),
+  CharacterProfile(
+    id: 'preset-mentor',
+    name: 'Elara Moss',
+    age: '61',
+    genderPresentation: 'Feminine',
+    storyRole: 'Wise mentor who has seen this before',
+    personality: 'Patient and sharp; speaks plainly when it matters.',
+    appearance:
+        'Slender, silver-streaked hair, practical robes, weathered hands.',
+    faceDetails: 'Kind eyes, laugh lines, a small silver earring.',
+    hairstyle: 'Silver hair pulled back.',
+    clothing: 'Layered robes, a sturdy belt, a leather satchel.',
+    voiceDescription: 'Warm, measured, carries well.',
+    background:
+        'A retired teacher who once guided others through this same conflict.',
+    motivations: 'See the next generation succeed where they could not.',
+    goals: 'Prepare the lead for what lies ahead.',
+    characterArc: 'Learns to let go and trust the lead.',
+    relationships: 'Respected by the community; protective of the lead.',
+    dialogueStyle: 'Measured, encouraging, rarely dramatic.',
+    costumeVariations:
+        'Travel: a hooded cloak; at home: simple linen.',
+    expressionReferences: 'A raised eyebrow; a gentle, knowing smile.',
+    continuityNotes: 'Silver earring; left-handed.',
+    tag: 'Preset',
+    modelAsset: '',
+  ),
+  CharacterProfile(
+    id: 'preset-antagonist',
+    name: 'Severin Kross',
+    age: '45',
+    genderPresentation: 'Masculine',
+    storyRole: 'Antagonist who believes they are right',
+    personality: 'Charismatic, ruthless, convinced of their own justice.',
+    appearance: 'Tall, precise posture, sharp tailored clothes.',
+    faceDetails: 'Cut-glass features, pale eyes, a closed-mouth smile.',
+    hairstyle: 'Neatly parted light hair.',
+    clothing: 'A sharp coat, waistcoat, polished shoes.',
+    voiceDescription: 'Smooth, cultured, precise.',
+    background: 'Rose to power by promising order, at any cost.',
+    motivations: 'Order and control above all.',
+    goals: 'Bring the region under their rule.',
+    characterArc: 'Stays convinced they are right, even as they lose.',
+    relationships:
+        'Commands loyalty through fear and reward in equal measure.',
+    dialogueStyle: 'Polished, commanding, rarely raises their voice.',
+    costumeVariations:
+        'Public: a sharp coat; private: plainer clothes.',
+    expressionReferences: 'Stillness; a smile that does not reach the eyes.',
+    continuityNotes: 'Always wears a signet ring.',
+    tag: 'Preset',
+    modelAsset: '',
+  ),
+  CharacterProfile(
+    id: 'preset-sidekick',
+    name: 'Pip',
+    age: '24',
+    genderPresentation: 'Feminine',
+    storyRole: 'Loyal sidekick and moral compass',
+    personality: 'Cheerful, practical, and quick to blurt out the truth.',
+    appearance: 'Small, dressed in bright clothes, always moving.',
+    faceDetails: 'Wide eyes, freckles, a quick grin.',
+    hairstyle: 'Tied up in a messy bun.',
+    clothing: 'A bright shirt, a scarf, comfortable trousers.',
+    voiceDescription: 'Lively, quick, warm.',
+    background: 'A street-smart friend who stuck by the lead.',
+    motivations: 'Friendship and doing the right thing.',
+    goals: 'Keep the group together.',
+    characterArc:
+        'Grows from comic relief to someone the others rely on.',
+    relationships: 'Fiercely loyal to the lead.',
+    dialogueStyle: 'Fast, informal, blunt when it matters.',
+    costumeVariations:
+        'Work: sturdy clothes; festival: bright colors.',
+    expressionReferences: 'Raised eyebrows; a quick laugh.',
+    continuityNotes: 'Always carries a notebook.',
+    tag: 'Preset',
+    modelAsset: '',
+  ),
+];
+
 // ── Avatar widgets ───────────────────────────────────────────────────────────
 
 /// Returns the avatar widget for a character. Samples get a drawn avatar;

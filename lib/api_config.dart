@@ -66,6 +66,14 @@ abstract final class ApiConfig {
   static Uri blenderRenderStatusUri(String jobId) =>
       Uri.parse('$baseUrl/tools/blender/render/$jobId');
 
+  static Uri get blenderAnimateUri => Uri.parse('$baseUrl/tools/blender/animate');
+
+  static Uri blenderAnimateStatusUri(String jobId) =>
+      Uri.parse('$baseUrl/tools/blender/animate/$jobId');
+
+  static Uri blenderVerifyUri(String jobId) =>
+      Uri.parse('$baseUrl/tools/blender/verify/$jobId');
+
   static Uri get chromaKeyUri => Uri.parse('$baseUrl/vfx/chroma-key');
 
   static Uri get renderPackagesUri =>

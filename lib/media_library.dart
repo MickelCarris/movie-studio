@@ -29,6 +29,7 @@ import 'movie_brain/timeline_adapter.dart';
 import 'movie_brain_session.dart';
 import 'movie_brain/project_edit_adapter.dart';
 import 'movie_brain/brain_hub.dart';
+import 'movie_brain/animation_adapter.dart';
 import 'editor/editor_panels.dart';
 import 'editor/preview_player.dart';
 import 'editor/project_model.dart';
@@ -1897,7 +1898,14 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
           onShotList: _onShotList,
         ),
       )
-      ..registerAdapter(MakeFilmAdapter());
+      ..registerAdapter(MakeFilmAdapter())
+      ..registerAdapter(
+        AnimationAdapter(
+          client: _client,
+          importAnimation: _brainImportRenderedAnimation,
+          exportAnimation: performExport,
+        ),
+      );
   }
 
   Future<String?> _brainAddCharacterToScene(
@@ -1938,6 +1946,16 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
     if (!mounted) return 'The Movie Editor closed before the scene updated.';
     setState(() => _projectContext = updatedContext);
     _pushMakeFilmStatus();
+    return null;
+  }
+
+  /// Import a rendered animation file into the media library. Not yet wired
+  /// to a real upload path; returns null so the animation adapter reports
+  /// the step as not wired.
+  Future<String?> _brainImportRenderedAnimation(String sourcePath) async {
+    // Rendered animation import requires copying the file into the media
+    // library and creating metadata. This is not yet wired to a real upload
+    // path, so report not available.
     return null;
   }
 
