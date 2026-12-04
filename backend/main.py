@@ -24,10 +24,11 @@ from pydantic import BaseModel, Field
 from google import genai
 
 try:
-    from . import brain, cloud_render, studio
+    from . import brain, cloud_render, kaggle_auto, studio
 except ImportError:  # Started as `uvicorn main:app` from inside backend/.
     import brain
     import cloud_render
+    import kaggle_auto
     import studio
 
 # Load optional settings (including the optional Gemini key) from .env.
@@ -1790,6 +1791,165 @@ async def import_render(file: UploadFile = File(...)):
 
 
 SHOT_NUMBER = re.compile(r"shot_(\d{3})\.mp4$")
+
+
+# ---------------------------------------------------------------------------
+# Kaggle automation: auth check, push kernel, poll status, fetch + import
+# ---------------------------------------------------------------------------
+
+
+class KaggleStartRequest(BaseModel):
+    """Same as RenderPackageRequest – shot list + settings – plus optional title."""
+
+    title: str = Field(default="Untitled Movie", max_length=200)
+    shots: list[cloud_render.RenderShot] = Field(min_length=1, max_length=cloud_render.MAX_RENDER_SHOTS)
+    settings: cloud_render.RenderSettings = Field(default_factory=cloud_render.RenderSettings)
+    character_sheets: dict[str, str] = Field(default_factory=dict)
+
+
+class KaggleFetchRequest(BaseModel):
+    kernel_ref: str = Field(min_length=3, max_length=100)
+
+
+@app.get("/render/kaggle/auth")
+def kaggle_auth():
+    """Check which Kaggle auth method is available, without making any API call."""
+    return kaggle_auto.check_auth()
+
+
+@app.post("/render/kaggle/start", status_code=201)
+def kaggle_start(request: KaggleStartRequest):
+    """Build the render package and push it to Kaggle as a new kernel version.
+
+    Returns {"kernel_ref": "...", "package_id": "...", "shot_count": N}.
+    """
+    pkg_request = cloud_render.RenderPackageRequest(
+        title=request.title,
+        shots=request.shots,
+        settings=request.settings,
+        character_sheets=request.character_sheets,
+    )
+    try:
+        package_id, data = cloud_render.build_package(pkg_request)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
+
+    try:
+        kernel_ref = kaggle_auto.push_kernel(data, request.title, len(request.shots))
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+    except Exception as exc:
+        logger.exception("Unexpected error pushing to Kaggle")
+        raise HTTPException(status_code=502, detail=f"Kaggle error: {exc}") from None
+
+    return {
+        "kernel_ref": kernel_ref,
+        "package_id": package_id,
+        "shot_count": len(request.shots),
+    }
+
+
+@app.get("/render/kaggle/status")
+def kaggle_status(kernel_ref: str):
+    """Return the current Kaggle kernel status.
+
+    Returns {"status": "queued|running|complete|error", "message": "...",
+             "shots_done": N|null, "shots_total": N|null}.
+    """
+    if not re.fullmatch(r"[A-Za-z0-9_-]+/[A-Za-z0-9_-]+", kernel_ref):
+        raise HTTPException(status_code=400, detail="kernel_ref must be username/slug.")
+    return kaggle_auto.get_status(kernel_ref)
+
+
+@app.post("/render/kaggle/fetch")
+async def kaggle_fetch(request: KaggleFetchRequest):
+    """Download the kernel output zip and import the rendered shots.
+
+    Reuses the same validation and import logic as POST /render/kaggle/import.
+    Returns {"imported": [...], "skipped": [...], "warnings": [...]}.
+    """
+    try:
+        ffprobe_path = _media_engine_path("FFPROBE_PATH")
+        ffmpeg_path = _media_engine_path("FFMPEG_PATH")
+    except MediaEngineUnavailable:
+        raise HTTPException(
+            status_code=503,
+            detail="Media tools are unavailable. Configure FFPROBE_PATH and FFMPEG_PATH.",
+        ) from None
+
+    work = Path(tempfile.mkdtemp(prefix=".render-", dir=str(_temp_root())))
+    try:
+        try:
+            zip_path = kaggle_auto.fetch_output(request.kernel_ref, work)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from None
+        except Exception as exc:
+            logger.exception("Error fetching Kaggle output")
+            raise HTTPException(status_code=502, detail=f"Kaggle download error: {exc}") from None
+
+        try:
+            manifest, shots = cloud_render.read_render_zip(zip_path, work / "shots")
+        except cloud_render.RenderImportError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from None
+        zip_path.unlink(missing_ok=True)
+
+        slug = cloud_render.slugify(str(manifest.get("title") or "movie"))
+        imported: list[MediaAsset] = []
+        skipped: list[dict[str, Any]] = []
+        warnings: list[str] = []
+        for entry, video_file in shots:
+            number = int(SHOT_NUMBER.match(Path(video_file).name).group(1))
+            if entry.get("warning"):
+                warnings.append(f"Shot {number}: {entry['warning']}")
+            shot_dir = Path(tempfile.mkdtemp(prefix=".render-", dir=str(_temp_root())))
+            try:
+                video_path = shot_dir / "original.mp4"
+                os.replace(video_file, video_path)
+                imported.append(
+                    _store_media_asset(
+                        shot_dir,
+                        video_path,
+                        f"{slug}_shot_{number:03d}.mp4",
+                        video_path.stat().st_size,
+                        ffprobe_path,
+                        ffmpeg_path,
+                    )
+                )
+                shot_dir = None
+            except InvalidVideoFile:
+                skipped.append({"number": number, "reason": "not a readable video"})
+            except MediaProcessingTimeout:
+                skipped.append({"number": number, "reason": "inspection timed out"})
+            except MediaEngineUnavailable:
+                raise HTTPException(
+                    status_code=503,
+                    detail="Media tools could not start. Check their configuration.",
+                ) from None
+            finally:
+                if shot_dir is not None:
+                    shutil.rmtree(shot_dir, ignore_errors=True)
+        if not imported:
+            raise HTTPException(
+                status_code=422,
+                detail="None of the rendered shots could be imported.",
+            )
+        return {
+            "title": manifest.get("title"),
+            "dry_run": bool(manifest.get("dry_run")),
+            "imported": [asset.model_dump(mode="json") for asset in imported],
+            "skipped": skipped,
+            "warnings": warnings,
+        }
+    except HTTPException:
+        raise
+    except OSError:
+        logger.exception("Could not fetch or import Kaggle render")
+        raise HTTPException(
+            status_code=500,
+            detail="Could not import the render. Check free disk space.",
+        ) from None
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
 
 
 @app.get("/media", response_model=list[MediaAsset])

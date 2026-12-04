@@ -237,6 +237,16 @@ them in shells started earlier. Backend temp: `D:\movie_studio\temp`
   toggle). Letterbox skipped for portrait (9:16) exports. THIRD_PARTY_LICENSES.md
   now lists Lit (BSD-3-Clause) and three.js (MIT) bundled in model-viewer.min.js.
   Laptop checks still to do: `LAPTOP_TEST.md`.
+- 2026-12-04 cloud (overnight-kaggle-auto): backend **244** (12 skipped —
+  Whisper/Ollama; 38 new Kaggle auto tests all mocked); Flutter **234** + 1 skipped,
+  0 failing. `flutter analyze` 0 errors/0 warnings (32 infos, all pre-existing).
+  Kaggle automation Stage 1: `backend/kaggle_auto.py` (auth check, kernel push,
+  status poll, output fetch); 4 new endpoints (GET /render/kaggle/auth,
+  POST /render/kaggle/start, GET /render/kaggle/status, POST /render/kaggle/fetch);
+  Auto Render panel in Make Film step 4 (Check → Start → poll every 30 s →
+  auto-import when complete); kernel_ref persisted in project context via
+  kaggleStateCallback; manual Kaggle steps kept as fallback.
+  `kaggle>=1.5.12` added to requirements. Real Kaggle end-to-end check in LAPTOP_TEST.md.
 
 ## Cloud development (Claude Code on the web)
 **Rule: cloud = code and mocked tests; laptop = final tests with the real

@@ -59,8 +59,8 @@ void main() {
     await tester.pumpWidget(buildScreen());
     await tester.pumpAndSettle();
 
-    // The Kaggle steps section header
-    expect(find.text('Kaggle steps:'), findsOneWidget);
+    // The manual fallback Kaggle steps section header
+    expect(find.text('Manual fallback (Kaggle steps):'), findsOneWidget);
     // Step 1 through 6 numbers
     for (int i = 1; i <= 6; i++) {
       expect(find.text('$i'), findsAtLeastNWidgets(1));

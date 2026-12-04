@@ -377,6 +377,7 @@ class _StudioShellState extends State<StudioShell> {
           goToMovieBrain: () => _switchModule(WorkspaceModule.movieBrain),
           goToEditor: () => _switchModule(WorkspaceModule.editor),
           goToMedia: () => _switchModule(WorkspaceModule.media),
+          onKaggleStateChange: MovieBrainHub.instance.kaggleStateCallback,
         );
         return ValueListenableBuilder<Object?>(
           valueListenable: MovieBrainHub.instance.makeFilmStatusNotifier,

@@ -190,6 +190,12 @@ class MovieBrainProjectContext {
   /// When the render package was created.
   final DateTime? renderPackageCreatedAt;
 
+  /// Kaggle kernel ref (e.g. "username/movie-studio-render") set by auto-render.
+  final String? kaggleKernelRef;
+
+  /// Last known Kaggle kernel status: queued / running / complete / error.
+  final String? kaggleKernelStatus;
+
   const MovieBrainProjectContext({
     this.projectName,
     this.projectId,
@@ -208,6 +214,8 @@ class MovieBrainProjectContext {
     this.scenes = const [],
     this.renderPackageId,
     this.renderPackageCreatedAt,
+    this.kaggleKernelRef,
+    this.kaggleKernelStatus,
   });
 
   MovieBrainProjectContext copyWith({
@@ -228,10 +236,13 @@ class MovieBrainProjectContext {
     List<ScenePlanningSnapshot>? scenes,
     String? renderPackageId,
     DateTime? renderPackageCreatedAt,
+    String? kaggleKernelRef,
+    String? kaggleKernelStatus,
     bool clearStory = false,
     bool clearCharacters = false,
     bool clearRenderPackage = false,
     bool clearProjectId = false,
+    bool clearKaggleKernel = false,
   }) {
     return MovieBrainProjectContext(
       projectName: projectName ?? this.projectName,
@@ -255,6 +266,12 @@ class MovieBrainProjectContext {
       renderPackageCreatedAt: clearRenderPackage
           ? null
           : (renderPackageCreatedAt ?? this.renderPackageCreatedAt),
+      kaggleKernelRef: clearKaggleKernel
+          ? null
+          : (kaggleKernelRef ?? this.kaggleKernelRef),
+      kaggleKernelStatus: clearKaggleKernel
+          ? null
+          : (kaggleKernelStatus ?? this.kaggleKernelStatus),
     );
   }
 
@@ -278,6 +295,8 @@ class MovieBrainProjectContext {
       if (renderPackageId != null) 'renderPackageId': renderPackageId,
       if (renderPackageCreatedAt != null)
         'renderPackageCreatedAt': renderPackageCreatedAt!.toIso8601String(),
+      if (kaggleKernelRef != null) 'kaggleKernelRef': kaggleKernelRef,
+      if (kaggleKernelStatus != null) 'kaggleKernelStatus': kaggleKernelStatus,
     };
   }
 
@@ -325,6 +344,8 @@ class MovieBrainProjectContext {
       renderPackageCreatedAt: json['renderPackageCreatedAt'] is String
           ? DateTime.tryParse(json['renderPackageCreatedAt'] as String)
           : null,
+      kaggleKernelRef: json['kaggleKernelRef'] as String?,
+      kaggleKernelStatus: json['kaggleKernelStatus'] as String?,
     );
   }
 }

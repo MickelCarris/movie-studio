@@ -393,3 +393,83 @@ In the Movie Editor, import any clip. Under **Export**, set **Aspect** to **9:16
 
 - Test result lines from step 1.
 - Any step in 2–4 that looked wrong, ideally with a screenshot.
+
+---
+
+# Laptop test: overnight-kaggle-auto (Kaggle automation Stage 1)
+
+Branch: `overnight-kaggle-auto`. Built in the cloud (no real Kaggle, Whisper, or Ollama calls).
+
+## Real Kaggle end-to-end check (30–60 min, needs internet + Kaggle account)
+
+This is the one check that cannot be done in the cloud. Do it once you have a free Kaggle
+account with phone verification and GPU hours available.
+
+### 0. Get the branch (2 min)
+
+```powershell
+cd D:\movie_studio
+git fetch origin overnight-kaggle-auto
+git checkout overnight-kaggle-auto
+git pull
+pip install -r backend\requirements.txt   # adds kaggle>=1.5.12
+flutter pub get
+```
+
+### 1. Backend + Flutter tests (5 min)
+
+```powershell
+python -m unittest discover -s backend -p "test*.py"
+flutter test
+flutter analyze
+```
+
+**Backend:** expect **244 tests OK** (12 skipped — Whisper/Ollama; new Kaggle tests use mocks, all pass).
+**Flutter:** expect **+234 ~1: All tests passed!**, `flutter analyze` 0 errors/0 warnings (32 infos).
+
+### 2. Auth check (2 min)
+
+Start the backend (`cd D:\movie_studio\backend; python -m uvicorn main:app`), then in another window:
+
+```powershell
+# Option A: set env var (new token style)
+$env:KAGGLE_API_TOKEN = Get-Content "$env:USERPROFILE\.kaggle\kaggle.json" -Raw
+
+# Then hit the auth endpoint:
+curl http://127.0.0.1:8000/render/kaggle/auth
+```
+
+**Expect:** `{"found":true,"method":"KAGGLE_API_TOKEN env var","username":"<your username>","kaggle_version":"..."}`
+
+If `found` is false, follow the `instructions` field to set up credentials.
+
+**If kaggle package < 1.5.12** the auth check will say the version is old; run:
+```powershell
+pip install "kaggle>=1.5.12,<2"
+```
+
+### 3. Auto-render from Make Film screen (20–40 min)
+
+Start the backend and app (`flutter run -d chrome`). Open **Make Film**.
+
+1. In step 4 (Build the Render Package), the **Auto Render (Kaggle)** panel should appear.
+2. Click **Check Kaggle credentials**. The panel should show your Kaggle username or tell you exactly what to fix.
+3. After credentials are found, click **Start auto render** (needs at least 1 shot in the shot list; use the **Test film** button first to generate a 3-shot package, or write a story + generate shot list).
+4. The panel should change to "Pushing render notebook to Kaggle…", then "Queued on Kaggle…".
+5. The kernel should appear in your Kaggle account as `YOUR_USERNAME/movie-studio-render`.
+6. Wait for the render to complete (each shot takes ~5 min; dry-run mode finishes in ~1 min — you can set `MOVIE_STUDIO_DRY_RUN=1` in the Kaggle kernel to test quickly).
+7. When the status changes to "complete", the app should auto-download and import the clips.
+8. The clips should appear in the media library.
+9. **Restart the app** while the render is running (status = "running"). After restart, the Make Film screen should resume polling automatically (kernel_ref is saved in the project).
+
+### 4. Error cases to try
+
+- **No credentials**: unset KAGGLE_API_TOKEN before step 2. The auth panel should show instructions, not a crash.
+- **Quota exceeded** / **no GPU**: the error message should say "quota exceeded" or "no GPU", not a stack trace.
+
+### 5. What to send
+
+- Result of step 1 (test lines).
+- Screenshots of steps 2–4 (auth check, running status, final import).
+- Whether step 9 (restart resume) worked.
+- Any error messages that appeared (should be plain English, not Python tracebacks).

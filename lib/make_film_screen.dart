@@ -11,6 +11,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'api_config.dart';
+import 'movie_brain/brain_hub.dart';
 
 /// Real project status used to compute each step's done/not-done state.
 ///
@@ -25,6 +26,11 @@ class MakeFilmStatus {
     this.renderPackageCreatedAt,
     this.assetCountAfterPackage = 0,
     this.timelineClipCount = 0,
+    this.kaggleKernelRef,
+    this.kaggleKernelStatus,
+    this.shotList = const [],
+    this.characterSheets = const {},
+    this.projectTitle,
   });
 
   static const MakeFilmStatus empty = MakeFilmStatus();
@@ -40,11 +46,26 @@ class MakeFilmStatus {
   /// Clips currently in the editor timeline.
   final int timelineClipCount;
 
+  /// Kaggle kernel ref persisted in the project (e.g. "user/movie-studio-render").
+  final String? kaggleKernelRef;
+
+  /// Last known Kaggle kernel status: queued / running / complete / error.
+  final String? kaggleKernelStatus;
+
+  /// Shot list from the project, used by the auto-render flow.
+  final List<Map<String, dynamic>> shotList;
+
+  /// Character sheets keyed by name, for auto-render prompts.
+  final Map<String, String> characterSheets;
+
+  /// Project title shown in the render package.
+  final String? projectTitle;
+
   bool get storyDone => hasStory;
   bool get castDone => characterCount >= 1;
   bool get scenesDone => sceneCount >= 1;
   bool get shotsDone => shotCount >= 1;
-  bool get packageDone => renderPackageId != null;
+  bool get packageDone => renderPackageId != null || kaggleKernelRef != null;
   bool get importDone => assetCountAfterPackage > 0;
   bool get assembleDone => timelineClipCount > 0;
 
@@ -68,6 +89,7 @@ class MakeFilmNav {
     required this.goToMovieBrain,
     required this.goToEditor,
     required this.goToMedia,
+    this.onKaggleStateChange,
   });
 
   final VoidCallback goToStory;
@@ -76,6 +98,10 @@ class MakeFilmNav {
   final VoidCallback goToMovieBrain;
   final VoidCallback goToEditor;
   final VoidCallback goToMedia;
+
+  /// Called when the auto-render kernel ref or status changes so the editor
+  /// can persist it in the project context (survives app restart).
+  final void Function(String kernelRef, String status)? onKaggleStateChange;
 }
 
 // ── Sample 3-shot animated story used by the "Test film" button ──────────────
@@ -196,6 +222,237 @@ class _MakeFilmScreenState extends State<MakeFilmScreen> {
   bool _testFilmBusy = false;
   String? _testFilmStatus;
   bool _testFilmError = false;
+
+  // ── Kaggle auto-render state ──────────────────────────────────────────────
+  /// Auth check result: null = not checked, true = found, false = not found.
+  bool? _kaggleAuthFound;
+  String? _kaggleAuthMethod;
+  String? _kaggleAuthInstructions;
+
+  /// Current kernel ref (may come from widget.status or from a fresh start).
+  String? _kaggleKernelRef;
+
+  /// Status: idle / checking-auth / starting / queued / running / complete / error
+  String _kaggleState = 'idle';
+  String? _kaggleMessage;
+
+  Timer? _kagglePollTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    // Resume polling if the project has a kernel ref that's still in progress.
+    final ref = widget.status.kaggleKernelRef;
+    final st = widget.status.kaggleKernelStatus;
+    if (ref != null && (st == 'queued' || st == 'running')) {
+      _kaggleKernelRef = ref;
+      _kaggleState = st!;
+      _startPolling();
+    } else if (ref != null && st != null) {
+      _kaggleKernelRef = ref;
+      _kaggleState = st;
+    }
+  }
+
+  @override
+  void didUpdateWidget(MakeFilmScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // If the project loaded a kernel ref we didn't have yet, pick it up.
+    final newRef = widget.status.kaggleKernelRef;
+    if (newRef != null && newRef != _kaggleKernelRef) {
+      final st = widget.status.kaggleKernelStatus ?? 'queued';
+      setState(() {
+        _kaggleKernelRef = newRef;
+        _kaggleState = st;
+      });
+      if (st == 'queued' || st == 'running') _startPolling();
+    }
+  }
+
+  @override
+  void dispose() {
+    _kagglePollTimer?.cancel();
+    super.dispose();
+  }
+
+  void _startPolling() {
+    _kagglePollTimer?.cancel();
+    _kagglePollTimer = Timer.periodic(const Duration(seconds: 30), (_) {
+      _pollKaggleStatus();
+    });
+  }
+
+  void _stopPolling() {
+    _kagglePollTimer?.cancel();
+    _kagglePollTimer = null;
+  }
+
+  Future<void> _checkKaggleAuth() async {
+    setState(() => _kaggleState = 'checking-auth');
+    try {
+      final resp = await http
+          .get(ApiConfig.kaggleAuthUri)
+          .timeout(const Duration(seconds: 10));
+      if (!mounted) return;
+      final data = jsonDecode(resp.body) as Map<String, dynamic>;
+      setState(() {
+        _kaggleAuthFound = data['found'] as bool? ?? false;
+        _kaggleAuthMethod = data['method'] as String?;
+        _kaggleAuthInstructions = data['instructions'] as String?;
+        _kaggleState = _kaggleAuthFound! ? 'auth-ok' : 'auth-missing';
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _kaggleAuthFound = false;
+        _kaggleState = 'error';
+        _kaggleMessage = 'Could not reach backend: $e';
+      });
+    }
+  }
+
+  Future<void> _startKaggleRender() async {
+    final shots = widget.status.shotList;
+    if (shots.isEmpty) {
+      setState(() {
+        _kaggleState = 'error';
+        _kaggleMessage = 'No shots in project. Generate a shot list first.';
+      });
+      return;
+    }
+    setState(() {
+      _kaggleState = 'starting';
+      _kaggleMessage = null;
+    });
+    try {
+      final body = jsonEncode({
+        'title': widget.status.projectTitle ?? 'My Film',
+        'shots': shots,
+        'character_sheets': widget.status.characterSheets,
+      });
+      final resp = await http
+          .post(
+            ApiConfig.kaggleStartUri,
+            headers: const {'Content-Type': 'application/json'},
+            body: body,
+          )
+          .timeout(const Duration(seconds: 60));
+      if (!mounted) return;
+      if (resp.statusCode != 201) {
+        final detail = _extractDetail(resp.body);
+        setState(() {
+          _kaggleState = 'error';
+          _kaggleMessage = detail ?? 'Start failed (${resp.statusCode})';
+        });
+        return;
+      }
+      final data = jsonDecode(resp.body) as Map<String, dynamic>;
+      final ref = data['kernel_ref'] as String?;
+      if (ref == null) {
+        setState(() {
+          _kaggleState = 'error';
+          _kaggleMessage = 'Backend returned no kernel_ref.';
+        });
+        return;
+      }
+      setState(() {
+        _kaggleKernelRef = ref;
+        _kaggleState = 'queued';
+        _kaggleMessage = null;
+      });
+      widget.nav.onKaggleStateChange?.call(ref, 'queued');
+      MovieBrainHub.instance.kaggleStateCallback?.call(ref, 'queued');
+      _startPolling();
+    } on TimeoutException {
+      if (!mounted) return;
+      setState(() {
+        _kaggleState = 'error';
+        _kaggleMessage = 'Push timed out. Check your internet connection.';
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _kaggleState = 'error';
+        _kaggleMessage = e.toString().replaceFirst('Exception: ', '');
+      });
+    }
+  }
+
+  Future<void> _pollKaggleStatus() async {
+    final ref = _kaggleKernelRef;
+    if (ref == null) return;
+    try {
+      final resp = await http
+          .get(ApiConfig.kaggleStatusUri(ref))
+          .timeout(const Duration(seconds: 20));
+      if (!mounted) return;
+      if (resp.statusCode != 200) return;
+      final data = jsonDecode(resp.body) as Map<String, dynamic>;
+      final newStatus = data['status'] as String? ?? 'queued';
+      final message = data['message'] as String? ?? '';
+      setState(() {
+        _kaggleState = newStatus;
+        _kaggleMessage = message.isNotEmpty ? message : null;
+      });
+      widget.nav.onKaggleStateChange?.call(ref, newStatus);
+      MovieBrainHub.instance.kaggleStateCallback?.call(ref, newStatus);
+      if (newStatus == 'complete') {
+        _stopPolling();
+        await _fetchKaggleShots();
+      } else if (newStatus == 'error') {
+        _stopPolling();
+      }
+    } catch (_) {
+      // Network errors during polling are silently ignored; next poll will retry.
+    }
+  }
+
+  Future<void> _fetchKaggleShots() async {
+    final ref = _kaggleKernelRef;
+    if (ref == null) return;
+    setState(() {
+      _kaggleState = 'fetching';
+      _kaggleMessage = null;
+    });
+    try {
+      final resp = await http
+          .post(
+            ApiConfig.kaggleFetchUri,
+            headers: const {'Content-Type': 'application/json'},
+            body: jsonEncode({'kernel_ref': ref}),
+          )
+          .timeout(const Duration(minutes: 10));
+      if (!mounted) return;
+      if (resp.statusCode != 200) {
+        final detail = _extractDetail(resp.body);
+        setState(() {
+          _kaggleState = 'error';
+          _kaggleMessage = detail ?? 'Fetch failed (${resp.statusCode})';
+        });
+        return;
+      }
+      final data = jsonDecode(resp.body) as Map<String, dynamic>;
+      final count = (data['imported'] as List?)?.length ?? 0;
+      setState(() {
+        _kaggleState = 'imported';
+        _kaggleMessage = '$count clip${count == 1 ? '' : 's'} imported into media library.';
+      });
+      widget.nav.onKaggleStateChange?.call(ref, 'imported');
+      MovieBrainHub.instance.kaggleStateCallback?.call(ref, 'imported');
+    } on TimeoutException {
+      if (!mounted) return;
+      setState(() {
+        _kaggleState = 'error';
+        _kaggleMessage = 'Download timed out. The output zip may be large. Try again.';
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _kaggleState = 'error';
+        _kaggleMessage = e.toString().replaceFirst('Exception: ', '');
+      });
+    }
+  }
 
   bool _stepDone(int i) {
     return switch (i) {
@@ -541,21 +798,300 @@ class _MakeFilmScreenState extends State<MakeFilmScreen> {
             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
           ),
         ),
-        // Kaggle numbered steps are shown inline in the render-package step.
+        // Auto-render panel + manual fallback in the render-package step.
         if (i == 4) ...[
           const SizedBox(height: 14),
-          _buildKaggleSteps(),
+          _buildKaggleAutoPanel(),
+          const SizedBox(height: 10),
+          _buildKaggleManualSteps(),
         ],
       ],
     );
   }
 
-  Widget _buildKaggleSteps() {
+  // ── Auto-render panel ─────────────────────────────────────────────────────
+
+  Widget _buildKaggleAutoPanel() {
+    return Container(
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: const Color(0xFF16161E),
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: const Color(0xFF2A2A34)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.smart_toy_outlined, size: 13, color: Color(0xFF5A4FCF)),
+              const SizedBox(width: 6),
+              const Text(
+                'Auto Render (Kaggle)',
+                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Colors.white),
+              ),
+              const Spacer(),
+              if (_kaggleState == 'queued' || _kaggleState == 'running' || _kaggleState == 'starting')
+                const SizedBox(
+                  width: 12,
+                  height: 12,
+                  child: CircularProgressIndicator(strokeWidth: 1.5, color: Color(0xFF5A4FCF)),
+                ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          _buildKaggleAutoBody(),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildKaggleAutoBody() {
+    switch (_kaggleState) {
+      case 'idle':
+        return _kaggleIdleView();
+      case 'checking-auth':
+        return const Text('Checking Kaggle credentials…',
+            style: TextStyle(fontSize: 11, color: _muted));
+      case 'auth-missing':
+        return _kaggleAuthMissingView();
+      case 'auth-ok':
+        return _kaggleAuthOkView();
+      case 'starting':
+        return const Text('Pushing render notebook to Kaggle…',
+            style: TextStyle(fontSize: 11, color: _muted));
+      case 'queued':
+        return _kaggleProgressView('Queued on Kaggle — waiting for a free GPU…');
+      case 'running':
+        return _kaggleProgressView('Rendering on Kaggle GPU…');
+      case 'fetching':
+        return _kaggleProgressView('Downloading rendered clips…');
+      case 'complete':
+        return _kaggleProgressView('Render complete — downloading…');
+      case 'imported':
+        return _kaggleImportedView();
+      case 'error':
+        return _kaggleErrorView();
+      default:
+        return const SizedBox.shrink();
+    }
+  }
+
+  Widget _kaggleIdleView() {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         const Text(
-          'Kaggle steps:',
+          'Let Movie Studio push the render notebook to Kaggle and poll until done.',
+          style: TextStyle(fontSize: 11, color: _muted, height: 1.4),
+        ),
+        const SizedBox(height: 8),
+        OutlinedButton.icon(
+          icon: const Icon(Icons.vpn_key_outlined, size: 13),
+          label: const Text('Check Kaggle credentials', style: TextStyle(fontSize: 11)),
+          onPressed: _checkKaggleAuth,
+          style: OutlinedButton.styleFrom(
+            foregroundColor: Colors.white70,
+            side: const BorderSide(color: Color(0xFF2A2A34)),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            minimumSize: Size.zero,
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _kaggleAuthMissingView() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text('No Kaggle credentials found.',
+            style: TextStyle(fontSize: 11, color: Colors.orangeAccent)),
+        const SizedBox(height: 4),
+        if (_kaggleAuthInstructions != null)
+          Text(_kaggleAuthInstructions!,
+              style: const TextStyle(fontSize: 10, color: _muted, height: 1.4)),
+        const SizedBox(height: 8),
+        OutlinedButton.icon(
+          icon: const Icon(Icons.refresh, size: 13),
+          label: const Text('Re-check', style: TextStyle(fontSize: 11)),
+          onPressed: _checkKaggleAuth,
+          style: OutlinedButton.styleFrom(
+            foregroundColor: Colors.white70,
+            side: const BorderSide(color: Color(0xFF2A2A34)),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            minimumSize: Size.zero,
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _kaggleAuthOkView() {
+    final hasShots = widget.status.shotList.isNotEmpty;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            const Icon(Icons.check_circle_outline, size: 13, color: _green),
+            const SizedBox(width: 4),
+            Text(
+              'Credentials found${_kaggleAuthMethod != null ? " via $_kaggleAuthMethod" : ""}.',
+              style: const TextStyle(fontSize: 11, color: _green),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        if (!hasShots)
+          const Text(
+            'No shots yet — generate a shot list first (step 4).',
+            style: TextStyle(fontSize: 11, color: Colors.orangeAccent),
+          )
+        else
+          FilledButton.icon(
+            icon: const Icon(Icons.rocket_launch_outlined, size: 13),
+            label: Text(
+              'Start auto render (${widget.status.shotList.length} shot${widget.status.shotList.length == 1 ? '' : 's'})',
+              style: const TextStyle(fontSize: 11),
+            ),
+            onPressed: _startKaggleRender,
+            style: FilledButton.styleFrom(
+              backgroundColor: const Color(0xFF5A4FCF),
+              foregroundColor: Colors.white,
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              minimumSize: Size.zero,
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _kaggleProgressView(String label) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(label, style: const TextStyle(fontSize: 11, color: _muted)),
+        if (_kaggleKernelRef != null) ...[
+          const SizedBox(height: 2),
+          Text(
+            _kaggleKernelRef!,
+            style: const TextStyle(fontSize: 10, color: Color(0xFF5A4FCF)),
+          ),
+        ],
+        if (_kaggleMessage != null && _kaggleMessage!.isNotEmpty) ...[
+          const SizedBox(height: 2),
+          Text(_kaggleMessage!, style: const TextStyle(fontSize: 10, color: _muted)),
+        ],
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            OutlinedButton.icon(
+              icon: const Icon(Icons.refresh, size: 12),
+              label: const Text('Refresh now', style: TextStyle(fontSize: 10)),
+              onPressed: _pollKaggleStatus,
+              style: OutlinedButton.styleFrom(
+                foregroundColor: Colors.white54,
+                side: const BorderSide(color: Color(0xFF2A2A34)),
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                minimumSize: Size.zero,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+            ),
+            const SizedBox(width: 6),
+            const Text('Auto-polls every 30 s', style: TextStyle(fontSize: 10, color: _muted)),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _kaggleImportedView() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            const Icon(Icons.check_circle_outline, size: 13, color: _green),
+            const SizedBox(width: 4),
+            Flexible(
+              child: Text(
+                _kaggleMessage ?? 'Clips imported successfully.',
+                style: const TextStyle(fontSize: 11, color: _green),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 4),
+        const Text('Open the Media Library to see them.',
+            style: TextStyle(fontSize: 10, color: _muted)),
+      ],
+    );
+  }
+
+  Widget _kaggleErrorView() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            const Icon(Icons.error_outline, size: 13, color: Colors.redAccent),
+            const SizedBox(width: 4),
+            Flexible(
+              child: Text(
+                _kaggleMessage ?? 'An unknown error occurred.',
+                style: const TextStyle(fontSize: 11, color: Colors.redAccent),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            OutlinedButton.icon(
+              icon: const Icon(Icons.vpn_key_outlined, size: 12),
+              label: const Text('Re-check credentials', style: TextStyle(fontSize: 10)),
+              onPressed: _checkKaggleAuth,
+              style: OutlinedButton.styleFrom(
+                foregroundColor: Colors.white54,
+                side: const BorderSide(color: Color(0xFF2A2A34)),
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                minimumSize: Size.zero,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+            ),
+            if (_kaggleKernelRef != null) ...[
+              const SizedBox(width: 6),
+              OutlinedButton.icon(
+                icon: const Icon(Icons.download_outlined, size: 12),
+                label: const Text('Retry fetch', style: TextStyle(fontSize: 10)),
+                onPressed: _fetchKaggleShots,
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: Colors.white54,
+                  side: const BorderSide(color: Color(0xFF2A2A34)),
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  minimumSize: Size.zero,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+              ),
+            ],
+          ],
+        ),
+      ],
+    );
+  }
+
+  // ── Manual fallback ───────────────────────────────────────────────────────
+
+  Widget _buildKaggleManualSteps() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text(
+          'Manual fallback (Kaggle steps):',
           style: TextStyle(fontSize: 11, color: _muted, fontWeight: FontWeight.w600),
         ),
         const SizedBox(height: 6),

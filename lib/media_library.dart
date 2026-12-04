@@ -285,12 +285,24 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
     _client = widget.client ?? http.Client();
     _hub.attach(this);
     _hub.addListener(_onHubChanged);
+    _hub.kaggleStateCallback = _onKaggleStateChange;
     unawaited(_loadAssets());
     unawaited(_loadExports());
     unawaited(_loadAudio());
     unawaited(_loadCharacterRepositoryCharacters());
     unawaited(_refreshBrainAiStatus());
     unawaited(_loadSavedProjectContext());
+  }
+
+  void _onKaggleStateChange(String kernelRef, String status) {
+    if (!mounted) return;
+    setState(() {
+      _projectContext = _projectContext.copyWith(
+        kaggleKernelRef: kernelRef,
+        kaggleKernelStatus: status,
+      );
+    });
+    unawaited(_saveProjectContext());
   }
 
   Future<void> _refreshBrainAiStatus() async {
@@ -323,6 +335,8 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
 
   void _pushMakeFilmStatus() {
     final ctx = _projectContext;
+    final shots = ctx.shotList.map(BrainShot.fromJson).toList();
+    final sheets = buildCharacterSheets(shots, _characterRepositoryCharacters);
     final status = MakeFilmStatus(
       hasStory: (ctx.currentStory ?? '').trim().isNotEmpty,
       characterCount: _characterRepositoryCharacters.length,
@@ -330,8 +344,16 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
       shotCount: ctx.shotList.length,
       renderPackageId: ctx.renderPackageId,
       renderPackageCreatedAt: ctx.renderPackageCreatedAt,
-      assetCountAfterPackage: ctx.renderPackageId != null ? _assets.length : 0,
+      assetCountAfterPackage:
+          (ctx.renderPackageId != null || ctx.kaggleKernelRef != null)
+              ? _assets.length
+              : 0,
       timelineClipCount: _allClips.length,
+      kaggleKernelRef: ctx.kaggleKernelRef,
+      kaggleKernelStatus: ctx.kaggleKernelStatus,
+      shotList: ctx.shotList,
+      characterSheets: sheets,
+      projectTitle: ctx.projectName,
     );
     MovieBrainHub.instance.makeFilmStatusNotifier.value = status;
   }
