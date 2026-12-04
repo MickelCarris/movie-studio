@@ -93,3 +93,30 @@ License: CC0 1.0 Universal (Public Domain Dedication)
 https://creativecommons.org/publicdomain/zero/1.0/
 
 These files are placeholder geometry and are not based on any third-party model.
+
+---
+
+## Wan2.1-T2V-1.3B-Diffusers (Kaggle Cloud Render model)
+
+The Kaggle Cloud Render feature generates video using the Wan2.1 T2V 1.3B model.
+The model weights are downloaded at render time by the Kaggle notebook; they are
+not bundled with this application.
+
+Copyright (c) Wan-AI Authors
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    https://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+
+Name: Wan2.1-T2V-1.3B-Diffusers  
+URL: https://huggingface.co/Wan-AI/Wan2.1-T2V-1.3B-Diffusers  
+Licence: Apache-2.0 (commercial use permitted)  
+Verified: 2026-12-04

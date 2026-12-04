@@ -61,7 +61,8 @@ class PackageTests(unittest.TestCase):
         package_id, data = build()
         files = zip_files(data)
         self.assertEqual(
-            set(files), {"render_shots.py", "kernel-metadata.json", "shotlist.json", "README.txt"}
+            set(files),
+            {"render_shots.py", "render_shots_notebook.ipynb", "kernel-metadata.json", "shotlist.json", "README.txt"},
         )
         self.assertRegex(package_id, r"^[0-9a-f]{32}$")
         metadata = json.loads(files["kernel-metadata.json"])
@@ -360,6 +361,96 @@ class CharacterSheetCrossLanguageTests(unittest.TestCase):
         self.assertNotIn("Outfit:", sheet)
         self.assertNotIn("Hair:", sheet)
         self.assertNotIn("Voice:", sheet)
+
+
+class StylePresetTests(unittest.TestCase):
+    """Style presets expand into style and negative_prompt before the script is generated."""
+
+    def test_animated_preset_is_default(self):
+        _, data = build()
+        script = zip_files(data)["render_shots.py"].decode()
+        # The animated preset's negative includes "realistic"
+        self.assertIn("realistic", script)
+        # The animated style text is in the script
+        self.assertIn("cel-shaded", script)
+
+    def test_realistic_preset(self):
+        request = cloud_render.RenderPackageRequest.model_validate({
+            "title": "Real Film",
+            "shots": SHOTS,
+            "settings": {"style_preset": "realistic"},
+        })
+        _, data = cloud_render.build_package(request)
+        script = zip_files(data)["render_shots.py"].decode()
+        self.assertIn("photorealistic", script)
+        self.assertIn("cartoon", script)  # in realistic negative prompt
+
+    def test_explicit_style_overrides_preset(self):
+        request = cloud_render.RenderPackageRequest.model_validate({
+            "title": "Custom",
+            "shots": SHOTS,
+            "settings": {"style_preset": "animated", "style": "my custom style"},
+        })
+        _, data = cloud_render.build_package(request)
+        script = zip_files(data)["render_shots.py"].decode()
+        self.assertIn("my custom style", script)
+
+    def test_explicit_negative_prompt_overrides_preset(self):
+        request = cloud_render.RenderPackageRequest.model_validate({
+            "title": "Custom",
+            "shots": SHOTS,
+            "settings": {"negative_prompt": "no people"},
+        })
+        _, data = cloud_render.build_package(request)
+        script = zip_files(data)["render_shots.py"].decode()
+        self.assertIn("no people", script)
+
+    def test_unknown_preset_falls_back_to_animated(self):
+        request = cloud_render.RenderPackageRequest.model_validate({
+            "title": "Film",
+            "shots": SHOTS,
+            "settings": {"style_preset": "unknown-xyz"},
+        })
+        _, data = cloud_render.build_package(request)
+        script = zip_files(data)["render_shots.py"].decode()
+        self.assertIn("cel-shaded", script)  # animated fallback
+
+
+class NotebookTests(unittest.TestCase):
+    """The render package includes a valid Jupyter notebook."""
+
+    def test_notebook_in_package(self):
+        _, data = build()
+        files = zip_files(data)
+        self.assertIn("render_shots_notebook.ipynb", files)
+
+    def test_notebook_is_valid_json(self):
+        _, data = build()
+        notebook_bytes = zip_files(data)["render_shots_notebook.ipynb"]
+        notebook = json.loads(notebook_bytes.decode())
+        self.assertEqual(notebook["nbformat"], 4)
+        self.assertIsInstance(notebook["cells"], list)
+        self.assertGreaterEqual(len(notebook["cells"]), 2)
+
+    def test_notebook_has_code_cells(self):
+        _, data = build()
+        notebook = json.loads(zip_files(data)["render_shots_notebook.ipynb"].decode())
+        cell_types = [c["cell_type"] for c in notebook["cells"]]
+        self.assertTrue(all(t == "code" for t in cell_types))
+
+    def test_notebook_script_cell_contains_shots(self):
+        _, data = build()
+        notebook = json.loads(zip_files(data)["render_shots_notebook.ipynb"].decode())
+        # The last cell should contain the full render script with the shots
+        last_cell_source = "".join(notebook["cells"][-1]["source"])
+        self.assertIn("Maya looks at the sea", last_cell_source)
+        self.assertIn("PACKAGE = json.loads", last_cell_source)
+
+    def test_notebook_script_cell_is_valid_python(self):
+        _, data = build()
+        notebook = json.loads(zip_files(data)["render_shots_notebook.ipynb"].decode())
+        last_cell_source = "".join(notebook["cells"][-1]["source"])
+        compile(last_cell_source, "notebook_cell.py", "exec")
 
 
 if __name__ == "__main__":

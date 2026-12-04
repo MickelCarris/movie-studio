@@ -33,6 +33,52 @@ void main() {
         home: MakeFilmScreen(nav: _nav, status: status),
       );
 
+  // ── Test film button ───────────────────────────────────────────────────────
+
+  testWidgets('Test film button is visible in the Make Film header', (tester) async {
+    await tester.pumpWidget(buildScreen());
+    await tester.pumpAndSettle();
+    expect(find.text('Test film'), findsOneWidget);
+  });
+
+  testWidgets('Test film button description text is shown', (tester) async {
+    await tester.pumpWidget(buildScreen());
+    await tester.pumpAndSettle();
+    // The description next to the button contains "sample characters"
+    expect(find.textContaining('sample characters'), findsOneWidget);
+  });
+
+  // ── Kaggle steps in render-package card ───────────────────────────────────
+
+  testWidgets('Kaggle steps are shown in the render-package step card', (tester) async {
+    // Tall viewport so all 8 cards (including step 5) render without scrolling.
+    tester.view.physicalSize = const Size(800, 3200);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(buildScreen());
+    await tester.pumpAndSettle();
+
+    // The Kaggle steps section header
+    expect(find.text('Kaggle steps:'), findsOneWidget);
+    // Step 1 through 6 numbers
+    for (int i = 1; i <= 6; i++) {
+      expect(find.text('$i'), findsAtLeastNWidgets(1));
+    }
+  });
+
+  testWidgets('Kaggle step copy buttons are present', (tester) async {
+    tester.view.physicalSize = const Size(800, 3200);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(buildScreen());
+    await tester.pumpAndSettle();
+
+    // 6 copy buttons for the Kaggle steps
+    expect(find.byIcon(Icons.copy_outlined), findsNWidgets(6));
+  });
+
   // ── Screen renders all 8 steps ─────────────────────────────────────────────
 
   testWidgets('Make Film screen shows 8 steps', (tester) async {

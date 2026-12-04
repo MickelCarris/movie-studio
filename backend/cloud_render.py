@@ -36,6 +36,22 @@ MAX_SHOT_FILE_BYTES = 250_000_000
 MAX_TOTAL_IMPORT_BYTES = 2_000_000_000
 SHOT_FILE_PATTERN = re.compile(r"^shots/shot_(\d{3})\.mp4$")
 
+# Style presets: each maps to (style_text, negative_prompt).
+STYLE_PRESETS: dict[str, tuple[str, str]] = {
+    "animated": (
+        "2D animation, cel-shaded, vibrant colors, smooth motion, studio quality, "
+        "expressive characters, warm lighting",
+        "realistic, photographic, live action, blurry, low quality, artifacts, "
+        "watermark, text, subtitles, extra limbs",
+    ),
+    "realistic": (
+        "cinematic, photorealistic, natural light, sharp detail, 4K, "
+        "professional cinematography, filmic",
+        "blurry, low quality, distorted face, extra limbs, watermark, text, "
+        "subtitles, jpeg artifacts, static frame, animated, cartoon",
+    ),
+}
+
 
 class RenderShot(BaseModel):
     number: int = Field(ge=1, le=999)
@@ -57,7 +73,12 @@ class RenderSettings(BaseModel):
     guidance: float = Field(default=5.0, ge=1, le=15)
     max_seconds_per_shot: float = Field(default=5, gt=0, le=10)
     seed: int = 42
-    style: str = Field(default="cinematic, natural light, detailed", max_length=300)
+    # style_preset controls style and negative_prompt unless those are set explicitly.
+    # "animated" (default) generates cel-shaded animation; "realistic" generates
+    # live-action-style video.
+    style_preset: str = Field(default="animated", max_length=40)
+    style: str = Field(default="", max_length=300)
+    negative_prompt: str = Field(default="", max_length=500)
     # Stop starting new shots after this many minutes (Kaggle sessions end
     # at 12 hours); already finished shots are still packaged.
     time_budget_minutes: int = Field(default=600, ge=10, le=700)
@@ -146,8 +167,10 @@ SETTINGS = PACKAGE["settings"]
 WORK = "/kaggle/working" if os.path.isdir("/kaggle/working") else os.path.abspath("render_output")
 SHOT_DIR = os.path.join(WORK, "shots")
 OUTPUT_ZIP = os.path.join(WORK, "__OUTPUT_ZIP_NAME__")
-NEGATIVE = ("blurry, low quality, distorted face, extra limbs, watermark, text, "
-            "subtitles, jpeg artifacts, static frame")
+NEGATIVE = SETTINGS.get("negative_prompt") or (
+    "blurry, low quality, distorted face, extra limbs, watermark, text, "
+    "subtitles, jpeg artifacts, static frame"
+)
 
 
 def log(message):
@@ -332,6 +355,57 @@ shots, so you can run it again to continue.
 """
 
 
+def _apply_preset(settings: RenderSettings) -> RenderSettings:
+    """Fill style and negative_prompt from the preset when not set explicitly."""
+    preset = STYLE_PRESETS.get(settings.style_preset, STYLE_PRESETS["animated"])
+    style = settings.style.strip() or preset[0]
+    negative = settings.negative_prompt.strip() or preset[1]
+    return settings.model_copy(update={"style": style, "negative_prompt": negative})
+
+
+def _make_notebook(script: str) -> str:
+    """Return a Jupyter notebook JSON that runs the render script.
+
+    The notebook has two cells: a setup cell that installs torch (for
+    environments where it isn't pre-installed) and the render script itself.
+    Running 'Run All' in Kaggle executes the whole notebook top to bottom.
+    """
+    setup_lines = [
+        "# Movie Studio – Kaggle Cloud Render notebook\n",
+        "# Run All to render all shots. GPU T4 must be enabled.\n",
+        "# If the session stops early, Run All again: finished shots are skipped.\n",
+        "import subprocess, sys\n",
+        "subprocess.check_call([sys.executable, '-m', 'pip', 'install', '-q',\n",
+        "    'torch==2.3.1', 'torchvision==0.18.1', '--index-url',\n",
+        "    'https://download.pytorch.org/whl/cu118'])\n",
+    ]
+    notebook = {
+        "nbformat": 4,
+        "nbformat_minor": 5,
+        "metadata": {
+            "kernelspec": {"display_name": "Python 3", "language": "python", "name": "python3"},
+            "language_info": {"name": "python", "version": "3.10.0"},
+        },
+        "cells": [
+            {
+                "cell_type": "code",
+                "execution_count": None,
+                "metadata": {},
+                "outputs": [],
+                "source": setup_lines,
+            },
+            {
+                "cell_type": "code",
+                "execution_count": None,
+                "metadata": {},
+                "outputs": [],
+                "source": script.splitlines(keepends=True),
+            },
+        ],
+    }
+    return json.dumps(notebook, indent=2)
+
+
 def build_package(request: RenderPackageRequest) -> tuple[str, bytes]:
     """Return (package_id, zip bytes) for a render request."""
     package_id = uuid.uuid4().hex
@@ -339,11 +413,12 @@ def build_package(request: RenderPackageRequest) -> tuple[str, bytes]:
     numbers = [s.number for s in shots]
     if len(set(numbers)) != len(numbers):
         raise ValueError("Shot numbers must be unique.")
+    settings = _apply_preset(request.settings)
     package = {
         "package_id": package_id,
         "title": request.title,
         "created_at": datetime.now(timezone.utc).isoformat(),
-        "settings": request.settings.model_dump(),
+        "settings": settings.model_dump(),
         "shots": [s.model_dump() for s in shots],
         "character_sheets": request.character_sheets,
     }
@@ -352,6 +427,7 @@ def build_package(request: RenderPackageRequest) -> tuple[str, bytes]:
         .replace("__OUTPUT_ZIP_NAME__", OUTPUT_ZIP_NAME)
         .replace("__RENDER_FORMAT__", RENDER_FORMAT)
     )
+    notebook = _make_notebook(script)
     metadata = {
         "id": "YOUR_KAGGLE_USERNAME/movie-studio-render",
         "title": "movie-studio-render",
@@ -368,12 +444,13 @@ def build_package(request: RenderPackageRequest) -> tuple[str, bytes]:
     readme = README_TEMPLATE.format(
         title=request.title,
         count=len(shots),
-        seconds=sum(min(s.duration_seconds, request.settings.max_seconds_per_shot) for s in shots),
-        model=request.settings.model_id,
+        seconds=sum(min(s.duration_seconds, settings.max_seconds_per_shot) for s in shots),
+        model=settings.model_id,
     )
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
         archive.writestr("render_shots.py", script)
+        archive.writestr("render_shots_notebook.ipynb", notebook)
         archive.writestr("kernel-metadata.json", json.dumps(metadata, indent=2))
         archive.writestr("shotlist.json", json.dumps(package, indent=2))
         archive.writestr("README.txt", readme)
