@@ -333,33 +333,32 @@ def _camel(snake: str) -> str:
     return parts[0] + "".join(p.capitalize() for p in parts[1:])
 
 
+def _status_str(val: Any) -> str:
+    """Convert a KernelWorkerStatus enum (or plain string) to a lowercase string."""
+    if hasattr(val, "name"):
+        # kaggle 1.8+ returns an enum; use its member name e.g. QUEUED → "queued"
+        return val.name.lower()
+    return str(val).lower()
+
+
 def get_status(kernel_ref: str) -> dict[str, Any]:
     """Return {"status": "...", "message": "...", "shots_done": N|None, "shots_total": N|None}.
 
     status is one of: queued, running, complete, error.
     shots_done/total are None because Kaggle's status API does not expose real-time logs.
     """
-    parts = kernel_ref.split("/", 1)
-    if len(parts) != 2:
+    if "/" not in kernel_ref:
         return {
             "status": "error",
             "message": f"Invalid kernel_ref format: {kernel_ref!r}. Expected username/slug.",
             "shots_done": None,
             "shots_total": None,
         }
-    username, slug = parts
 
     try:
         api, _ = _get_api()
-        # Try kernel_status (1.5.x) then kernels_status (some versions).
-        response = None
-        for method_name in ("kernel_status", "kernels_status"):
-            fn = getattr(api, method_name, None)
-            if fn is not None:
-                response = fn(user_name=username, kernel_slug=slug)
-                break
-        if response is None:
-            raise AttributeError("kaggle api has no kernel_status or kernels_status method")
+        # kaggle 1.8.4: kernels_status(kernel) where kernel is "username/slug"
+        response = api.kernels_status(kernel_ref)
     except Exception as exc:
         return {
             "status": "error",
@@ -368,8 +367,10 @@ def get_status(kernel_ref: str) -> dict[str, Any]:
             "shots_total": None,
         }
 
-    raw_status = _extract_field(
-        response, "status", "render_status", "renderStatus", default="queued"
+    raw_status = _status_str(
+        getattr(response, "status", None) or _extract_field(
+            response, "render_status", "renderStatus", default="queued"
+        )
     )
     mapped = _map_status(raw_status)
     failure = _extract_field(response, "failure_message", "failureMessage", "error_message")

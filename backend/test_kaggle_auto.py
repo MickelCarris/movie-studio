@@ -424,5 +424,62 @@ class TestMapStatus(unittest.TestCase):
         self.assertEqual(kaggle_auto._map_status("unknown_state"), "queued")
 
 
+class TestStatusStr(unittest.TestCase):
+    """_status_str must handle both enums (kaggle 1.8+) and plain strings."""
+
+    def test_plain_string_passthrough(self):
+        self.assertEqual(kaggle_auto._status_str("QUEUED"), "queued")
+        self.assertEqual(kaggle_auto._status_str("running"), "running")
+
+    def test_enum_uses_name(self):
+        from enum import Enum
+
+        class FakeStatus(Enum):
+            QUEUED = 0
+            RUNNING = 1
+            COMPLETE = 2
+            ERROR = 3
+
+        self.assertEqual(kaggle_auto._status_str(FakeStatus.QUEUED), "queued")
+        self.assertEqual(kaggle_auto._status_str(FakeStatus.RUNNING), "running")
+        self.assertEqual(kaggle_auto._status_str(FakeStatus.COMPLETE), "complete")
+        self.assertEqual(kaggle_auto._status_str(FakeStatus.ERROR), "error")
+
+
+class TestKaggleApiSignatures(unittest.TestCase):
+    """Guards against mock drift: our call signatures must match the REAL kaggle 1.8+ API."""
+
+    def _params(self, method_name: str) -> list[str]:
+        import inspect
+        import kaggle  # noqa: PLC0415
+        fn = getattr(kaggle.api, method_name, None)
+        self.assertIsNotNone(fn, f"kaggle.api.{method_name} not found in installed package")
+        return list(inspect.signature(fn).parameters.keys())
+
+    def test_kernels_status_takes_kernel_positional(self):
+        params = self._params("kernels_status")
+        self.assertEqual(params[:1], ["kernel"],
+            "kernels_status first arg must be 'kernel'; update get_status() call if this fails")
+
+    def test_kernels_push_takes_folder(self):
+        params = self._params("kernels_push")
+        self.assertIn("folder", params,
+            "kernels_push must accept 'folder'; update push_kernel() call if this fails")
+
+    def test_kernels_output_takes_kernel_and_path(self):
+        params = self._params("kernels_output")
+        self.assertIn("kernel", params,
+            "kernels_output must accept 'kernel'; update fetch_output() call if this fails")
+        self.assertIn("path", params,
+            "kernels_output must accept 'path'; update fetch_output() call if this fails")
+
+    def test_kernels_list_takes_mine_and_page_size(self):
+        params = self._params("kernels_list")
+        self.assertIn("mine", params,
+            "kernels_list must accept 'mine'; update check_auth() / _get_api() calls if this fails")
+        self.assertIn("page_size", params,
+            "kernels_list must accept 'page_size'; update check_auth() / _get_api() calls if this fails")
+
+
 if __name__ == "__main__":
     unittest.main()
