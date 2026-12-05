@@ -223,6 +223,16 @@ class _MakeFilmScreenState extends State<MakeFilmScreen> {
   String? _testFilmStatus;
   bool _testFilmError = false;
 
+  // ── Sample shot override for testing auto-render without Movie Brain ──────
+  List<Map<String, dynamic>>? _sampleShotList;
+
+  List<Map<String, dynamic>> get _effectiveShotList =>
+      _sampleShotList ?? widget.status.shotList;
+
+  void _loadSampleShots(int count) {
+    setState(() => _sampleShotList = _kTestShots.take(count).toList());
+  }
+
   // ── Kaggle auto-render state ──────────────────────────────────────────────
   /// Auth check result: null = not checked, true = found, false = not found.
   bool? _kaggleAuthFound;
@@ -312,7 +322,7 @@ class _MakeFilmScreenState extends State<MakeFilmScreen> {
   }
 
   Future<void> _startKaggleRender() async {
-    final shots = widget.status.shotList;
+    final shots = _effectiveShotList;
     if (shots.isEmpty) {
       setState(() {
         _kaggleState = 'error';
@@ -628,42 +638,36 @@ class _MakeFilmScreenState extends State<MakeFilmScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          children: [
-            FilledButton.icon(
-              icon: _testFilmBusy
-                  ? const SizedBox(
-                      width: 13,
-                      height: 13,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: Colors.black87,
-                      ),
-                    )
-                  : const Icon(Icons.science_outlined, size: 13),
-              label: const Text(
-                'Test film',
-                style: TextStyle(fontSize: 12),
-              ),
-              onPressed: _testFilmBusy ? null : _makeTestFilm,
-              style: FilledButton.styleFrom(
-                backgroundColor: const Color(0xFF5A4FCF),
-                foregroundColor: Colors.white,
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                minimumSize: Size.zero,
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              ),
-            ),
-            const SizedBox(width: 8),
-            const Flexible(
-              child: Text(
-                '3-shot animated story with sample characters, 480p — '
-                'creates a ready Kaggle package',
-                style: TextStyle(fontSize: 11, color: _muted),
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-          ],
+        FilledButton.icon(
+          icon: _testFilmBusy
+              ? const SizedBox(
+                  width: 13,
+                  height: 13,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: Colors.black87,
+                  ),
+                )
+              : const Icon(Icons.science_outlined, size: 13),
+          label: const Text(
+            'Test film (manual zip)',
+            style: TextStyle(fontSize: 12),
+          ),
+          onPressed: _testFilmBusy ? null : _makeTestFilm,
+          style: FilledButton.styleFrom(
+            backgroundColor: const Color(0xFF5A4FCF),
+            foregroundColor: Colors.white,
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            minimumSize: Size.zero,
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          ),
+        ),
+        const SizedBox(height: 2),
+        const Text(
+          '3-shot animated story, sample characters, 480p — builds Kaggle package',
+          style: TextStyle(fontSize: 11, color: _muted),
+          overflow: TextOverflow.ellipsis,
+          maxLines: 1,
         ),
         if (_testFilmStatus != null) ...[
           const SizedBox(height: 4),
@@ -885,6 +889,39 @@ class _MakeFilmScreenState extends State<MakeFilmScreen> {
           'Let Movie Studio push the render notebook to Kaggle and poll until done.',
           style: TextStyle(fontSize: 11, color: _muted, height: 1.4),
         ),
+        const SizedBox(height: 6),
+        OutlinedButton(
+          key: const Key('loadSampleShots3'),
+          onPressed: () => _loadSampleShots(3),
+          style: OutlinedButton.styleFrom(
+            foregroundColor: Colors.white60,
+            side: const BorderSide(color: Color(0xFF2A2A34)),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+            minimumSize: Size.zero,
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          ),
+          child: const Text('Load sample shots (3)', style: TextStyle(fontSize: 11)),
+        ),
+        const SizedBox(height: 4),
+        OutlinedButton(
+          key: const Key('loadSampleShots1'),
+          onPressed: () => _loadSampleShots(1),
+          style: OutlinedButton.styleFrom(
+            foregroundColor: Colors.white60,
+            side: const BorderSide(color: Color(0xFF2A2A34)),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+            minimumSize: Size.zero,
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          ),
+          child: const Text('Load 1 test shot', style: TextStyle(fontSize: 11)),
+        ),
+        if (_sampleShotList != null) ...[
+          const SizedBox(height: 4),
+          Text(
+            '${_sampleShotList!.length} sample shot${_sampleShotList!.length == 1 ? '' : 's'} loaded.',
+            style: const TextStyle(fontSize: 10, color: _green),
+          ),
+        ],
         const SizedBox(height: 8),
         OutlinedButton.icon(
           icon: const Icon(Icons.vpn_key_outlined, size: 13),
@@ -930,7 +967,7 @@ class _MakeFilmScreenState extends State<MakeFilmScreen> {
   }
 
   Widget _kaggleAuthOkView() {
-    final hasShots = widget.status.shotList.isNotEmpty;
+    final shots = _effectiveShotList;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -945,16 +982,42 @@ class _MakeFilmScreenState extends State<MakeFilmScreen> {
           ],
         ),
         const SizedBox(height: 8),
-        if (!hasShots)
+        if (shots.isEmpty) ...[
           const Text(
-            'No shots yet — generate a shot list first (step 4).',
+            'No shots yet — generate a shot list (step 4) or load sample shots to test.',
             style: TextStyle(fontSize: 11, color: Colors.orangeAccent),
-          )
-        else
+          ),
+          const SizedBox(height: 6),
+          OutlinedButton(
+            key: const Key('loadSampleShots3AuthOk'),
+            onPressed: () => _loadSampleShots(3),
+            style: OutlinedButton.styleFrom(
+              foregroundColor: Colors.white60,
+              side: const BorderSide(color: Color(0xFF2A2A34)),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+              minimumSize: Size.zero,
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
+            child: const Text('Load sample shots (3)', style: TextStyle(fontSize: 11)),
+          ),
+          const SizedBox(height: 4),
+          OutlinedButton(
+            key: const Key('loadSampleShots1AuthOk'),
+            onPressed: () => _loadSampleShots(1),
+            style: OutlinedButton.styleFrom(
+              foregroundColor: Colors.white60,
+              side: const BorderSide(color: Color(0xFF2A2A34)),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+              minimumSize: Size.zero,
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
+            child: const Text('Load 1 test shot', style: TextStyle(fontSize: 11)),
+          ),
+        ] else
           FilledButton.icon(
             icon: const Icon(Icons.rocket_launch_outlined, size: 13),
             label: Text(
-              'Start auto render (${widget.status.shotList.length} shot${widget.status.shotList.length == 1 ? '' : 's'})',
+              'Start auto render (${shots.length} shot${shots.length == 1 ? '' : 's'})',
               style: const TextStyle(fontSize: 11),
             ),
             onPressed: _startKaggleRender,

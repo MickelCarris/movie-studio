@@ -346,12 +346,14 @@ class _StudioShellState extends State<StudioShell> {
       case WorkspaceModule.dashboard:
         return const DashboardWorkspace();
       case WorkspaceModule.editor:
-        return const MediaLibraryScreen(
+        return MediaLibraryScreen(
           workspaceMode: MediaLibraryWorkspaceMode.editor,
+          onBackToDashboard: () => _switchModule(WorkspaceModule.dashboard),
         );
       case WorkspaceModule.media:
-        return const MediaLibraryScreen(
+        return MediaLibraryScreen(
           workspaceMode: MediaLibraryWorkspaceMode.media,
+          onBackToDashboard: () => _switchModule(WorkspaceModule.dashboard),
         );
       case WorkspaceModule.story:
         return StoryWriterScreen(onStoryGenerated: _onStoryGenerated);

@@ -38,7 +38,7 @@ void main() {
   testWidgets('Test film button is visible in the Make Film header', (tester) async {
     await tester.pumpWidget(buildScreen());
     await tester.pumpAndSettle();
-    expect(find.text('Test film'), findsOneWidget);
+    expect(find.text('Test film (manual zip)'), findsOneWidget);
   });
 
   testWidgets('Test film button description text is shown', (tester) async {
@@ -46,6 +46,67 @@ void main() {
     await tester.pumpAndSettle();
     // The description next to the button contains "sample characters"
     expect(find.textContaining('sample characters'), findsOneWidget);
+  });
+
+  // ── Load sample shots buttons ─────────────────────────────────────────────
+
+  testWidgets('Load sample shots (3) button is visible in Kaggle auto panel', (tester) async {
+    tester.view.physicalSize = const Size(800, 3200);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(buildScreen());
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('loadSampleShots3')), findsOneWidget);
+    expect(find.text('Load sample shots (3)'), findsOneWidget);
+  });
+
+  testWidgets('Load 1 test shot button is visible in Kaggle auto panel', (tester) async {
+    tester.view.physicalSize = const Size(800, 3200);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(buildScreen());
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('loadSampleShots1')), findsOneWidget);
+    expect(find.text('Load 1 test shot'), findsOneWidget);
+  });
+
+  testWidgets('tapping Load sample shots (3) shows "3 sample shots loaded." confirmation', (tester) async {
+    tester.view.physicalSize = const Size(800, 3200);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(buildScreen());
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('loadSampleShots3')));
+    await tester.pump();
+
+    expect(find.text('3 sample shots loaded.'), findsOneWidget);
+  });
+
+  testWidgets('tapping Load 1 test shot shows "1 sample shot loaded." confirmation', (tester) async {
+    tester.view.physicalSize = const Size(800, 3200);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(buildScreen());
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('loadSampleShots1')));
+    await tester.pump();
+
+    expect(find.text('1 sample shot loaded.'), findsOneWidget);
+  });
+
+  testWidgets('Test film (manual zip) button label is kept', (tester) async {
+    await tester.pumpWidget(buildScreen());
+    await tester.pumpAndSettle();
+    expect(find.text('Test film (manual zip)'), findsOneWidget);
+    expect(find.text('Test film'), findsNothing);
   });
 
   // ── Kaggle steps in render-package card ───────────────────────────────────

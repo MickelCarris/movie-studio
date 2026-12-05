@@ -119,6 +119,7 @@ class MediaLibraryScreen extends StatefulWidget {
     this.projectContextStore,
     this.multiTrackEnabled = false,
     this.workspaceMode = MediaLibraryWorkspaceMode.legacy,
+    this.onBackToDashboard,
   });
 
   /// Feature flag: multi-track timeline UI (add-track buttons, audio tracks).
@@ -138,6 +139,9 @@ class MediaLibraryScreen extends StatefulWidget {
   /// Feature flag: multi-track timeline UI (add-track buttons, audio tracks).
   final bool multiTrackEnabled;
   final MediaLibraryWorkspaceMode workspaceMode;
+
+  /// Optional callback: tapping the leading back button navigates to dashboard.
+  final VoidCallback? onBackToDashboard;
 
   @override
   State<MediaLibraryScreen> createState() => _MediaLibraryScreenState();
@@ -3136,6 +3140,14 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
         child: Scaffold(
           appBar: AppBar(
             toolbarHeight: 44,
+            leading: widget.onBackToDashboard != null
+                ? IconButton(
+                    key: const Key('backToDashboardButton'),
+                    tooltip: 'Back to dashboard',
+                    icon: const Icon(Icons.arrow_back),
+                    onPressed: widget.onBackToDashboard,
+                  )
+                : null,
             title: Text(
               'Movie Editor · $_projectName${_projectDirty ? ' *' : ''}',
               overflow: TextOverflow.ellipsis,
