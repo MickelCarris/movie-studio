@@ -307,6 +307,72 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
       );
     });
     unawaited(_saveProjectContext());
+    // Auto-save the full project to backend disk so the kernel ref survives
+    // an app restart even if browser storage is cleared (e.g. after a crash).
+    if (status == 'queued') unawaited(_silentSaveProject());
+  }
+
+  /// Silently saves the full project to the backend without showing a dialog.
+  /// Uses the current project name or falls back to a default.  Errors are
+  /// swallowed — this is best-effort persistence on top of the context store.
+  Future<void> _silentSaveProject() async {
+    if (_projectBusy) return;
+    final name =
+        (_projectName != 'Untitled project' && _projectName.trim().isNotEmpty)
+            ? _projectName
+            : (_projectContext.projectName?.trim().isNotEmpty == true
+                ? _projectContext.projectName!
+                : 'My Film');
+    setState(() => _projectBusy = true);
+    try {
+      final existing = _projectId;
+      final body = jsonEncode({
+        'name': name,
+        'project': {
+          ..._snapshot(),
+          'story': _projectContext.currentStory,
+          'shot_list': _projectContext.shotList,
+          'movie_brain_context': _buildProjectContext()
+              .copyWith(
+                projectName: name,
+                clearProjectId: existing == null,
+              )
+              .toJson(),
+        },
+      });
+      final response = await (existing == null
+              ? _client.post(
+                  ApiConfig.projectCollectionUri,
+                  headers: const {'Content-Type': 'application/json'},
+                  body: body,
+                )
+              : _client.put(
+                  ApiConfig.projectUri(existing),
+                  headers: const {'Content-Type': 'application/json'},
+                  body: body,
+                ))
+          .timeout(const Duration(seconds: 30));
+      if (!mounted) return;
+      if (response.statusCode == 200 || response.statusCode == 201) {
+        final decoded = jsonDecode(response.body);
+        if (decoded is Map<String, dynamic> && decoded['id'] is String) {
+          final id = decoded['id'] as String;
+          setState(() {
+            _projectId = id;
+            _projectName = name;
+            _projectContext = _buildProjectContext().copyWith(
+              projectId: id,
+              projectName: name,
+            );
+          });
+          await _saveProjectContext();
+        }
+      }
+    } on Object {
+      // Auto-save is best-effort; silently ignore failures.
+    } finally {
+      if (mounted) setState(() => _projectBusy = false);
+    }
   }
 
   Future<void> _refreshBrainAiStatus() async {

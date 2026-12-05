@@ -417,6 +417,96 @@ void main() {
     expect(shots.first.characters, isEmpty);
   });
 
+  // ── Kaggle resume panel ───────────────────────────────────────────────────
+
+  testWidgets('Resume existing render button is visible in idle state', (tester) async {
+    tester.view.physicalSize = const Size(800, 3200);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(buildScreen());
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('resumeRenderButton')), findsOneWidget);
+    expect(find.text('Resume'), findsOneWidget);
+    expect(find.byKey(const Key('resumeKernelRefField')), findsOneWidget);
+  });
+
+  testWidgets('Resume button with valid kernel ref enters queued state', (tester) async {
+    tester.view.physicalSize = const Size(800, 3200);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(buildScreen());
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.byKey(const Key('resumeKernelRefField')),
+      'alice/movie-studio-render',
+    );
+    await tester.tap(find.byKey(const Key('resumeRenderButton')));
+    await tester.pump();
+
+    expect(find.textContaining('Queued on Kaggle'), findsOneWidget);
+  });
+
+  testWidgets('Resume button with invalid ref (no slash) shows error', (tester) async {
+    tester.view.physicalSize = const Size(800, 3200);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(buildScreen());
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.byKey(const Key('resumeKernelRefField')),
+      'notavalidref',
+    );
+    await tester.tap(find.byKey(const Key('resumeRenderButton')));
+    await tester.pump();
+
+    expect(find.textContaining('valid kernel ref'), findsOneWidget);
+  });
+
+  testWidgets('MakeFilmScreen with queued kaggle ref shows polling view on init', (tester) async {
+    tester.view.physicalSize = const Size(800, 3200);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(buildScreen(
+      status: const MakeFilmStatus(
+        kaggleKernelRef: 'alice/movie-studio-render',
+        kaggleKernelStatus: 'queued',
+      ),
+    ));
+    // Don't pumpAndSettle — the polling timer keeps ticking.
+    await tester.pump();
+
+    expect(find.textContaining('Queued on Kaggle'), findsOneWidget);
+  });
+
+  testWidgets('MakeFilmScreen with running kaggle status shows running view', (tester) async {
+    tester.view.physicalSize = const Size(800, 3200);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(buildScreen(
+      status: const MakeFilmStatus(
+        kaggleKernelRef: 'alice/movie-studio-render',
+        kaggleKernelStatus: 'running',
+      ),
+    ));
+    await tester.pump();
+
+    expect(find.textContaining('Rendering on Kaggle'), findsOneWidget);
+  });
+
+  test('packageDone is true when only kaggleKernelRef is set (no renderPackageId)', () {
+    const s = MakeFilmStatus(kaggleKernelRef: 'alice/movie-studio-render');
+    expect(s.packageDone, isTrue);
+    expect(s.renderPackageId, isNull);
+  });
+
   test('existing characters are not overwritten', () {
     final shot = BrainShot(
       number: 1,

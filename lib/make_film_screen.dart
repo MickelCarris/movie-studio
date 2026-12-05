@@ -271,6 +271,11 @@ class _MakeFilmScreenState extends State<MakeFilmScreen> {
 
   Timer? _kagglePollTimer;
 
+  /// Pre-filled with the saved kernel ref; used by the resume panel.
+  late final TextEditingController _resumeRefController = TextEditingController(
+    text: widget.status.kaggleKernelRef ?? 'realpersonrp/movie-studio-render',
+  );
+
   @override
   void initState() {
     super.initState();
@@ -306,6 +311,7 @@ class _MakeFilmScreenState extends State<MakeFilmScreen> {
   void dispose() {
     _kagglePollTimer?.cancel();
     _pasteShotsController.dispose();
+    _resumeRefController.dispose();
     super.dispose();
   }
 
@@ -486,6 +492,26 @@ class _MakeFilmScreenState extends State<MakeFilmScreen> {
         _kaggleMessage = e.toString().replaceFirst('Exception: ', '');
       });
     }
+  }
+
+  void _resumeExistingRender() {
+    final ref = _resumeRefController.text.trim();
+    if (!ref.contains('/')) {
+      setState(() {
+        _kaggleState = 'error';
+        _kaggleMessage =
+            'Enter a valid kernel ref: username/kernel-slug';
+      });
+      return;
+    }
+    setState(() {
+      _kaggleKernelRef = ref;
+      _kaggleState = 'queued';
+      _kaggleMessage = null;
+    });
+    widget.nav.onKaggleStateChange?.call(ref, 'queued');
+    MovieBrainHub.instance.kaggleStateCallback?.call(ref, 'queued');
+    _startPolling();
   }
 
   bool _stepDone(int i) {
@@ -960,6 +986,62 @@ class _MakeFilmScreenState extends State<MakeFilmScreen> {
             minimumSize: Size.zero,
             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
           ),
+        ),
+        const SizedBox(height: 10),
+        _buildResumePanel(),
+      ],
+    );
+  }
+
+  Widget _buildResumePanel() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Divider(color: Color(0xFF2A2A34), thickness: 1, height: 1),
+        const SizedBox(height: 8),
+        const Text(
+          'Resume an existing render:',
+          style: TextStyle(fontSize: 10, color: _muted),
+        ),
+        const SizedBox(height: 4),
+        Row(
+          children: [
+            Expanded(
+              child: TextField(
+                key: const Key('resumeKernelRefField'),
+                controller: _resumeRefController,
+                style: const TextStyle(fontSize: 11, color: Colors.white70),
+                decoration: InputDecoration(
+                  hintText: 'username/kernel-slug',
+                  hintStyle: const TextStyle(fontSize: 11, color: _muted),
+                  isDense: true,
+                  contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 8, vertical: 6),
+                  enabledBorder: OutlineInputBorder(
+                    borderSide: const BorderSide(color: Color(0xFF2A2A34)),
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                  focusedBorder: OutlineInputBorder(
+                    borderSide: const BorderSide(color: Color(0xFF5A4FCF)),
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 6),
+            OutlinedButton(
+              key: const Key('resumeRenderButton'),
+              onPressed: _resumeExistingRender,
+              style: OutlinedButton.styleFrom(
+                foregroundColor: Colors.white70,
+                side: const BorderSide(color: Color(0xFF2A2A34)),
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                minimumSize: Size.zero,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+              child: const Text('Resume', style: TextStyle(fontSize: 11)),
+            ),
+          ],
         ),
       ],
     );

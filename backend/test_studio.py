@@ -169,6 +169,26 @@ class ProjectStoreTests(unittest.TestCase):
         body = {"name": "Big", "project": {"blob": "x" * (studio.MAX_PROJECT_BYTES + 10)}}
         self.assertEqual(self.client.post("/projects", json=body).status_code, 413)
 
+    def test_kaggle_kernel_fields_round_trip(self):
+        """kaggleKernelRef and kaggleKernelStatus inside movie_brain_context survive save/load."""
+        body = {
+            "name": "My Film",
+            "project": {
+                "movie_brain_context": {
+                    "kaggleKernelRef": "realpersonrp/movie-studio-render",
+                    "kaggleKernelStatus": "queued",
+                },
+            },
+        }
+        created = self.client.post("/projects", json=body)
+        self.assertEqual(created.status_code, 201)
+        project_id = created.json()["id"]
+
+        opened = self.client.get(f"/projects/{project_id}").json()
+        ctx = opened["project"]["movie_brain_context"]
+        self.assertEqual(ctx["kaggleKernelRef"], "realpersonrp/movie-studio-render")
+        self.assertEqual(ctx["kaggleKernelStatus"], "queued")
+
 
 FFMPEG = os.getenv("FFMPEG_PATH", "")
 
