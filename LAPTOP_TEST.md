@@ -473,3 +473,70 @@ Start the backend and app (`flutter run -d chrome`). Open **Make Film**.
 - Screenshots of steps 2–4 (auth check, running status, final import).
 - Whether step 9 (restart resume) worked.
 - Any error messages that appeared (should be plain English, not Python tracebacks).
+
+---
+
+# Laptop test: music-pack-v1
+
+Branch: `music-pack-v1`. Built on the laptop. Tests are mocked (no audio files committed). These checks need real FFmpeg and the actual `D:\MovieStudio\music_pack` folder.
+
+## 1. Create a sample pack (5 min)
+
+```powershell
+# Create the folder and a sample track (CC0 from freesound.org, for example)
+New-Item -ItemType Directory -Force D:\MovieStudio\music_pack
+# Copy one real .mp3 there named e.g.:  calm_morning_mist.mp3
+# Then create the licence register:
+$csv = "file,source,licence,url,date_added,attribution_required`n"
+$csv += "calm_morning_mist.mp3,freesound.org,CC0,https://freesound.org/...,2026-12-05,no"
+$csv | Out-File -FilePath D:\MovieStudio\music_pack\licence_register.csv -Encoding utf8
+```
+
+```powershell
+$env:MOVIE_MUSIC_PACK_DIR = "D:\MovieStudio\music_pack"
+```
+
+## 2. Run the backend tests (2 min)
+
+```powershell
+cd D:\movie_studio
+python -m unittest backend.test_music_pack -v
+```
+
+All tests should pass (they use temp dirs, no real audio needed).
+
+## 3. Check the endpoint (1 min)
+
+```powershell
+# Backend must be running
+Invoke-RestMethod http://localhost:8000/music_pack | ConvertTo-Json
+Invoke-RestMethod http://localhost:8000/music_pack/register | ConvertTo-Json
+Invoke-RestMethod http://localhost:8000/audio | ConvertTo-Json
+```
+
+- `/music_pack` should list `calm_morning_mist.mp3` with `licensed: true`.
+- `/audio` should include the pack track alongside any uploaded music.
+
+## 4. Try auto_music via Movie Brain (5 min)
+
+In the Flutter app, open Movie Brain and type:
+
+> add calm music
+
+The plan should show **"Add 'calm_morning_mist.mp3' as background music at 40%."**  
+Press Confirm. The music bar should appear in the editor.
+
+## 5. Try a blocked track (2 min)
+
+Copy another .mp3 to `D:\MovieStudio\music_pack\happy_dance.mp3` but do NOT add it to the register. Type:
+
+> add happy music
+
+The app should say something like: *"There are no licensed music pack tracks for the 'happy' mood yet."*
+
+## 6. What to report
+
+- Output of step 2 (all pass / any fail).
+- JSON from step 3 (confirm pack track appears in `/audio`).
+- Screenshots of steps 4–5 (plan panel + result).
+- Any error messages (should be plain English, not stack traces).

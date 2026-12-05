@@ -83,6 +83,9 @@ class MovieBrainParser {
 
   static const _addVerbs = {'add', 'import', 'include', 'put'};
   static const _trimVerbs = {'trim', 'cut', 'shorten'};
+  static const _moods = {
+    'calm', 'happy', 'funny', 'sad', 'tense', 'epic', 'mystery',
+  };
 
   static const _ordinals = {
     'first': 1,
@@ -104,6 +107,13 @@ class MovieBrainParser {
       return MovieBrainInvalid('Please type an editing instruction.');
     }
     final tokens = normalized.split(RegExp(r'\s+'));
+
+    // Mood-music shortcut: "add calm music" etc. — needs backend music pack.
+    if (tokens.any(_moods.contains) && tokens.contains('music')) {
+      return MovieBrainClarification(
+        'The music pack needs the backend. Start the backend and try again.',
+      );
+    }
 
     MovieBrainCommandType? type;
     if (tokens.any((t) => t == 'export' || t == 'exports' || t == 'render')) {
