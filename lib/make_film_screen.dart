@@ -225,12 +225,35 @@ class _MakeFilmScreenState extends State<MakeFilmScreen> {
 
   // ── Sample shot override for testing auto-render without Movie Brain ──────
   List<Map<String, dynamic>>? _sampleShotList;
+  final TextEditingController _pasteShotsController = TextEditingController();
 
   List<Map<String, dynamic>> get _effectiveShotList =>
       _sampleShotList ?? widget.status.shotList;
 
   void _loadSampleShots(int count) {
     setState(() => _sampleShotList = _kTestShots.take(count).toList());
+  }
+
+  void _applyPastedShots() {
+    final lines = _pasteShotsController.text
+        .split('\n')
+        .map((l) => l.trim())
+        .where((l) => l.isNotEmpty)
+        .toList();
+    if (lines.isEmpty) return;
+    setState(() {
+      _sampleShotList = [
+        for (var i = 0; i < lines.length; i++)
+          {
+            'number': i + 1,
+            'scene': 'Scene ${i + 1}',
+            'description': lines[i],
+            'camera': 'medium',
+            'duration_seconds': 3,
+            'characters': <String>[],
+          },
+      ];
+    });
   }
 
   // ── Kaggle auto-render state ──────────────────────────────────────────────
@@ -282,6 +305,7 @@ class _MakeFilmScreenState extends State<MakeFilmScreen> {
   @override
   void dispose() {
     _kagglePollTimer?.cancel();
+    _pasteShotsController.dispose();
     super.dispose();
   }
 
@@ -923,6 +947,8 @@ class _MakeFilmScreenState extends State<MakeFilmScreen> {
           ),
         ],
         const SizedBox(height: 8),
+        _buildPasteShotsBox(),
+        const SizedBox(height: 8),
         OutlinedButton.icon(
           icon: const Icon(Icons.vpn_key_outlined, size: 13),
           label: const Text('Check Kaggle credentials', style: TextStyle(fontSize: 11)),
@@ -934,6 +960,59 @@ class _MakeFilmScreenState extends State<MakeFilmScreen> {
             minimumSize: Size.zero,
             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
           ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildPasteShotsBox() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text(
+          'Or paste shots (one per line):',
+          style: TextStyle(fontSize: 10, color: _muted),
+        ),
+        const SizedBox(height: 4),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            Expanded(
+              child: TextField(
+                key: const Key('pasteShotsField'),
+                controller: _pasteShotsController,
+                maxLines: 3,
+                style: const TextStyle(fontSize: 11, color: Colors.white70),
+                decoration: InputDecoration(
+                  hintText: 'One shot description per line…',
+                  hintStyle: const TextStyle(fontSize: 11, color: _muted),
+                  isDense: true,
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                  enabledBorder: OutlineInputBorder(
+                    borderSide: const BorderSide(color: Color(0xFF2A2A34)),
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                  focusedBorder: OutlineInputBorder(
+                    borderSide: const BorderSide(color: Color(0xFF5A4FCF)),
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 6),
+            OutlinedButton(
+              key: const Key('applyShotsButton'),
+              onPressed: _applyPastedShots,
+              style: OutlinedButton.styleFrom(
+                foregroundColor: Colors.white70,
+                side: const BorderSide(color: Color(0xFF2A2A34)),
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                minimumSize: Size.zero,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+              child: const Text('Apply', style: TextStyle(fontSize: 11)),
+            ),
+          ],
         ),
       ],
     );
@@ -987,6 +1066,8 @@ class _MakeFilmScreenState extends State<MakeFilmScreen> {
             'No shots yet — generate a shot list (step 4) or load sample shots to test.',
             style: TextStyle(fontSize: 11, color: Colors.orangeAccent),
           ),
+          const SizedBox(height: 6),
+          _buildPasteShotsBox(),
           const SizedBox(height: 6),
           OutlinedButton(
             key: const Key('loadSampleShots3AuthOk'),

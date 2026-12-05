@@ -1,7 +1,6 @@
 /// Tests for Stage 3: Make Film guided flow screen, make_film action mapping,
 /// and tolerant scene-to-shot matching.
-// ignore: deprecated_member_use
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:movie_studio/make_film_screen.dart';
@@ -26,12 +25,7 @@ void main() {
   });
 
   Widget buildScreen({MakeFilmStatus status = MakeFilmStatus.empty}) =>
-      MaterialApp(
-        localizationsDelegates: const [
-          DefaultMaterialLocalizations.delegate,
-        ],
-        home: MakeFilmScreen(nav: _nav, status: status),
-      );
+      MaterialApp(home: MakeFilmScreen(nav: _nav, status: status));
 
   // ── Test film button ───────────────────────────────────────────────────────
 
@@ -100,6 +94,24 @@ void main() {
     await tester.pump();
 
     expect(find.text('1 sample shot loaded.'), findsOneWidget);
+  });
+
+  testWidgets('pasting shots and tapping Apply loads them into the shot list', (tester) async {
+    tester.view.physicalSize = const Size(800, 3200);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(buildScreen());
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.byKey(const Key('pasteShotsField')).first,
+      'Hero walks into the room\nVillain reveals themselves',
+    );
+    await tester.tap(find.byKey(const Key('applyShotsButton')).first);
+    await tester.pump();
+
+    expect(find.text('2 sample shots loaded.'), findsOneWidget);
   });
 
   testWidgets('Test film (manual zip) button label is kept', (tester) async {
