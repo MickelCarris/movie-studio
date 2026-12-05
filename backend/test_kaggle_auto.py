@@ -9,6 +9,7 @@ import io
 import json
 import os
 import shutil
+import sys
 import tempfile
 import types
 import unittest
@@ -111,11 +112,15 @@ class TestCheckAuth(unittest.TestCase):
         self.assertIn("KAGGLE_API_TOKEN", result["method"])
 
     def test_kaggle_api_token_env_invalid_json(self):
-        with patch.dict(os.environ, {"KAGGLE_API_TOKEN": "not-json"}, clear=False):
-            result = kaggle_auto.check_auth()
+        # "not-json" is now treated as a plain token; a failing auth → found=False.
+        mock_kaggle = MagicMock()
+        mock_kaggle.api.authenticate.side_effect = Exception("401 Unauthorized")
+        with patch.dict(sys.modules, {"kaggle": mock_kaggle}):
+            with patch.dict(os.environ, {"KAGGLE_API_TOKEN": "not-json"}, clear=False):
+                result = kaggle_auto.check_auth()
         self.assertFalse(result["found"])
         self.assertIn("instructions", result)
-        self.assertIn("not valid", result["instructions"])
+        self.assertNotIn('{"username"', result["instructions"])
 
     def test_no_credentials(self):
         env = {k: "" for k in ("KAGGLE_API_TOKEN",)}
@@ -170,6 +175,75 @@ class TestCheckAuth(unittest.TestCase):
         with patch.dict(os.environ, {"KAGGLE_API_TOKEN": _make_creds()}, clear=False):
             result = kaggle_auto.check_auth()
         self.assertIn("kaggle_version", result)
+
+
+class TestCheckAuthNewStyle(unittest.TestCase):
+    """Tests for new-style plain-token support in check_auth."""
+
+    def _mock_kaggle(self, kernels=None, auth_error=None):
+        m = MagicMock()
+        if auth_error:
+            m.api.authenticate.side_effect = auth_error
+        if kernels is not None:
+            m.api.kernels_list.return_value = kernels
+        return m
+
+    def test_plain_token_success_username_from_kernels(self):
+        """Non-JSON KAGGLE_API_TOKEN authenticates; username read from kernels list."""
+        kernel = MagicMock()
+        kernel.ref = "alice/some-kernel"
+        mock_kaggle = self._mock_kaggle(kernels=[kernel])
+        with patch.dict(sys.modules, {"kaggle": mock_kaggle}):
+            with patch.dict(os.environ, {"KAGGLE_API_TOKEN": "tok_abc123"}, clear=False):
+                os.environ.pop("KAGGLE_USERNAME", None)
+                result = kaggle_auto.check_auth()
+        self.assertTrue(result["found"])
+        self.assertEqual(result["username"], "alice")
+        self.assertIn("new-style", result["method"])
+
+    def test_plain_token_success_username_from_env(self):
+        """When kernels list is empty, KAGGLE_USERNAME env var supplies username."""
+        mock_kaggle = self._mock_kaggle(kernels=[])
+        with patch.dict(sys.modules, {"kaggle": mock_kaggle}):
+            with patch.dict(os.environ,
+                            {"KAGGLE_API_TOKEN": "tok_xyz", "KAGGLE_USERNAME": "bob"},
+                            clear=False):
+                result = kaggle_auto.check_auth()
+        self.assertTrue(result["found"])
+        self.assertEqual(result["username"], "bob")
+
+    def test_plain_token_bad_auth_returns_not_found(self):
+        """A plain token that fails authentication returns found=False with instructions."""
+        mock_kaggle = self._mock_kaggle(auth_error=Exception("401 Unauthorized"))
+        with patch.dict(sys.modules, {"kaggle": mock_kaggle}):
+            with patch.dict(os.environ, {"KAGGLE_API_TOKEN": "tok_bad"}, clear=False):
+                result = kaggle_auto.check_auth()
+        self.assertFalse(result["found"])
+        self.assertIn("instructions", result)
+        self.assertNotIn('{"username"', result["instructions"])
+        self.assertIn("kaggle.com", result["instructions"])
+
+    def test_legacy_json_token_does_not_call_api(self):
+        """Legacy JSON KAGGLE_API_TOKEN is accepted without a network call."""
+        with patch.dict(os.environ,
+                        {"KAGGLE_API_TOKEN": _make_creds("carol", "k3")}, clear=False):
+            result = kaggle_auto.check_auth()
+        self.assertTrue(result["found"])
+        self.assertEqual(result["username"], "carol")
+        self.assertNotIn("new-style", result["method"])
+
+    def test_missing_token_returns_not_found(self):
+        """No KAGGLE_API_TOKEN and no credential files → found=False."""
+        with patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("KAGGLE_API_TOKEN", None)
+            with patch("kaggle_auto.Path") as MockPath:
+                mock_p = MagicMock()
+                mock_p.is_file.return_value = False
+                MockPath.home.return_value.__truediv__.return_value.__truediv__.return_value = mock_p
+                result = kaggle_auto.check_auth()
+        self.assertFalse(result["found"])
+        self.assertIn("kaggle.com", result["instructions"])
+        self.assertNotIn('{"username"', result["instructions"])
 
 
 class TestParseCredJson(unittest.TestCase):

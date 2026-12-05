@@ -1,15 +1,15 @@
 """Kaggle automation for Movie Studio cloud render.
 
-New-token auth priority (checked in order):
-1. KAGGLE_API_TOKEN env var – JSON {"username":"...","key":"..."}
-2. ~/.kaggle/access_token file  – same JSON format (new token file name)
-3. Legacy ~/.kaggle/kaggle.json – same JSON format
+Auth priority (checked in order):
+1. KAGGLE_API_TOKEN env var – plain new-style token (kaggle.com/settings) OR
+   legacy JSON {"username":"...","key":"..."}
+2. ~/.kaggle/access_token file  – plain token or legacy JSON
+3. ~/.kaggle/kaggle.json        – legacy JSON
 
-Requires the `kaggle` package (>=1.5.12). The package natively reads
-KAGGLE_API_TOKEN in version 1.6+, but this module parses it for all versions
-by setting KAGGLE_USERNAME / KAGGLE_KEY before calling api.authenticate().
+For new-style plain tokens kaggle 1.6+ reads KAGGLE_API_TOKEN natively;
+this module leaves it in the environment and calls api.authenticate().
 
-NEVER log the key or include it in request.json.
+NEVER log the token or include it in request.json.
 """
 
 from __future__ import annotations
@@ -58,6 +58,19 @@ def _installed_kaggle_version() -> str:
         return "unknown"
 
 
+def _username_from_kernels(kernels) -> str | None:
+    """Extract the username from the first item in a kernels_list response."""
+    if not kernels:
+        return None
+    k = kernels[0]
+    ref = getattr(k, "ref", None)
+    if ref is None and isinstance(k, dict):
+        ref = k.get("ref")
+    if ref and "/" in str(ref):
+        return str(ref).split("/")[0]
+    return None
+
+
 def check_auth() -> dict[str, Any]:
     """Return an auth-status dict suitable for the /render/kaggle/auth response.
 
@@ -66,41 +79,69 @@ def check_auth() -> dict[str, Any]:
     """
     kaggle_version = _installed_kaggle_version()
 
-    # 1. KAGGLE_API_TOKEN env var (new token style)
+    # 1. KAGGLE_API_TOKEN env var
     token_env = os.environ.get("KAGGLE_API_TOKEN", "").strip()
     if token_env:
         creds = _parse_cred_json(token_env)
         if creds:
+            # Legacy JSON format — no network call needed.
             return {
                 "found": True,
                 "method": "KAGGLE_API_TOKEN env var",
                 "username": creds["username"],
                 "kaggle_version": kaggle_version,
             }
-        return {
-            "found": False,
-            "method": None,
-            "kaggle_version": kaggle_version,
-            "instructions": (
-                "KAGGLE_API_TOKEN is set but is not valid Kaggle JSON. "
-                'It must look like {"username":"you","key":"abc123..."}. '
-                "Download a fresh token: kaggle.com → (avatar) → Settings → API → Create New Token."
-            ),
-        }
 
-    # 2. ~/.kaggle/access_token (new file name, same JSON format)
+        # Plain new-style token — verify with one harmless real API call.
+        try:
+            import kaggle  # noqa: PLC0415
+            # KAGGLE_API_TOKEN stays in env; kaggle 1.6+ reads it natively.
+            kaggle.api.authenticate()
+            kernels = kaggle.api.kernels_list(mine=True, page_size=1)
+            username = (
+                _username_from_kernels(kernels)
+                or os.environ.get("KAGGLE_USERNAME", "").strip()
+                or None
+            )
+            return {
+                "found": True,
+                "method": "KAGGLE_API_TOKEN env var (new-style token)",
+                "username": username or "(unknown — set KAGGLE_USERNAME env var to show it)",
+                "kaggle_version": kaggle_version,
+            }
+        except Exception as exc:
+            return {
+                "found": False,
+                "method": None,
+                "kaggle_version": kaggle_version,
+                "instructions": (
+                    f"KAGGLE_API_TOKEN is set but authentication failed: {exc}. "
+                    "Download a fresh token: kaggle.com → (avatar) → Settings → API → Create New Token."
+                ),
+            }
+
+    # 2. File-based credentials
     for cred_path, label in (
         (Path.home() / ".kaggle" / "access_token", "~/.kaggle/access_token"),
         (Path.home() / ".kaggle" / "kaggle.json", "~/.kaggle/kaggle.json (legacy)"),
     ):
         if cred_path.is_file():
             try:
-                creds = _parse_cred_json(cred_path.read_text(encoding="utf-8"))
+                raw = cred_path.read_text(encoding="utf-8").strip()
+                creds = _parse_cred_json(raw)
                 if creds:
                     return {
                         "found": True,
                         "method": label,
                         "username": creds["username"],
+                        "kaggle_version": kaggle_version,
+                    }
+                if raw:
+                    return {
+                        "found": True,
+                        "method": f"{label} (new-style token)",
+                        "username": os.environ.get("KAGGLE_USERNAME", "").strip()
+                            or "(unknown — set KAGGLE_USERNAME env var to show it)",
                         "kaggle_version": kaggle_version,
                     }
             except OSError:
@@ -111,23 +152,28 @@ def check_auth() -> dict[str, Any]:
         "method": None,
         "kaggle_version": kaggle_version,
         "instructions": (
-            "No Kaggle credentials found. Set up in one of these ways:\n"
-            "Option A (recommended): set the KAGGLE_API_TOKEN environment variable:\n"
-            "  Windows (PowerShell): $env:KAGGLE_API_TOKEN = "
-            "'{\"username\":\"you\",\"key\":\"abc123...\"}'\n"
-            "Option B: save your kaggle.json to %USERPROFILE%\\.kaggle\\kaggle.json\n"
-            "Download kaggle.json: kaggle.com → (avatar) → Settings → API → Create New Token"
+            "No Kaggle credentials found. Set KAGGLE_API_TOKEN to your token from "
+            "kaggle.com → (avatar) → Settings → API → Create New Token.\n"
+            "Windows (PowerShell): $env:KAGGLE_API_TOKEN = 'your-token-here'\n"
+            "Or save your token to %USERPROFILE%\\.kaggle\\kaggle.json"
         ),
     }
 
 
 def _load_credentials() -> tuple[str, str]:
-    """Return (username, key) from first available auth source, or raise ValueError."""
+    """Return (username, key) for legacy JSON credentials, or raise ValueError.
+
+    Only handles JSON-format credentials; for plain tokens use _get_api() directly.
+    """
     token_env = os.environ.get("KAGGLE_API_TOKEN", "").strip()
     if token_env:
         creds = _parse_cred_json(token_env)
         if creds:
             return creds["username"], creds["key"]
+        # Plain token — cannot extract a username/key pair from it.
+        raise ValueError(
+            "KAGGLE_API_TOKEN is a new-style plain token; use _get_api() directly."
+        )
 
     for cred_path in (
         Path.home() / ".kaggle" / "access_token",
@@ -147,14 +193,30 @@ def _load_credentials() -> tuple[str, str]:
 
 
 def _get_api():
-    """Return (api, username) with env vars set for the kaggle package."""
+    """Return (api, username) authenticated and ready for Kaggle API calls."""
+    token_env = os.environ.get("KAGGLE_API_TOKEN", "").strip()
+
+    if token_env and _parse_cred_json(token_env) is None:
+        # Plain new-style token — kaggle 1.6+ reads KAGGLE_API_TOKEN natively.
+        # Keep it in env; remove legacy vars to avoid auth confusion.
+        os.environ.pop("KAGGLE_KEY", None)
+        import kaggle  # noqa: PLC0415
+        kaggle.api.authenticate()
+        # Discover username for kernel_ref; fall back to KAGGLE_USERNAME env var.
+        username = os.environ.get("KAGGLE_USERNAME", "").strip()
+        if not username:
+            try:
+                kernels = kaggle.api.kernels_list(mine=True, page_size=1)
+                username = _username_from_kernels(kernels) or ""
+            except Exception:
+                pass
+        return kaggle.api, username
+
+    # Legacy JSON credentials path.
     username, key = _load_credentials()
-    # Set the env vars the kaggle package reads in all versions.
-    # Clear KAGGLE_API_TOKEN so older package versions don't misparse it.
     os.environ["KAGGLE_USERNAME"] = username
     os.environ["KAGGLE_KEY"] = key
     os.environ.pop("KAGGLE_API_TOKEN", None)
-
     import kaggle  # noqa: PLC0415
     kaggle.api.authenticate()
     return kaggle.api, username
