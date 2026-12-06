@@ -90,6 +90,12 @@ class MovieBrainHub extends ChangeNotifier {
     notifyListeners();
   }
 
+  // ── Media / Audio import triggers (registered by MediaLibraryScreen) ───────
+  /// Trigger the media file picker (video/image import).
+  VoidCallback? importMediaCallback;
+  /// Trigger the audio file picker (music import).
+  VoidCallback? importAudioCallback;
+
   /// Live Make Film step status, updated by the editor whenever its state
   /// changes (story, characters, timeline, render package).
   final ValueNotifier<Object?> makeFilmStatusNotifier = ValueNotifier(null);

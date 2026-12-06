@@ -293,6 +293,8 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
     _hub.openProjectDialog = _openProject;
     _hub.saveProjectCallback = ({required bool saveAs}) => unawaited(_saveProject(saveAs: saveAs));
     _hub.newProjectCallback = _newProject;
+    _hub.importMediaCallback = _pickAndUpload;
+    _hub.importAudioCallback = _pickAndUploadAudio;
     unawaited(_loadAssets());
     unawaited(_loadExports());
     unawaited(_loadAudio());
@@ -436,6 +438,8 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
     if (_hub.openProjectDialog == _openProject) _hub.openProjectDialog = null;
     if (_hub.saveProjectCallback != null) _hub.saveProjectCallback = null;
     if (_hub.newProjectCallback == _newProject) _hub.newProjectCallback = null;
+    if (_hub.importMediaCallback == _pickAndUpload) _hub.importMediaCallback = null;
+    if (_hub.importAudioCallback == _pickAndUploadAudio) _hub.importAudioCallback = null;
     _hub.removeListener(_onHubChanged);
     _hub.detach(this);
     for (final track in _tracks) {
@@ -446,6 +450,7 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
     _movieBrainController.dispose();
     _mediaSearchController.dispose();
     _autoEditTargetDurationController.dispose();
+    _voiceTextController.dispose();
     if (_ownsClient) _client.close();
     super.dispose();
   }
@@ -3948,57 +3953,83 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
     );
   }
 
+  // ── Audio workspace state ───────────────────────────────────────────────────
+  int _audioTab = 0; // 0 = Music, 1 = Voice
+
+  // Voice synthesis state
+  final _voiceTextController = TextEditingController();
+  String _voiceId = 'en-US-AriaNeural';
+  bool _voiceSynthesising = false;
+  String? _voiceError;
+  String? _voiceResultUrl;
+
+  static const List<Map<String, String>> _voiceOptions = [
+    {'id': 'ta-IN-PallaviNeural',  'label': 'Tamil — Female (Pallavi)',  'lang': 'ta'},
+    {'id': 'ta-IN-ValluvarNeural', 'label': 'Tamil — Male (Valluvar)',   'lang': 'ta'},
+    {'id': 'en-US-AriaNeural',     'label': 'English — Female (Aria)',   'lang': 'en'},
+    {'id': 'en-US-GuyNeural',      'label': 'English — Male (Guy)',      'lang': 'en'},
+  ];
+
+  Future<void> _synthesiseVoice() async {
+    final text = _voiceTextController.text.trim();
+    if (text.isEmpty) return;
+    setState(() { _voiceSynthesising = true; _voiceError = null; _voiceResultUrl = null; });
+    try {
+      final resp = await http.post(
+        ApiConfig.resolve('/voice/synthesise'),
+        headers: {'Content-Type': 'application/json'},
+        body: '{"text":${_jsonStr(text)},"voice_id":"$_voiceId"}',
+      ).timeout(const Duration(seconds: 60));
+      if (resp.statusCode == 201) {
+        final data = jsonDecode(resp.body) as Map<String, dynamic>;
+        setState(() => _voiceResultUrl = ApiConfig.resolve(data['download_url'] as String).toString());
+      } else {
+        final detail = (jsonDecode(resp.body) as Map?)?['detail'] as String? ?? resp.body;
+        setState(() => _voiceError = detail);
+      }
+    } catch (e) {
+      setState(() => _voiceError = e.toString());
+    } finally {
+      setState(() => _voiceSynthesising = false);
+    }
+  }
+
+  static String _jsonStr(String s) {
+    final escaped = s.replaceAll(r'\', r'\\').replaceAll('"', r'\"').replaceAll('\n', '\\n');
+    return '"$escaped"';
+  }
+
   Widget _buildAudioWorkspace() {
-    return Scaffold(
-      appBar: AppBar(
-        toolbarHeight: 44,
-        title: const Text('Audio Studio'),
-        actions: [
-          IconButton(
-            tooltip: 'Import audio',
-            onPressed: _isUploadingAudio
-                ? null
-                : () => unawaited(_pickAndUploadAudio()),
-            icon: _isUploadingAudio
-                ? const SizedBox(
-                    width: 16,
-                    height: 16,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Icon(Icons.add),
-          ),
-        ],
-      ),
-      body: Row(
-        children: [
-          SizedBox(
-            width: 260,
-            child: ColoredBox(
-              color: Theme.of(context).colorScheme.surface,
-              child: ListView(
-                padding: const EdgeInsets.all(12),
-                children: [
-                  const Text(
-                    'AUDIO WORKSPACE',
-                    style: TextStyle(
-                      color: Colors.white70,
-                      fontSize: 10,
-                      fontWeight: FontWeight.bold,
-                      letterSpacing: 1.1,
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  const Text(
-                    'Music and clip sound controls are managed in the Movie Editor.',
-                    style: TextStyle(fontSize: 11, color: Colors.white54),
-                  ),
-                ],
+    return DefaultTabController(
+      length: 2,
+      initialIndex: _audioTab,
+      child: Scaffold(
+        appBar: AppBar(
+          toolbarHeight: 44,
+          title: const Text('Audio Studio'),
+          actions: [
+            if (_audioTab == 0)
+              IconButton(
+                tooltip: 'Import audio',
+                onPressed: _isUploadingAudio ? null : () => unawaited(_pickAndUploadAudio()),
+                icon: _isUploadingAudio
+                    ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                    : const Icon(Icons.add),
               ),
-            ),
+          ],
+          bottom: TabBar(
+            onTap: (i) => setState(() => _audioTab = i),
+            tabs: const [
+              Tab(text: 'Music'),
+              Tab(text: 'Voice Synthesis'),
+            ],
           ),
-          const VerticalDivider(width: 1),
-          Expanded(
-            child: ListView(
+        ),
+        body: TabBarView(
+          physics: const NeverScrollableScrollPhysics(),
+          children: [
+            // ── Music tab ──────────────────────────────────────────────────
+            ListView(
               padding: const EdgeInsets.all(12),
               children: [
                 MusicPanel(
@@ -4013,8 +4044,130 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
                 ),
               ],
             ),
-          ),
-        ],
+            // ── Voice Synthesis tab ────────────────────────────────────────
+            ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                // TEST warning banner
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF1A1200),
+                    border: Border.all(color: Colors.orangeAccent.withValues(alpha: 0.5)),
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: const Row(
+                    children: [
+                      Icon(Icons.warning_amber_rounded, size: 14, color: Colors.orangeAccent),
+                      SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          'TEST — Uses unofficial Microsoft Edge TTS API (free, no key). '
+                          'Not licensed for monetised uploads. For final release, use a licensed TTS.',
+                          style: TextStyle(fontSize: 11, color: Colors.orangeAccent, height: 1.4),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 14),
+                const Text('Voice', style: TextStyle(fontSize: 11, color: Colors.white54)),
+                const SizedBox(height: 4),
+                DropdownButtonFormField<String>(
+                  value: _voiceId,
+                  dropdownColor: const Color(0xFF1E1E2A),
+                  style: const TextStyle(fontSize: 12, color: Colors.white),
+                  decoration: InputDecoration(
+                    isDense: true,
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                    enabledBorder: OutlineInputBorder(
+                      borderSide: BorderSide(color: Colors.white.withValues(alpha: 0.15)),
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                    focusedBorder: OutlineInputBorder(
+                      borderSide: const BorderSide(color: Color(0xFFCFB25A)),
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                  ),
+                  items: _voiceOptions.map((v) => DropdownMenuItem(
+                    value: v['id'],
+                    child: Text(v['label']!),
+                  )).toList(),
+                  onChanged: (v) { if (v != null) setState(() => _voiceId = v); },
+                ),
+                const SizedBox(height: 12),
+                const Text('Text to speak', style: TextStyle(fontSize: 11, color: Colors.white54)),
+                const SizedBox(height: 4),
+                TextField(
+                  controller: _voiceTextController,
+                  maxLines: 5,
+                  style: const TextStyle(fontSize: 12, color: Colors.white),
+                  decoration: InputDecoration(
+                    hintText: 'Enter text here…',
+                    hintStyle: const TextStyle(fontSize: 12, color: Colors.white38),
+                    isDense: true,
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                    enabledBorder: OutlineInputBorder(
+                      borderSide: BorderSide(color: Colors.white.withValues(alpha: 0.15)),
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                    focusedBorder: OutlineInputBorder(
+                      borderSide: const BorderSide(color: Color(0xFFCFB25A)),
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                FilledButton.icon(
+                  icon: _voiceSynthesising
+                      ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.black))
+                      : const Icon(Icons.record_voice_over, size: 16),
+                  label: Text(_voiceSynthesising ? 'Generating…' : 'Generate Voice'),
+                  onPressed: _voiceSynthesising ? null : _synthesiseVoice,
+                  style: FilledButton.styleFrom(
+                    backgroundColor: const Color(0xFFCFB25A),
+                    foregroundColor: Colors.black87,
+                    minimumSize: const Size(140, 36),
+                  ),
+                ),
+                if (_voiceError != null) ...[
+                  const SizedBox(height: 8),
+                  Text(_voiceError!, style: const TextStyle(fontSize: 11, color: Color(0xFFEF5350))),
+                ],
+                if (_voiceResultUrl != null) ...[
+                  const SizedBox(height: 12),
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF0A1A0A),
+                      border: Border.all(color: const Color(0xFF1A4A1A)),
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(Icons.check_circle_outline, size: 14, color: Color(0xFF66BB6A)),
+                        const SizedBox(width: 6),
+                        const Expanded(
+                          child: Text('Voice generated!', style: TextStyle(fontSize: 11, color: Color(0xFF66BB6A))),
+                        ),
+                        TextButton.icon(
+                          icon: const Icon(Icons.download, size: 13),
+                          label: const Text('Download MP3', style: TextStyle(fontSize: 11)),
+                          onPressed: () => launchUrl(Uri.parse(_voiceResultUrl!), mode: LaunchMode.externalApplication),
+                          style: TextButton.styleFrom(
+                            foregroundColor: const Color(0xFF66BB6A),
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                            minimumSize: Size.zero,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }

@@ -1038,25 +1038,47 @@ class _StudioShellState extends State<StudioShell> {
   void _saveProjectAs() {
     MovieBrainHub.instance.saveProjectCallback?.call(saveAs: true);
   }
-  void _importMedia() {}
-  void _importAudio() {}
-  void _importImages() {}
+  void _importMedia() {
+    _switchModule(WorkspaceModule.media);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      MovieBrainHub.instance.importMediaCallback?.call();
+    });
+  }
+
+  void _importAudio() {
+    _switchModule(WorkspaceModule.audio);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      MovieBrainHub.instance.importAudioCallback?.call();
+    });
+  }
+
+  void _importImages() {
+    _switchModule(WorkspaceModule.media);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      MovieBrainHub.instance.importMediaCallback?.call();
+    });
+  }
   void _manageProxies() {}
   void _projectSettings() {}
   void _renderSettings() {}
-  void _exportMovie() {}
-  void _exportAudio() {}
-  void _openScriptEditor() {}
-  void _openShotList() {}
-  void _openCastList() {}
+  void _exportMovie() {
+    _switchModule(WorkspaceModule.editor);
+  }
+
+  void _exportAudio() {
+    _switchModule(WorkspaceModule.audio);
+  }
+  void _openScriptEditor() { _switchModule(WorkspaceModule.story); }
+  void _openShotList() { _switchModule(WorkspaceModule.makeFilm); }
+  void _openCastList() { _switchModule(WorkspaceModule.characters); }
   void _openStoryboard() {}
   void _focusTimeline() {}
   void _focusPreview() {}
   void _trimMode() {}
   void _bladeTool() {}
   void _selectionTool() {}
-  void _openMixer() {}
-  void _openVoiceover() {}
+  void _openMixer() { _switchModule(WorkspaceModule.audio); }
+  void _openVoiceover() { _switchModule(WorkspaceModule.audio); }
   void _openTransitions() {}
   void _openColorGrading() {}
   void _openTitles() {}
