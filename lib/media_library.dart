@@ -2613,13 +2613,57 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
             TextField(
               key: const Key('movieBrainInput'),
               controller: _movieBrainController,
+              minLines: 2,
+              maxLines: 4,
+              style: const TextStyle(fontSize: 14, color: Colors.white),
               decoration: InputDecoration(
-                hintText:
-                    'e.g. "Remove the last clip and save my movie" or '
-                    '"Split clip 2 at 4 seconds"',
-                isDense: true,
+                hintText: 'e.g. "Make it stunning" or "Remove the last clip"',
+                hintStyle: const TextStyle(color: Colors.white38, fontSize: 13),
+                isDense: false,
+                contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                filled: true,
+                fillColor: Colors.white.withValues(alpha: 0.06),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(8),
+                  borderSide: BorderSide(color: Colors.white.withValues(alpha: 0.15)),
+                ),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(8),
+                  borderSide: BorderSide(color: Colors.white.withValues(alpha: 0.15)),
+                ),
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(8),
+                  borderSide: const BorderSide(color: Color(0xFFCFB25A), width: 1.5),
+                ),
               ),
               onSubmitted: (_) => _runMovieBrain(),
+            ),
+            const SizedBox(height: 8),
+            // Quick action chips
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final chip in [
+                  'Make it stunning',
+                  'Add music',
+                  'Add subtitles',
+                  'Export movie',
+                  'Add fade',
+                  'Undo',
+                ])
+                  ActionChip(
+                    label: Text(chip, style: const TextStyle(fontSize: 11)),
+                    padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 0),
+                    visualDensity: VisualDensity.compact,
+                    onPressed: (isExecuting || isThinking || pending)
+                        ? null
+                        : () {
+                            _movieBrainController.text = chip;
+                            _runMovieBrain();
+                          },
+                  ),
+              ],
             ),
             const SizedBox(height: 10),
             Wrap(
@@ -3669,7 +3713,7 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
                     const Padding(
                       padding: EdgeInsets.symmetric(vertical: 22),
                       child: Text(
-                        'Add clips from the Media Library to build your sequence.',
+                        'Add clips from the Media Library (left panel) to build your sequence. Or tell Movie Brain: "Add all clips to timeline"',
                       ),
                     )
                   else
@@ -4874,17 +4918,32 @@ class _EmptyLibrary extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const Center(
+    return Center(
       child: Padding(
-        padding: EdgeInsets.all(24),
+        padding: const EdgeInsets.all(32),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.video_library_outlined, size: 52),
-            SizedBox(height: 12),
-            Text('No videos imported yet'),
-            SizedBox(height: 6),
-            Text('Use “Import video” to add a clip to this library.'),
+            Icon(Icons.video_library_outlined, size: 64,
+                color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.6)),
+            const SizedBox(height: 16),
+            Text(
+              'No videos yet',
+              style: TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.bold,
+                color: Colors.white.withValues(alpha: 0.85),
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'Tap "Import video" at the bottom to add your clips.',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 13, color: Colors.white54),
+            ),
+            const SizedBox(height: 20),
+            Icon(Icons.arrow_downward,
+                color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.5), size: 28),
           ],
         ),
       ),

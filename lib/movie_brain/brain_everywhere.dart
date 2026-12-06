@@ -394,13 +394,57 @@ class _MovieBrainPanelBodyState extends State<MovieBrainPanelBody> {
                         TextField(
                           key: const Key('globalBrainInput'),
                           controller: _input,
-                          minLines: 1,
-                          maxLines: 3,
-                          decoration: const InputDecoration(
-                            hintText: 'e.g. "Add the piano music quietly and fade out at the end"',
-                            isDense: true,
+                          minLines: 2,
+                          maxLines: 5,
+                          style: const TextStyle(fontSize: 14, color: Colors.white),
+                          decoration: InputDecoration(
+                            hintText: 'Tell Movie Brain what to do…',
+                            hintStyle: const TextStyle(color: Colors.white38, fontSize: 13),
+                            isDense: false,
+                            contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                            filled: true,
+                            fillColor: Colors.white.withValues(alpha: 0.06),
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(8),
+                              borderSide: BorderSide(color: Colors.white.withValues(alpha: 0.15)),
+                            ),
+                            enabledBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(8),
+                              borderSide: BorderSide(color: Colors.white.withValues(alpha: 0.15)),
+                            ),
+                            focusedBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(8),
+                              borderSide: const BorderSide(color: Color(0xFFCFB25A), width: 1.5),
+                            ),
                           ),
                           onSubmitted: (_) => _execute(),
+                        ),
+                        const SizedBox(height: 8),
+                        // Quick action chips
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: [
+                            for (final chip in [
+                              'Make it stunning',
+                              'Add music',
+                              'Add subtitles',
+                              'Export movie',
+                              'Add fade',
+                              'Undo',
+                            ])
+                              ActionChip(
+                                label: Text(chip, style: const TextStyle(fontSize: 11)),
+                                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 0),
+                                visualDensity: VisualDensity.compact,
+                                onPressed: (hub.busy || plan != null)
+                                    ? null
+                                    : () {
+                                        _input.text = chip;
+                                        _execute();
+                                      },
+                              ),
+                          ],
                         ),
                         const SizedBox(height: 10),
                         Wrap(
