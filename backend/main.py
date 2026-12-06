@@ -1809,6 +1809,7 @@ class KaggleStartRequest(BaseModel):
 
 class KaggleFetchRequest(BaseModel):
     kernel_ref: str = Field(min_length=3, max_length=100)
+    pushed_at: str | None = Field(default=None, description="UTC ISO-8601 timestamp of the last push; used to block stale output.")
 
 
 @app.get("/render/kaggle/auth")
@@ -1835,7 +1836,7 @@ def kaggle_start(request: KaggleStartRequest):
         raise HTTPException(status_code=400, detail=str(exc)) from None
 
     try:
-        kernel_ref = kaggle_auto.push_kernel(data, request.title, len(request.shots))
+        kernel_ref, pushed_at = kaggle_auto.push_kernel(data, request.title, len(request.shots))
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None
     except Exception as exc:
@@ -1844,6 +1845,7 @@ def kaggle_start(request: KaggleStartRequest):
 
     return {
         "kernel_ref": kernel_ref,
+        "pushed_at": pushed_at,
         "package_id": package_id,
         "shot_count": len(request.shots),
     }
@@ -1880,7 +1882,9 @@ async def kaggle_fetch(request: KaggleFetchRequest):
     work = Path(tempfile.mkdtemp(prefix=".render-", dir=str(_temp_root())))
     try:
         try:
-            zip_path = kaggle_auto.fetch_output(request.kernel_ref, work)
+            zip_path = kaggle_auto.fetch_output(request.kernel_ref, work, request.pushed_at)
+        except kaggle_auto.StaleOutputError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from None
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from None
         except Exception as exc:

@@ -20,10 +20,15 @@ import os
 import shutil
 import tempfile
 import zipfile
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
 KERNEL_SLUG = "movie-studio-render"
+
+
+class StaleOutputError(ValueError):
+    """Raised when the fetched output zip predates the most recent kernel push."""
 # Minimum kaggle package version that is known to work reliably.
 MIN_KAGGLE_VERSION = "1.5.12"
 
@@ -227,12 +232,50 @@ def _get_api():
 # ---------------------------------------------------------------------------
 
 
-def push_kernel(package_zip_bytes: bytes, title: str, shot_count: int) -> str:
+def _check_output_freshness(zip_path: Path, pushed_at_iso: str) -> None:
+    """Raise StaleOutputError if the zip's newest entry predates the push.
+
+    Assumes zip entry timestamps are UTC (standard on Linux/Kaggle). Allows
+    2 minutes of clock-drift grace so a push at T and a Kaggle clock slightly
+    behind T still passes when the output was genuinely produced after T.
+    """
+    try:
+        push_ts = datetime.fromisoformat(pushed_at_iso.replace("Z", "+00:00"))
+    except ValueError:
+        return  # unparseable timestamp — skip the check rather than block
+
+    max_entry_dt: datetime | None = None
+    with zipfile.ZipFile(zip_path) as zf:
+        for info in zf.infolist():
+            if info.date_time[0] < 1980:
+                continue  # dummy/unset timestamp
+            dt = datetime(*info.date_time, tzinfo=timezone.utc)
+            if max_entry_dt is None or dt > max_entry_dt:
+                max_entry_dt = dt
+
+    if max_entry_dt is None:
+        return  # no datable entries — skip
+
+    # 2-minute grace for Kaggle/laptop clock skew and queue startup time.
+    if max_entry_dt < push_ts - timedelta(minutes=2):
+        raise StaleOutputError(
+            "blocked: output is from an older run — "
+            "the newest file in the zip predates this render push "
+            f"({max_entry_dt.strftime('%H:%M:%S')} UTC vs push at "
+            f"{push_ts.strftime('%H:%M:%S')} UTC). "
+            "Wait for the new render to complete before importing."
+        )
+
+
+def push_kernel(package_zip_bytes: bytes, title: str, shot_count: int) -> tuple[str, str]:
     """Build a kernel folder from the render package zip and push it to Kaggle.
 
-    Returns the kernel_ref string (e.g. "username/movie-studio-render").
+    Returns (kernel_ref, pushed_at_iso) where pushed_at_iso is a UTC ISO-8601
+    timestamp recorded just before the push call. Use pushed_at_iso with
+    fetch_output() to detect stale output from earlier runs.
     Raises ValueError with a user-facing message on failure.
     """
+    pushed_at = datetime.now(tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     api, username = _get_api()
     kernel_ref = f"{username}/{KERNEL_SLUG}"
 
@@ -286,7 +329,7 @@ def push_kernel(package_zip_bytes: bytes, title: str, shot_count: int) -> str:
                 ) from None
             raise ValueError(f"Kaggle push failed: {msg}") from None
 
-    return kernel_ref
+    return kernel_ref, pushed_at
 
 
 # ---------------------------------------------------------------------------
@@ -399,9 +442,16 @@ def get_status(kernel_ref: str) -> dict[str, Any]:
 # ---------------------------------------------------------------------------
 
 
-def fetch_output(kernel_ref: str, dest_dir: Path) -> Path:
+def fetch_output(
+    kernel_ref: str,
+    dest_dir: Path,
+    pushed_at: str | None = None,
+) -> Path:
     """Download the kernel output zip file into dest_dir and return its path.
 
+    If pushed_at (UTC ISO-8601) is supplied, the zip's newest entry timestamp is
+    compared against it. Raise StaleOutputError when the output predates the push
+    by more than 2 minutes (clock-drift grace).
     Raises ValueError with a user-facing message if the kernel has no zip output.
     """
     api, _ = _get_api()
@@ -418,6 +468,8 @@ def fetch_output(kernel_ref: str, dest_dir: Path) -> Path:
                 dest = dest_dir / candidate.name
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(candidate, dest)
+                if pushed_at:
+                    _check_output_freshness(dest, pushed_at)
                 return dest
 
     raise ValueError(

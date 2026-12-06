@@ -261,11 +261,18 @@ class _MakeFilmScreenState extends State<MakeFilmScreen> {
   bool? _kaggleAuthFound;
   String? _kaggleAuthMethod;
   String? _kaggleAuthInstructions;
+  /// True while the auth HTTP call is in flight; does NOT change _kaggleState
+  /// so loaded shots and pasted text remain visible throughout the check.
+  bool _checkingAuth = false;
 
   /// Current kernel ref (may come from widget.status or from a fresh start).
   String? _kaggleKernelRef;
 
-  /// Status: idle / checking-auth / starting / queued / running / complete / error
+  /// UTC ISO-8601 timestamp recorded just before the last push_kernel call.
+  /// Sent to /render/kaggle/fetch so stale output is detected and blocked.
+  String? _kagglePushedAt;
+
+  /// Status: idle / starting / queued / running / complete / error / imported
   String _kaggleState = 'idle';
   String? _kaggleMessage;
 
@@ -328,24 +335,28 @@ class _MakeFilmScreenState extends State<MakeFilmScreen> {
   }
 
   Future<void> _checkKaggleAuth() async {
-    setState(() => _kaggleState = 'checking-auth');
+    // Keep _kaggleState unchanged so loaded shots and pasted text stay visible.
+    setState(() => _checkingAuth = true);
     try {
       final resp = await http
           .get(ApiConfig.kaggleAuthUri)
           .timeout(const Duration(seconds: 10));
       if (!mounted) return;
       final data = jsonDecode(resp.body) as Map<String, dynamic>;
+      final found = data['found'] as bool? ?? false;
       setState(() {
-        _kaggleAuthFound = data['found'] as bool? ?? false;
+        _kaggleAuthFound = found;
         _kaggleAuthMethod = data['method'] as String?;
         _kaggleAuthInstructions = data['instructions'] as String?;
-        _kaggleState = _kaggleAuthFound! ? 'auth-ok' : 'auth-missing';
+        _checkingAuth = false;
+        // Advance to auth-ok only on success; idle stays idle on failure.
+        if (found) _kaggleState = 'auth-ok';
       });
     } catch (e) {
       if (!mounted) return;
       setState(() {
         _kaggleAuthFound = false;
-        _kaggleState = 'error';
+        _checkingAuth = false;
         _kaggleMessage = 'Could not reach backend: $e';
       });
     }
@@ -397,6 +408,7 @@ class _MakeFilmScreenState extends State<MakeFilmScreen> {
       }
       setState(() {
         _kaggleKernelRef = ref;
+        _kagglePushedAt = data['pushed_at'] as String?;
         _kaggleState = 'queued';
         _kaggleMessage = null;
       });
@@ -455,14 +467,25 @@ class _MakeFilmScreenState extends State<MakeFilmScreen> {
       _kaggleMessage = null;
     });
     try {
+      final fetchBody = <String, dynamic>{'kernel_ref': ref};
+      if (_kagglePushedAt != null) fetchBody['pushed_at'] = _kagglePushedAt;
       final resp = await http
           .post(
             ApiConfig.kaggleFetchUri,
             headers: const {'Content-Type': 'application/json'},
-            body: jsonEncode({'kernel_ref': ref}),
+            body: jsonEncode(fetchBody),
           )
           .timeout(const Duration(minutes: 10));
       if (!mounted) return;
+      if (resp.statusCode == 409) {
+        // Output is from an older run — block import, show explanation.
+        final detail = _extractDetail(resp.body);
+        setState(() {
+          _kaggleState = 'error';
+          _kaggleMessage = detail ?? 'blocked: output is from an older run';
+        });
+        return;
+      }
       if (resp.statusCode != 200) {
         final detail = _extractDetail(resp.body);
         setState(() {
@@ -885,7 +908,7 @@ class _MakeFilmScreenState extends State<MakeFilmScreen> {
                 style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Colors.white),
               ),
               const Spacer(),
-              if (_kaggleState == 'queued' || _kaggleState == 'running' || _kaggleState == 'starting')
+              if (_checkingAuth || _kaggleState == 'queued' || _kaggleState == 'running' || _kaggleState == 'starting')
                 const SizedBox(
                   width: 12,
                   height: 12,
@@ -904,11 +927,6 @@ class _MakeFilmScreenState extends State<MakeFilmScreen> {
     switch (_kaggleState) {
       case 'idle':
         return _kaggleIdleView();
-      case 'checking-auth':
-        return const Text('Checking Kaggle credentials…',
-            style: TextStyle(fontSize: 11, color: _muted));
-      case 'auth-missing':
-        return _kaggleAuthMissingView();
       case 'auth-ok':
         return _kaggleAuthOkView();
       case 'starting':
@@ -975,18 +993,52 @@ class _MakeFilmScreenState extends State<MakeFilmScreen> {
         const SizedBox(height: 8),
         _buildPasteShotsBox(),
         const SizedBox(height: 8),
-        OutlinedButton.icon(
-          icon: const Icon(Icons.vpn_key_outlined, size: 13),
-          label: const Text('Check Kaggle credentials', style: TextStyle(fontSize: 11)),
-          onPressed: _checkKaggleAuth,
-          style: OutlinedButton.styleFrom(
-            foregroundColor: Colors.white70,
-            side: const BorderSide(color: Color(0xFF2A2A34)),
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-            minimumSize: Size.zero,
-            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        if (_checkingAuth)
+          const Row(
+            children: [
+              SizedBox(
+                width: 11,
+                height: 11,
+                child: CircularProgressIndicator(strokeWidth: 1.5, color: _muted),
+              ),
+              SizedBox(width: 6),
+              Text('Checking Kaggle credentials…', style: TextStyle(fontSize: 11, color: _muted)),
+            ],
+          )
+        else if (_kaggleAuthFound == false) ...[
+          const Text('No Kaggle credentials found.',
+              style: TextStyle(fontSize: 11, color: Colors.orangeAccent)),
+          if (_kaggleAuthInstructions != null) ...[
+            const SizedBox(height: 4),
+            Text(_kaggleAuthInstructions!,
+                style: const TextStyle(fontSize: 10, color: _muted, height: 1.4)),
+          ],
+          const SizedBox(height: 6),
+          OutlinedButton.icon(
+            icon: const Icon(Icons.refresh, size: 13),
+            label: const Text('Re-check', style: TextStyle(fontSize: 11)),
+            onPressed: _checkKaggleAuth,
+            style: OutlinedButton.styleFrom(
+              foregroundColor: Colors.white70,
+              side: const BorderSide(color: Color(0xFF2A2A34)),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              minimumSize: Size.zero,
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
           ),
-        ),
+        ] else
+          OutlinedButton.icon(
+            icon: const Icon(Icons.vpn_key_outlined, size: 13),
+            label: const Text('Check Kaggle credentials', style: TextStyle(fontSize: 11)),
+            onPressed: _checkKaggleAuth,
+            style: OutlinedButton.styleFrom(
+              foregroundColor: Colors.white70,
+              side: const BorderSide(color: Color(0xFF2A2A34)),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              minimumSize: Size.zero,
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
+          ),
         const SizedBox(height: 10),
         _buildResumePanel(),
       ],
@@ -1100,32 +1152,6 @@ class _MakeFilmScreenState extends State<MakeFilmScreen> {
     );
   }
 
-  Widget _kaggleAuthMissingView() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const Text('No Kaggle credentials found.',
-            style: TextStyle(fontSize: 11, color: Colors.orangeAccent)),
-        const SizedBox(height: 4),
-        if (_kaggleAuthInstructions != null)
-          Text(_kaggleAuthInstructions!,
-              style: const TextStyle(fontSize: 10, color: _muted, height: 1.4)),
-        const SizedBox(height: 8),
-        OutlinedButton.icon(
-          icon: const Icon(Icons.refresh, size: 13),
-          label: const Text('Re-check', style: TextStyle(fontSize: 11)),
-          onPressed: _checkKaggleAuth,
-          style: OutlinedButton.styleFrom(
-            foregroundColor: Colors.white70,
-            side: const BorderSide(color: Color(0xFF2A2A34)),
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-            minimumSize: Size.zero,
-            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-          ),
-        ),
-      ],
-    );
-  }
 
   Widget _kaggleAuthOkView() {
     final shots = _effectiveShotList;
@@ -1136,9 +1162,11 @@ class _MakeFilmScreenState extends State<MakeFilmScreen> {
           children: [
             const Icon(Icons.check_circle_outline, size: 13, color: _green),
             const SizedBox(width: 4),
-            Text(
-              'Credentials found${_kaggleAuthMethod != null ? " via $_kaggleAuthMethod" : ""}.',
-              style: const TextStyle(fontSize: 11, color: _green),
+            Flexible(
+              child: Text(
+                'Credentials found${_kaggleAuthMethod != null ? " via $_kaggleAuthMethod" : ""}.',
+                style: const TextStyle(fontSize: 11, color: _green),
+              ),
             ),
           ],
         ),
@@ -1176,7 +1204,12 @@ class _MakeFilmScreenState extends State<MakeFilmScreen> {
             ),
             child: const Text('Load 1 test shot', style: TextStyle(fontSize: 11)),
           ),
-        ] else
+        ] else ...[
+          // Show first 100 chars of each shot so the user can verify what will run.
+          const Text('Shots to render:', style: TextStyle(fontSize: 10, color: _muted)),
+          const SizedBox(height: 4),
+          ...shots.map(_buildShotPreviewRow),
+          const SizedBox(height: 8),
           FilledButton.icon(
             icon: const Icon(Icons.rocket_launch_outlined, size: 13),
             label: Text(
@@ -1192,7 +1225,24 @@ class _MakeFilmScreenState extends State<MakeFilmScreen> {
               tapTargetSize: MaterialTapTargetSize.shrinkWrap,
             ),
           ),
+        ],
       ],
+    );
+  }
+
+  Widget _buildShotPreviewRow(Map<String, dynamic> shot) {
+    final num = shot['number'] as int? ?? 0;
+    final desc = (shot['description'] as String? ?? '').trim();
+    final preview = desc.length > 100 ? '${desc.substring(0, 100)}…' : desc;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 2),
+      child: Text(
+        '$num. $preview',
+        key: Key('shotPreview_$num'),
+        style: const TextStyle(fontSize: 10, color: Colors.white54),
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
+      ),
     );
   }
 

@@ -312,13 +312,24 @@ class TestKaggleStartEndpoint(unittest.TestCase):
     }
 
     def test_start_success(self):
-        with patch("main.kaggle_auto.push_kernel", return_value="alice/movie-studio-render"):
+        with patch("main.kaggle_auto.push_kernel",
+                   return_value=("alice/movie-studio-render", "2026-12-06T10:00:00Z")):
             resp = client.post("/render/kaggle/start", json=self._start_body)
         self.assertEqual(resp.status_code, 201)
         data = resp.json()
         self.assertEqual(data["kernel_ref"], "alice/movie-studio-render")
         self.assertIn("package_id", data)
         self.assertEqual(data["shot_count"], 1)
+
+    def test_start_returns_pushed_at(self):
+        """POST /render/kaggle/start must return pushed_at so the client can detect stale output."""
+        with patch("main.kaggle_auto.push_kernel",
+                   return_value=("alice/movie-studio-render", "2026-12-06T10:00:00Z")):
+            resp = client.post("/render/kaggle/start", json=self._start_body)
+        self.assertEqual(resp.status_code, 201)
+        data = resp.json()
+        self.assertIn("pushed_at", data)
+        self.assertEqual(data["pushed_at"], "2026-12-06T10:00:00Z")
 
     def test_start_kaggle_error_surfaced(self):
         with patch("main.kaggle_auto.push_kernel", side_effect=ValueError("phone verification required")):
@@ -444,6 +455,134 @@ class TestStatusStr(unittest.TestCase):
         self.assertEqual(kaggle_auto._status_str(FakeStatus.RUNNING), "running")
         self.assertEqual(kaggle_auto._status_str(FakeStatus.COMPLETE), "complete")
         self.assertEqual(kaggle_auto._status_str(FakeStatus.ERROR), "error")
+
+
+class TestPushKernelReturnsPushedAt(unittest.TestCase):
+    """push_kernel must return a (kernel_ref, pushed_at) tuple."""
+
+    def test_return_type_is_tuple_of_two_strings(self):
+        mock_api = MagicMock()
+        mock_api.kernels_push.return_value = None
+        with (
+            patch("kaggle_auto._get_api", return_value=(mock_api, "alice")),
+            tempfile.TemporaryDirectory() as _tmp,
+        ):
+            result = kaggle_auto.push_kernel(_make_package_zip(), "Test", 1)
+        self.assertIsInstance(result, tuple)
+        self.assertEqual(len(result), 2)
+        ref, pushed_at = result
+        self.assertEqual(ref, "alice/movie-studio-render")
+        # pushed_at must be a valid UTC ISO string
+        from datetime import datetime, timezone
+        dt = datetime.fromisoformat(pushed_at.replace("Z", "+00:00"))
+        self.assertEqual(dt.tzinfo, timezone.utc)
+
+
+class TestCheckOutputFreshness(unittest.TestCase):
+    """Unit tests for _check_output_freshness."""
+
+    def _make_zip_with_mtime(self, dt_tuple: tuple) -> Path:
+        """Write a zip with one entry whose date_time == dt_tuple to a temp file."""
+        import zipfile as _zf
+        tmp = Path(tempfile.mkdtemp())
+        zp = tmp / "test.zip"
+        with _zf.ZipFile(zp, "w") as z:
+            info = _zf.ZipInfo("manifest.json", date_time=dt_tuple)
+            z.writestr(info, '{"ok": true}')
+        return zp
+
+    def test_fresh_zip_passes(self):
+        """A zip entry newer than pushed_at should not raise."""
+        from datetime import datetime, timezone
+        # zip entry at 10:30, pushed_at at 10:00 — fresh
+        pushed_at = "2026-12-06T10:00:00Z"
+        dt = (2026, 12, 6, 10, 30, 0)
+        zp = self._make_zip_with_mtime(dt)
+        kaggle_auto._check_output_freshness(zp, pushed_at)  # should not raise
+
+    def test_stale_zip_raises(self):
+        """A zip entry more than 2 min older than pushed_at must raise StaleOutputError."""
+        pushed_at = "2026-12-06T10:00:00Z"
+        dt = (2026, 12, 6, 9, 30, 0)   # 30 minutes before push
+        zp = self._make_zip_with_mtime(dt)
+        with self.assertRaises(kaggle_auto.StaleOutputError) as ctx:
+            kaggle_auto._check_output_freshness(zp, pushed_at)
+        self.assertIn("blocked", str(ctx.exception).lower())
+        self.assertIn("older run", str(ctx.exception).lower())
+
+    def test_within_grace_period_passes(self):
+        """A zip entry within 2 minutes of pushed_at is accepted (clock drift)."""
+        pushed_at = "2026-12-06T10:00:00Z"
+        dt = (2026, 12, 6, 9, 59, 30)  # 30 s before push — within 2-min grace
+        zp = self._make_zip_with_mtime(dt)
+        kaggle_auto._check_output_freshness(zp, pushed_at)  # should not raise
+
+    def test_unparseable_pushed_at_skips_check(self):
+        """An unparseable pushed_at must be silently ignored (no crash, no block)."""
+        pushed_at = "not-a-timestamp"
+        dt = (2020, 1, 1, 0, 0, 0)
+        zp = self._make_zip_with_mtime(dt)
+        kaggle_auto._check_output_freshness(zp, pushed_at)  # should not raise
+
+
+class TestKaggleFetchStaleEndpoint(unittest.TestCase):
+    """POST /render/kaggle/fetch must return 409 when output predates the push."""
+
+    def _make_stale_render_zip(self) -> bytes:
+        """Render zip whose entries are dated 2026-12-05 (older than push date)."""
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as zf:
+            shots = [{"number": 1, "file": "shots/shot_001.mp4", "seconds": 3.0, "prompt": ""}]
+            manifest = {
+                "format": "movie-studio-render/1",
+                "package_id": "old", "title": "Old",
+                "model": "dry-run", "dry_run": True, "shots": shots,
+            }
+            info = zipfile.ZipInfo("manifest.json", date_time=(2026, 12, 5, 8, 0, 0))
+            zf.writestr(info, json.dumps(manifest))
+            info2 = zipfile.ZipInfo("shots/shot_001.mp4", date_time=(2026, 12, 5, 8, 0, 0))
+            zf.writestr(info2, b"\x00\x00\x00\x1cftypisom\x00\x00\x02\x00isomiso2avc1mp41")
+        return buf.getvalue()
+
+    def test_fetch_stale_output_returns_409(self):
+        """When the zip predates pushed_at, the endpoint returns 409 with a 'blocked' message."""
+        stale_zip = self._make_stale_render_zip()
+
+        def _side_effect(kernel_ref: str, dest_dir, pushed_at=None):
+            dest = Path(dest_dir) / "out.zip"
+            dest.write_bytes(stale_zip)
+            if pushed_at:
+                kaggle_auto._check_output_freshness(dest, pushed_at)
+            return dest
+
+        with (
+            patch("main._media_engine_path", return_value=Path("/usr/bin/ffprobe")),
+            patch("main.kaggle_auto.fetch_output", side_effect=_side_effect),
+        ):
+            resp = client.post(
+                "/render/kaggle/fetch",
+                json={
+                    "kernel_ref": "alice/movie-studio-render",
+                    "pushed_at": "2026-12-06T10:00:00Z",
+                },
+            )
+        self.assertEqual(resp.status_code, 409)
+        self.assertIn("blocked", resp.json()["detail"].lower())
+
+    def test_fetch_without_pushed_at_accepts_any_zip(self):
+        """When pushed_at is omitted, no staleness check runs and import succeeds."""
+        with (
+            patch("main._media_engine_path", return_value=Path("/usr/bin/ffprobe")),
+            patch("main.kaggle_auto.fetch_output",
+                  side_effect=ValueError("No .zip in output")),
+        ):
+            resp = client.post(
+                "/render/kaggle/fetch",
+                json={"kernel_ref": "alice/movie-studio-render"},
+            )
+        # 422 means fetch_output raised ValueError — not a staleness block
+        self.assertEqual(resp.status_code, 422)
+        self.assertNotEqual(resp.status_code, 409)
 
 
 class TestKaggleApiSignatures(unittest.TestCase):
