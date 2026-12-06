@@ -3222,3 +3222,53 @@ def download_srt(file_id: str):
     if not path.is_file():
         raise HTTPException(status_code=404, detail="Subtitle file not found.")
     return FileResponse(path, media_type="application/x-subrip", filename="MovieStudio-subtitles.srt")
+
+
+# ── Voice synthesis (voice-stage1) ───────────────────────────────────────────
+
+_DEFAULT_VOICE_ID = "en-US-AriaNeural"
+
+
+class VoiceRequest(BaseModel):
+    text: str = Field(min_length=1, max_length=2000)
+    voice_id: str = _DEFAULT_VOICE_ID
+    rate: str = "+0%"
+    pitch: str = "+0Hz"
+
+
+@app.get("/voice/voices")
+def list_voices():
+    """Return available TTS voices (no network call)."""
+    from . import voice as _voice
+    return {"voices": _voice.list_voices()}
+
+
+@app.post("/voice/synthesise", status_code=201)
+async def synthesise_voice(request: VoiceRequest):
+    """Synthesise text → MP3 via Edge TTS. Returns a streaming audio response."""
+    from . import voice as _voice
+    try:
+        path = await _voice.synthesise_edge(
+            text=request.text,
+            voice=request.voice_id,
+            rate=request.rate,
+            pitch=request.pitch,
+        )
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc))
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"TTS failed: {exc}")
+    file_id = path.stem  # sha256 hash used as ID
+    return {"id": file_id, "download_url": f"/voice/audio/{file_id}"}
+
+
+@app.get("/voice/audio/{file_id}")
+def get_voice_audio(file_id: str):
+    """Stream synthesised MP3 by ID."""
+    if not re.fullmatch(r"[0-9a-f]{64}", file_id):
+        raise HTTPException(status_code=404, detail="Voice file not found.")
+    from . import voice as _voice
+    path = _voice.VOICE_CACHE_DIR / f"{file_id}.mp3"
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="Voice file not found.")
+    return FileResponse(path, media_type="audio/mpeg", filename="voice.mp3")

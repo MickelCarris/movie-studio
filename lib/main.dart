@@ -276,10 +276,81 @@ class _StudioShellState extends State<StudioShell> {
         children: [
           _buildTopMenuBar(),
           _buildWorkspaceToolbar(),
+          _buildKaggleBanner(),
           Expanded(child: _buildActiveWorkspace()),
           _buildStatusBar(),
         ],
       ),
+    );
+  }
+
+  // ── Global Kaggle render status banner ────────────────────────────────────
+  Widget _buildKaggleBanner() {
+    return ListenableBuilder(
+      listenable: MovieBrainHub.instance,
+      builder: (context, _) {
+        final ref = MovieBrainHub.instance.kaggleKernelRef;
+        final status = MovieBrainHub.instance.kaggleRenderStatus;
+        if (ref == null || status == null) return const SizedBox.shrink();
+        if (status == 'imported') return const SizedBox.shrink();
+
+        final (Color bg, Color fg, IconData icon, String label) = switch (status) {
+          'queued'   => (const Color(0xFF1A1A2E), const Color(0xFFB0B0CC), Icons.hourglass_top_rounded,       'Kaggle: queued — waiting for GPU…'),
+          'running'  => (const Color(0xFF0A1A0A), const Color(0xFF66BB6A), Icons.sync_rounded,                'Kaggle: rendering…'),
+          'complete' => (const Color(0xFF0A1A0A), const Color(0xFF66BB6A), Icons.check_circle_outline_rounded,'Kaggle: render done — importing clips…'),
+          'fetching' => (const Color(0xFF0A1A0A), const Color(0xFF66BB6A), Icons.download_rounded,            'Kaggle: downloading clips…'),
+          'error'    => (const Color(0xFF1A0A0A), const Color(0xFFEF5350), Icons.error_outline_rounded,       'Kaggle: render error'),
+          _          => (const Color(0xFF1A1A2E), const Color(0xFFB0B0CC), Icons.cloud_outlined,              'Kaggle: $status'),
+        };
+
+        return Material(
+          color: bg,
+          child: InkWell(
+            onTap: () => _switchModule(WorkspaceModule.makeFilm),
+            child: Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+              decoration: BoxDecoration(
+                border: Border(bottom: BorderSide(color: fg.withValues(alpha: 0.3))),
+              ),
+              child: Row(
+                children: [
+                  if (status == 'running' || status == 'fetching')
+                    SizedBox(
+                      width: 12, height: 12,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 1.5, color: fg,
+                      ),
+                    )
+                  else
+                    Icon(icon, size: 13, color: fg),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(label,
+                      style: TextStyle(fontSize: 11, color: fg),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  Text(
+                    ref.split('/').last,
+                    style: TextStyle(fontSize: 10, color: fg.withValues(alpha: 0.6)),
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    'Tap to open Make Film →',
+                    style: TextStyle(fontSize: 10, color: fg.withValues(alpha: 0.5)),
+                  ),
+                  const SizedBox(width: 6),
+                  InkWell(
+                    onTap: MovieBrainHub.instance.clearKaggleStatus,
+                    child: Icon(Icons.close, size: 13, color: fg.withValues(alpha: 0.6)),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 

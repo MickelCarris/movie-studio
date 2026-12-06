@@ -69,6 +69,27 @@ class MovieBrainHub extends ChangeNotifier {
   /// Arguments: (kernelRef, status) where status is queued/running/complete/error.
   void Function(String kernelRef, String status)? kaggleStateCallback;
 
+  // ── Global Kaggle render status (shown as a banner on every screen) ────────
+  /// Kernel ref currently being rendered (null = no active render).
+  String? kaggleKernelRef;
+  /// Last known status: queued / running / complete / error / imported.
+  String? kaggleRenderStatus;
+
+  /// Call this from MakeFilmScreen instead of hub.kaggleStateCallback directly.
+  void setKaggleStatus(String kernelRef, String status) {
+    kaggleKernelRef = kernelRef;
+    kaggleRenderStatus = status;
+    kaggleStateCallback?.call(kernelRef, status);
+    notifyListeners();
+  }
+
+  /// Clear the banner (called after import or dismiss).
+  void clearKaggleStatus() {
+    kaggleKernelRef = null;
+    kaggleRenderStatus = null;
+    notifyListeners();
+  }
+
   /// Live Make Film step status, updated by the editor whenever its state
   /// changes (story, characters, timeline, render package).
   final ValueNotifier<Object?> makeFilmStatusNotifier = ValueNotifier(null);

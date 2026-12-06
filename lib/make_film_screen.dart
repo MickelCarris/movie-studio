@@ -487,7 +487,7 @@ class _MakeFilmScreenState extends State<MakeFilmScreen> {
         _kaggleMessage = null;
       });
       widget.nav.onKaggleStateChange?.call(ref, 'queued');
-      MovieBrainHub.instance.kaggleStateCallback?.call(ref, 'queued');
+      MovieBrainHub.instance.setKaggleStatus(ref, 'queued');
       _startPolling();
     } on TimeoutException {
       if (!mounted) return;
@@ -528,7 +528,7 @@ class _MakeFilmScreenState extends State<MakeFilmScreen> {
         _lastPolled = now;
       });
       widget.nav.onKaggleStateChange?.call(ref, newStatus);
-      MovieBrainHub.instance.kaggleStateCallback?.call(ref, newStatus);
+      MovieBrainHub.instance.setKaggleStatus(ref, newStatus);
       if (newStatus == 'complete') {
         _stopPolling();
         await _fetchKaggleShots();
@@ -605,7 +605,7 @@ class _MakeFilmScreenState extends State<MakeFilmScreen> {
         if (logLines != null && logLines.isNotEmpty) _kaggleRunLog = logLines;
       });
       widget.nav.onKaggleStateChange?.call(ref, 'imported');
-      MovieBrainHub.instance.kaggleStateCallback?.call(ref, 'imported');
+      MovieBrainHub.instance.setKaggleStatus(ref, 'imported');
     } on TimeoutException {
       if (!mounted) return;
       setState(() {
@@ -676,7 +676,7 @@ class _MakeFilmScreenState extends State<MakeFilmScreen> {
       });
       if (_kaggleKernelRef != null) {
         widget.nav.onKaggleStateChange?.call(_kaggleKernelRef!, 'imported');
-        MovieBrainHub.instance.kaggleStateCallback?.call(_kaggleKernelRef!, 'imported');
+        MovieBrainHub.instance.setKaggleStatus(_kaggleKernelRef!, 'imported');
       }
     } on TimeoutException {
       if (!mounted) return;
@@ -710,7 +710,7 @@ class _MakeFilmScreenState extends State<MakeFilmScreen> {
       _kaggleMessage = null;
     });
     widget.nav.onKaggleStateChange?.call(ref, 'queued');
-    MovieBrainHub.instance.kaggleStateCallback?.call(ref, 'queued');
+    MovieBrainHub.instance.setKaggleStatus(ref, 'queued');
     _startPolling();
   }
 
