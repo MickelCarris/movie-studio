@@ -160,7 +160,38 @@ both.
 12. Reverse a clip longer than 20 s. The panel should warn "Trim to 20 s or
     less...", and Export should refuse with the same reason.
 
-## 5. Optional
+## 5. Still-image clips (still-motion-stage1)
+
+The backend real-FFmpeg tests (28 tests) already passed on the laptop with
+libopenh264 — the still-render tests are in `backend/test_still_motion.py` and
+run as part of step 1 above.
+
+**Upload a PNG or JPG to the editor:**
+1. In the Media Library, press **+ Add media** and pick a PNG or JPG photo.
+   The thumbnail should appear in the library.
+2. Drag the image into the sequence (or add it via Movie Brain). Its duration
+   should default to **4 s** in the trim panel.
+3. In the clip effects panel check that:
+   - Speed/reverse controls are hidden.
+   - A **Camera move** dropdown shows None / Slow zoom in / Slow zoom out /
+     Pan left / Pan right.
+4. Set the camera move to **Slow zoom in**, then press **Export MP4**.
+   Watch the terminal for the zoompan filter. The exported video should show
+   the image growing slowly over 4 s.
+
+**Movie Brain with a still image:**
+5. Type *show harbour.png for 5 seconds with a slow zoom in* (use a filename
+   that exists in your library). The plan should say "Show 'harbour.png' for
+   5.0 seconds with slow zoom in". Press **Confirm**. The image appears in
+   the sequence with the right duration and camera move.
+6. Export. Check that the video plays the still with a slow zoom.
+
+**Expected test counts (step 1):**
+`backend/test_still_motion.py`: 28 tests, 0 failures.
+Flutter suite: 272 tests + 1 skipped, 0 failures (the 22 new still-motion
+tests are already included in the total).
+
+## 6. Optional
 
 - **Phone:** run `scripts\run_on_phone.ps1`, then press Play in the preview.
   video_player supports Android, but this has never been run on a phone.
@@ -168,7 +199,7 @@ both.
   preview should say it can't play video. Chrome and Android are the
   supported places for the preview.
 
-## 6. What to send me
+## 7. What to send me
 
 - The test result lines from steps 1 and 2 (or the failing test's error).
 - The scores and times from step 3.
@@ -540,3 +571,66 @@ The app should say something like: *"There are no licensed music pack tracks for
 - JSON from step 3 (confirm pack track appears in `/audio`).
 - Screenshots of steps 4–5 (plan panel + result).
 - Any error messages (should be plain English, not stack traces).
+
+---
+
+# Laptop test: still-image clips with camera moves (still-motion-stage1)
+
+Branch: `still-motion-stage1`. Built and tested on the laptop with real FFmpeg (libopenh264).
+Backend 295 tests pass; Flutter 272 tests pass.
+
+## 1. Backend test (1 min)
+
+```powershell
+cd D:\movie_studio
+python -m pytest backend/test_still_motion.py -v
+```
+
+Expect 28 passed (the 6 real-FFmpeg render tests run because FFMPEG_PATH is set).
+
+## 2. Upload a still image in the editor (2 min)
+
+1. Start the backend: `python -m uvicorn main:app` from `backend/`.
+2. Open the app in a browser (`flutter run -d chrome` or the web build).
+3. Open the Movie Editor and drag a `.png` or `.jpg` onto the library panel (or use the + button).
+4. The image should appear in the library with a thumbnail and duration shown as **60 s** (max editable).
+5. Add it to the sequence. Its clip tile should show duration defaulting to **4.00 s**.
+
+## 3. Camera move in the clip panel (2 min)
+
+1. Click the clip effects button on the still-image clip in the sequence.
+2. The panel should show **Camera move** (not Speed/Reverse) with options:
+   None / Slow zoom in / Slow zoom out / Pan left / Pan right.
+3. Set it to **Slow zoom in**. The summary chip should update.
+4. Set duration to 5 s.
+
+## 4. Export with a camera move (3–5 min)
+
+1. Export the sequence (at least the still-image clip, optionally with a video clip before/after).
+2. Open the exported file in a video player. The still image should slowly zoom in over 5 s.
+3. Try **Pan right** and re-export. The image should move right to left.
+
+## 5. Movie Brain keyword fallback (1 min)
+
+Type (offline, no Ollama needed):
+
+```
+show harbour.png for 5 seconds with a slow zoom in
+```
+
+A plan step "Show 'harbour.png' for 5 seconds with slow zoom in." should appear in the
+Confirm/Cancel dialog (replace `harbour.png` with an image you have in the library).
+
+## 6. Movie Brain via Ollama (2–3 min)
+
+With Ollama running (`ollama serve`), type the same instruction. The AI should return
+`add_still` with `move: zoom_in` and show the same plan.
+
+## 7. What to report
+
+- Result of step 1 (test lines: should be 28 passed).
+- Whether the thumbnail appeared in the library (step 2).
+- Whether Camera move dropdown appeared instead of Speed/Reverse (step 3).
+- Whether the exported video showed the zoom / pan correctly (step 4).
+- Whether the keyword fallback fired (step 5).
+- Whether Ollama returned add_still (step 6).

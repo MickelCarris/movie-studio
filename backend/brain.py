@@ -71,6 +71,7 @@ ACTIONS: dict[str, str] = {
     "generate_shotlist": "idea (leave out to use the current story), max_shots",
     "make_film": "no fields (open the step-by-step Make Film guide)",
     "auto_music": "mood (calm, happy, funny, sad, tense, epic or mystery) — picks a licensed track from the music pack for the film; clarifies if none matches",
+    "add_still": "asset (image file name from the library, e.g. harbour.png), seconds (how long to show it, default 4), move (zoom_in, zoom_out, pan_left, pan_right, or none)",
     "clarify": "question (when the request is unclear or refers to something missing)",
 }
 
@@ -100,6 +101,7 @@ ActionName = Literal[
     "generate_shotlist",
     "make_film",
     "auto_music",
+    "add_still",
     "clarify",
 ]
 
@@ -182,6 +184,7 @@ class BrainAction(BaseModel):
     question: str | None = None
     scene: str | None = None
     mood: str | None = None
+    move: str | None = None
 
 
 class BrainActionList(BaseModel):
@@ -522,6 +525,10 @@ EXAMPLES = [
      [{"action": "auto_music", "mood": "calm"}]),
     ("the scene needs something dramatic, pick music for me",
      [{"action": "auto_music", "mood": "epic"}]),
+    ("show harbour.png for 5 seconds with a slow zoom in",
+     [{"action": "add_still", "asset": "harbour.png", "seconds": 5, "move": "zoom_in"}]),
+    ("add landscape.jpg to the sequence for 3 seconds",
+     [{"action": "add_still", "asset": "landscape.jpg", "seconds": 3, "move": "none"}]),
 ]
 
 SYSTEM_PROMPT = (
@@ -1119,6 +1126,20 @@ def validate_action(action: BrainAction, context: BrainContext) -> BrainAction:
                 "then try again."
             )
         return BrainAction(action="add_music", music=track.filename, volume_percent=40)
+    if kind == "add_still":
+        if not action.asset:
+            return _clarify("Which image file should I show? Give the file name.")
+        asset = _find_asset(action.asset, context)
+        if asset is None:
+            return _clarify(f"I can't find '{action.asset}' in the media library.")
+        seconds = action.seconds if action.seconds is not None else 4.0
+        if seconds <= 0 or seconds > 60:
+            return _clarify("How many seconds should the image be shown (0.1 to 60)?")
+        _STILL_MOVES = {"none", "zoom_in", "zoom_out", "pan_left", "pan_right"}
+        move = (action.move or "none").strip().lower()
+        if move not in _STILL_MOVES:
+            move = "none"
+        return action.model_copy(update={"asset": asset.filename, "seconds": round(seconds, 2), "move": move})
 
     return action  # export has no fields to check
 

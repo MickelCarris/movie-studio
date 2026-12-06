@@ -238,7 +238,7 @@ class EndpointTests(unittest.TestCase):
         }
 
     @staticmethod
-    def fake_thumbnail(_video, thumbnail_path, _duration, _ffmpeg):
+    def fake_thumbnail(_video, thumbnail_path, _duration, _ffmpeg, is_still=False):
         Path(thumbnail_path).write_bytes(b"jpg")
 
     def test_import_adds_shots_to_library_and_cleans_temp(self):
