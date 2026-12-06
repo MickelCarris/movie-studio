@@ -682,3 +682,17 @@ If a Kaggle render is running (kernel pushed from Make Film step 4):
 - × button dismisses it
 - Status updates every 30s poll (queued=grey, running=green spinner, error=red)
 
+
+## 6. add_voiceover Movie Brain action (3 min)
+
+1. Start backend + app
+2. Open Movie Brain panel (icon top-right or bottom-sheet)
+3. Type: "add Tamil voiceover saying வணக்கம்"
+4. Expect: plan shows one step "Synthesise voiceover: "வணக்கம்"" with Confirm button
+5. Confirm → watch Audio tab: new entry "VO – வணக்கம்" (or similar) appears
+6. Result message should mention "Edge-TTS is an unofficial API (TEST) — not for monetised uploads"
+7. Type: "add English voiceover for Guy saying In a world where nothing is impossible"
+8. Expect: plan step uses en-US-GuyNeural voice
+
+**Expect: flutter test passes (voiceover_test.dart 7 tests).  
+Backend test_voice.py 15 tests pass (mocked — no network needed).**
