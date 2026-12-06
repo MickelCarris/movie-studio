@@ -3680,15 +3680,12 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
                       final asset = filtered[index];
                       return Padding(
                         padding: const EdgeInsets.only(bottom: 6),
-                        child: SizedBox(
-                          height: 100,
-                          child: _MediaAssetCard(
-                            asset: asset,
-                            inTimeline: _allClips.any(
-                              (clip) => clip.asset.id == asset.id,
-                            ),
-                            onAdd: () => _addToTimeline(asset),
+                        child: _MediaAssetCard(
+                          asset: asset,
+                          inTimeline: _allClips.any(
+                            (clip) => clip.asset.id == asset.id,
                           ),
+                          onAdd: () => _addToTimeline(asset),
                         ),
                       );
                     },
@@ -3882,7 +3879,7 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
                         padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
                         gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                           crossAxisCount: count,
-                          mainAxisExtent: 112,
+                          mainAxisExtent: 148,
                           crossAxisSpacing: 8,
                           mainAxisSpacing: 8,
                         ),
@@ -4450,6 +4447,7 @@ class _MediaAssetCard extends StatelessWidget {
               padding: const EdgeInsets.all(14),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
                 children: [
                   Text(
                     asset.filename,
@@ -4462,12 +4460,16 @@ class _MediaAssetCard extends StatelessWidget {
                     '${asset.width} × ${asset.height}  •  '
                     '${_formatDuration(asset.durationSeconds)}  •  '
                     '${asset.frameRate == null ? 'Unknown fps' : '${asset.frameRate} fps'}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                   ),
                   const SizedBox(height: 4),
                   Text(
                     '${asset.videoCodec.toUpperCase()}'
                     '${asset.audioCodec == null ? '' : ' / ${asset.audioCodec!.toUpperCase()}'}'
                     '  •  ${_formatSize(asset.fileSizeBytes)}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
                 ],
