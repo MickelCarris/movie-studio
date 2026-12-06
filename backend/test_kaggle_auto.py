@@ -21,10 +21,12 @@ try:
     from . import kaggle_auto
     from .main import app
     _MPFX = "backend.main"
+    _KAPFX = "backend.kaggle_auto"
 except ImportError:
     import kaggle_auto
     from main import app
     _MPFX = "main"
+    _KAPFX = "kaggle_auto"
 
 from fastapi.testclient import TestClient
 
@@ -93,7 +95,7 @@ class TestCheckAuth(unittest.TestCase):
                 if k not in env:
                     os.environ.pop(k, None)
             if files is not None:
-                with patch("kaggle_auto.Path") as MockPath:
+                with patch(f"{_KAPFX}.Path") as MockPath:
                     def home_path(*parts):
                         p = MagicMock()
                         joined = "/".join(str(x) for x in parts)
@@ -128,7 +130,7 @@ class TestCheckAuth(unittest.TestCase):
         env = {k: "" for k in ("KAGGLE_API_TOKEN",)}
         with patch.dict(os.environ, env, clear=False):
             os.environ.pop("KAGGLE_API_TOKEN", None)
-            with patch("kaggle_auto.Path") as MockPath:
+            with patch(f"{_KAPFX}.Path") as MockPath:
                 # Neither file exists
                 mock_p = MagicMock()
                 mock_p.is_file.return_value = False
@@ -142,7 +144,7 @@ class TestCheckAuth(unittest.TestCase):
         creds_json = _make_creds("bob", "key2")
         with patch.dict(os.environ, {}, clear=False):
             os.environ.pop("KAGGLE_API_TOKEN", None)
-            with patch("kaggle_auto.Path") as MockPath:
+            with patch(f"{_KAPFX}.Path") as MockPath:
                 call_count = [0]
 
                 class FakePath:
@@ -238,7 +240,7 @@ class TestCheckAuthNewStyle(unittest.TestCase):
         """No KAGGLE_API_TOKEN and no credential files → found=False."""
         with patch.dict(os.environ, {}, clear=False):
             os.environ.pop("KAGGLE_API_TOKEN", None)
-            with patch("kaggle_auto.Path") as MockPath:
+            with patch(f"{_KAPFX}.Path") as MockPath:
                 mock_p = MagicMock()
                 mock_p.is_file.return_value = False
                 MockPath.home.return_value.__truediv__.return_value.__truediv__.return_value = mock_p
@@ -466,7 +468,7 @@ class TestPushKernelReturnsPushedAt(unittest.TestCase):
         mock_api = MagicMock()
         mock_api.kernels_push.return_value = None
         with (
-            patch("kaggle_auto._get_api", return_value=(mock_api, "alice")),
+            patch(f"{_KAPFX}._get_api", return_value=(mock_api, "alice")),
             tempfile.TemporaryDirectory() as _tmp,
         ):
             result = kaggle_auto.push_kernel(_make_package_zip(), "Test", 1)
