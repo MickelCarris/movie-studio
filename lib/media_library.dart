@@ -25,6 +25,7 @@ import 'movie_brain/brain_ai_client.dart';
 import 'make_film_screen.dart' show MakeFilmStatus;
 import 'movie_brain/make_film_adapter.dart';
 import 'movie_brain/voiceover_adapter.dart';
+import 'movie_brain/smart_vlog_adapter.dart';
 import 'movie_brain/shotlist_adapter.dart';
 import 'movie_brain/timeline_adapter.dart';
 import 'movie_brain_session.dart';
@@ -1372,6 +1373,20 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
           track.clips.add(clip);
         });
         return null;
+      case 'set_cinematic':
+        _edit(() {
+          final cin = _exportPreset.cinematic;
+          final grade = a['color_grade'];
+          _exportPreset.cinematic = cin.copyWith(
+            colorGrade: (grade is String) ? grade : null,
+            letterbox: a['letterbox'] as bool?,
+            grain: a['grain'] as bool?,
+            loudnessNormalize: a['loudness_normalize'] as bool?,
+            fadeInSeconds: (a['fade_in_seconds'] as num?)?.toDouble(),
+            fadeOutSeconds: (a['fade_out_seconds'] as num?)?.toDouble(),
+          );
+        });
+        return null;
     }
     return "Movie Brain can't do '$op' yet. Nothing was changed.";
   }
@@ -2034,7 +2049,20 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
         ),
       )
       ..registerAdapter(MakeFilmAdapter())
-      ..registerAdapter(VoiceoverAdapter(import: _brainImportVoiceover));
+      ..registerAdapter(VoiceoverAdapter(import: _brainImportVoiceover))
+      ..registerAdapter(SmartVlogAdapter(
+        applyEdit: _applyProjectEdit,
+        requestVoiceover: (text, voiceId) async {
+          final step = BrainVoiceoverStep(
+            id: 'vo_smart_\${DateTime.now().millisecondsSinceEpoch}',
+            text: text,
+            voiceId: voiceId,
+          );
+          final adapter = VoiceoverAdapter(import: _brainImportVoiceover);
+          final result = await adapter.execute(step, _brainProjectContext());
+          return result.error;
+        },
+      ));
   }
 
 

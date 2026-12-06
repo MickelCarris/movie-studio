@@ -607,6 +607,25 @@ List<BrainStep> stepsFromAiActions(
             args: {'asset': asset, 'seconds': seconds, 'move': move},
           ),
         );
+      case 'set_cinematic':
+        steps.add(BrainSetCinematicStep(
+          id: id,
+          colorGrade: _str(a, 'color_grade') ?? 'warm',
+          letterbox: a['letterbox'] as bool?,
+          grain: a['grain'] as bool?,
+          loudnessNormalize: a['loudness_normalize'] as bool?,
+          fadeInSeconds: _num(a, 'fade_in_seconds'),
+          fadeOutSeconds: _num(a, 'fade_out_seconds'),
+        ));
+      case 'smart_vlog':
+        steps.add(BrainSmartVlogStep(
+          id: id,
+          style: _str(a, 'style') ?? 'vlog',
+          mood: _str(a, 'mood') ?? 'epic',
+          durationSeconds: _num(a, 'target_seconds') ?? 90,
+          voiceover: (a['voiceover'] as bool?) ?? true,
+          title: _str(a, 'title'),
+        ));
       case 'clarify':
       default:
         steps.add(

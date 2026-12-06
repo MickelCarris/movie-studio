@@ -32,6 +32,8 @@ enum BrainModule {
   project,
   makeFilm,
   voiceover,
+  cinematic,
+  smartVlog,
 }
 
 extension BrainModuleName on BrainModule {
@@ -57,6 +59,10 @@ extension BrainModuleName on BrainModule {
         return 'makeFilm';
       case BrainModule.voiceover:
         return 'voiceover';
+      case BrainModule.cinematic:
+        return 'cinematic';
+      case BrainModule.smartVlog:
+        return 'smartVlog';
     }
   }
 }
@@ -424,6 +430,8 @@ class BrainStep {
     BrainShotlistStep() => 'generate_shotlist',
     BrainMakeFilmStep() => 'make_film',
     BrainVoiceoverStep() => 'add_voiceover',
+    BrainSetCinematicStep() => 'set_cinematic',
+    BrainSmartVlogStep() => 'smart_vlog',
     _ => null,
   };
 
@@ -474,6 +482,34 @@ class BrainStep {
       'text': text,
       'voice_id': voiceId,
       'clip': afterClip,
+    },
+    BrainSetCinematicStep(
+      :final colorGrade,
+      :final letterbox,
+      :final grain,
+      :final loudnessNormalize,
+      :final fadeInSeconds,
+      :final fadeOutSeconds,
+    ) => {
+      'color_grade': colorGrade,
+      if (letterbox != null) 'letterbox': letterbox,
+      if (grain != null) 'grain': grain,
+      if (loudnessNormalize != null) 'loudness_normalize': loudnessNormalize,
+      if (fadeInSeconds != null) 'fade_in_seconds': fadeInSeconds,
+      if (fadeOutSeconds != null) 'fade_out_seconds': fadeOutSeconds,
+    },
+    BrainSmartVlogStep(
+      :final style,
+      :final mood,
+      :final durationSeconds,
+      :final voiceover,
+      :final title,
+    ) => {
+      'style': style,
+      'mood': mood,
+      'target_seconds': durationSeconds,
+      'voiceover': voiceover,
+      if (title != null) 'title': title,
     },
     _ => const {},
   };
@@ -1186,6 +1222,80 @@ class BrainClarificationStep extends BrainStep {
       status: status ?? this.status,
     );
   }
+}
+
+/// Set the cinematic finish (colour grade, letterbox, grain, loudness).
+class BrainSetCinematicStep extends BrainStep {
+  final String colorGrade;       // 'warm' | 'cold' | 'neutral_film' | 'none'
+  final bool? letterbox;
+  final bool? grain;
+  final bool? loudnessNormalize;
+  final double? fadeInSeconds;
+  final double? fadeOutSeconds;
+
+  const BrainSetCinematicStep({
+    required super.id,
+    this.colorGrade = 'warm',
+    this.letterbox,
+    this.grain,
+    this.loudnessNormalize,
+    this.fadeInSeconds,
+    this.fadeOutSeconds,
+    super.requiresApproval = true,
+    super.status,
+  }) : super(
+         module: BrainModule.cinematic,
+         description: 'Set cinematic finish: \$colorGrade grade',
+       );
+
+  @override
+  BrainSetCinematicStep copyWith({ExecutionStatus? status}) =>
+      BrainSetCinematicStep(
+        id: id,
+        colorGrade: colorGrade,
+        letterbox: letterbox,
+        grain: grain,
+        loudnessNormalize: loudnessNormalize,
+        fadeInSeconds: fadeInSeconds,
+        fadeOutSeconds: fadeOutSeconds,
+        requiresApproval: requiresApproval,
+        status: status ?? this.status,
+      );
+}
+
+/// One-shot "make it stunning" vlog pipeline — expands into multiple steps.
+class BrainSmartVlogStep extends BrainStep {
+  final String style;        // 'vlog' | 'travel' | 'food' | 'review' | 'documentary'
+  final String mood;         // 'epic' | 'calm' | 'happy' | 'funny' | 'sad'
+  final double durationSeconds;
+  final bool voiceover;
+  final String? title;
+
+  const BrainSmartVlogStep({
+    required super.id,
+    this.style = 'vlog',
+    this.mood = 'epic',
+    this.durationSeconds = 90,
+    this.voiceover = true,
+    this.title,
+    super.requiresApproval = true,
+    super.status,
+  }) : super(
+         module: BrainModule.smartVlog,
+         description: 'Smart vlog: \$style style, \$mood mood, \${durationSeconds.toInt()}s',
+       );
+
+  @override
+  BrainSmartVlogStep copyWith({ExecutionStatus? status}) => BrainSmartVlogStep(
+        id: id,
+        style: style,
+        mood: mood,
+        durationSeconds: durationSeconds,
+        voiceover: voiceover,
+        title: title,
+        requiresApproval: requiresApproval,
+        status: status ?? this.status,
+      );
 }
 
 /// A complete action plan produced by the orchestrator.

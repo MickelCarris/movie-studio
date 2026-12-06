@@ -549,3 +549,83 @@ class NoKeyStartupTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SetCinematicTest(unittest.TestCase):
+    def test_set_cinematic_in_actions(self):
+        self.assertIn("set_cinematic", brain.ACTIONS)
+        self.assertIn("smart_vlog", brain.ACTIONS)
+
+    def test_set_cinematic_in_system_prompt(self):
+        self.assertIn("set_cinematic", brain.SYSTEM_PROMPT)
+        self.assertIn("smart_vlog", brain.SYSTEM_PROMPT)
+
+    def test_validate_set_cinematic_valid_grade(self):
+        a = brain.BrainAction(action="set_cinematic", color_grade="warm")
+        ctx = brain.BrainContext.model_validate(CONTEXT)
+        result = brain.validate_action(a, ctx)
+        self.assertEqual(result.action, "set_cinematic")
+        self.assertEqual(result.color_grade, "warm")
+
+    def test_validate_set_cinematic_invalid_grade_defaults_warm(self):
+        a = brain.BrainAction(action="set_cinematic", color_grade="sunset")
+        ctx = brain.BrainContext.model_validate(CONTEXT)
+        result = brain.validate_action(a, ctx)
+        self.assertEqual(result.color_grade, "warm")
+
+    def test_validate_set_cinematic_all_fields(self):
+        a = brain.BrainAction(
+            action="set_cinematic",
+            color_grade="cold",
+            letterbox=True,
+            grain=True,
+            loudness_normalize=True,
+            fade_in_seconds=1.5,
+            fade_out_seconds=2.0,
+        )
+        ctx = brain.BrainContext.model_validate(CONTEXT)
+        result = brain.validate_action(a, ctx)
+        self.assertEqual(result.color_grade, "cold")
+        self.assertTrue(result.letterbox)
+        self.assertTrue(result.grain)
+        self.assertEqual(result.fade_in_seconds, 1.5)
+
+    def test_validate_smart_vlog_no_clips_clarifies(self):
+        a = brain.BrainAction(action="smart_vlog", style="vlog", mood="epic", target_seconds=90)
+        ctx = brain.BrainContext.model_validate({**CONTEXT, "library": []})
+        result = brain.validate_action(a, ctx)
+        self.assertEqual(result.action, "clarify")
+
+    def test_validate_smart_vlog_with_clips(self):
+        a = brain.BrainAction(action="smart_vlog", style="travel", mood="happy", target_seconds=60)
+        ctx = brain.BrainContext.model_validate(CONTEXT)
+        result = brain.validate_action(a, ctx)
+        self.assertEqual(result.action, "smart_vlog")
+        self.assertEqual(result.style, "travel")
+        self.assertEqual(result.mood, "happy")
+        self.assertEqual(result.target_seconds, 60)
+
+    def test_validate_smart_vlog_invalid_style_defaults_vlog(self):
+        a = brain.BrainAction(action="smart_vlog", style="wedding", mood="epic", target_seconds=90)
+        ctx = brain.BrainContext.model_validate(CONTEXT)
+        result = brain.validate_action(a, ctx)
+        self.assertEqual(result.style, "vlog")
+
+    def test_validate_smart_vlog_invalid_mood_defaults_epic(self):
+        a = brain.BrainAction(action="smart_vlog", style="vlog", mood="angry", target_seconds=90)
+        ctx = brain.BrainContext.model_validate(CONTEXT)
+        result = brain.validate_action(a, ctx)
+        self.assertEqual(result.mood, "epic")
+
+    @patch("backend.brain.ollama_chat_json")
+    def test_interpret_stunning_returns_smart_vlog(self, post):
+        post.return_value = '[{"action": "smart_vlog", "style": "vlog", "mood": "epic", "target_seconds": 90, "voiceover": true}]'
+        result = brain.interpret(brain.InterpretRequest(text="make it stunning", context=brain.BrainContext.model_validate(CONTEXT)))
+        self.assertEqual(result["actions"][0]["action"], "smart_vlog")
+
+    @patch("backend.brain.ollama_chat_json")
+    def test_interpret_warm_colours_returns_set_cinematic(self, post):
+        post.return_value = '[{"action": "set_cinematic", "color_grade": "warm", "grain": false}]'
+        result = brain.interpret(brain.InterpretRequest(text="make the colours warm", context=brain.BrainContext.model_validate(CONTEXT)))
+        self.assertEqual(result["actions"][0]["action"], "set_cinematic")
+        self.assertEqual(result["actions"][0]["color_grade"], "warm")

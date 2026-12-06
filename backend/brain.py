@@ -74,6 +74,8 @@ ACTIONS: dict[str, str] = {
     "add_still": "asset (image file name from the library, e.g. harbour.png), seconds (how long to show it, default 4), move (zoom_in, zoom_out, pan_left, pan_right, or none)",
     "clarify": "question (when the request is unclear or refers to something missing)",
     "add_voiceover": "text (the words to speak), voice_id (optional: ta-IN-PallaviNeural, ta-IN-ValluvarNeural, en-US-AriaNeural, en-US-GuyNeural; default en-US-AriaNeural), clip (optional: add after this clip, 1 = first)",
+    "set_cinematic": "color_grade (warm, cold, neutral_film or none), letterbox (true/false), grain (true/false), loudness_normalize (true/false), fade_in_seconds (0–5), fade_out_seconds (0–5)",
+    "smart_vlog": "style (vlog, travel, food, review, documentary — default vlog), duration_seconds (target length, default 90), mood (epic, calm, happy, funny, sad — default epic), voiceover (true/false — add AI narration, default true), title (optional: title text to show at start)",
 }
 
 ActionName = Literal[
@@ -105,6 +107,8 @@ ActionName = Literal[
     "add_still",
     "clarify",
     "add_voiceover",
+    "set_cinematic",
+    "smart_vlog",
 ]
 
 # Languages Whisper's multilingual "base" model is offered for (same list as
@@ -188,6 +192,17 @@ class BrainAction(BaseModel):
     scene: str | None = None
     mood: str | None = None
     move: str | None = None
+    # set_cinematic fields
+    color_grade: str | None = None
+    letterbox: bool | None = None
+    grain: bool | None = None
+    loudness_normalize: bool | None = None
+    fade_in_seconds: float | None = None
+    fade_out_seconds: float | None = None
+    # smart_vlog fields
+    voiceover: bool | None = None
+    # duration_seconds alias (smart_vlog uses it, target_seconds for auto_edit)
+    # smart_vlog reads target_seconds for duration
 
 
 class BrainActionList(BaseModel):
@@ -539,6 +554,22 @@ EXAMPLES = [
      [{"action": "add_still", "asset": "harbour.png", "seconds": 5, "move": "zoom_in"}]),
     ("add landscape.jpg to the sequence for 3 seconds",
      [{"action": "add_still", "asset": "landscape.jpg", "seconds": 3, "move": "none"}]),
+    ("make the colours warm and add film grain",
+     [{"action": "set_cinematic", "color_grade": "warm", "grain": True}]),
+    ("cinematic finish: letterbox + cold grade + loudness normalize",
+     [{"action": "set_cinematic", "letterbox": True, "color_grade": "cold", "loudness_normalize": True}]),
+    ("remove all cinematic effects",
+     [{"action": "set_cinematic", "color_grade": "none", "letterbox": False, "grain": False, "loudness_normalize": False}]),
+    ("make this vlog stunning",
+     [{"action": "smart_vlog", "style": "vlog", "duration_seconds": 90, "mood": "epic", "voiceover": True}]),
+    ("make this travel video amazing with a 2 minute cut",
+     [{"action": "smart_vlog", "style": "travel", "duration_seconds": 120, "mood": "happy", "voiceover": True}]),
+    ("turn my food clips into an awesome video called Street Food Diaries",
+     [{"action": "smart_vlog", "style": "food", "duration_seconds": 60, "mood": "happy", "voiceover": True, "title": "Street Food Diaries"}]),
+    ("make it better",
+     [{"action": "smart_vlog", "style": "vlog", "duration_seconds": 90, "mood": "epic", "voiceover": True}]),
+    ("make it awesome",
+     [{"action": "smart_vlog", "style": "vlog", "duration_seconds": 90, "mood": "epic", "voiceover": True}]),
 ]
 
 SYSTEM_PROMPT = (
@@ -572,6 +603,11 @@ SYSTEM_PROMPT = (
     "- \'YouTube shorts\' → 9:16 aspect + fast cuts + bold titles + upbeat music\n"
     "- \'documentary style\' → auto_edit documentary + neutral grade + subtle music\n"
     "- \'romantic\' → warm grade + soft music fade in + slow cuts\n"
+    "- 'stunning/amazing/awesome/better' → smart_vlog, style vlog, mood epic, voiceover true\n"
+    "- 'travel/food/review video' → smart_vlog with matching style + voiceover true\n"
+    "- 'cinematic finish' → set_cinematic warm grade + letterbox + grain\n"
+    "- 'warm look' → set_cinematic color_grade warm; 'moody/dark' → cold + grain\n"
+    "- smart_vlog: return ONE smart_vlog action — the app builds the full pipeline\n"
     "\n"
     "Use current workspace, selected assets, and recent instructions only to resolve references. "
     "Never repeat an earlier instruction unless explicitly asked.\n"
@@ -1195,6 +1231,33 @@ def validate_action(action: BrainAction, context: BrainContext) -> BrainAction:
         if voice not in _VALID_VOICES:
             voice = "en-US-AriaNeural"
         return action.model_copy(update={"text": text, "voice_id": voice})
+
+    if kind == "set_cinematic":
+        _GRADES = {"none", "warm", "cold", "neutral_film"}
+        grade = (action.color_grade or "none").strip().lower()
+        if grade not in _GRADES:
+            grade = "warm"  # safe default
+        return action.model_copy(update={"color_grade": grade})
+
+    if kind == "smart_vlog":
+        _VLOG_STYLES = {"vlog", "travel", "food", "review", "documentary"}
+        _VLOG_MOODS = {"epic", "calm", "happy", "funny", "sad"}
+        style = (action.style or "vlog").strip().lower()
+        mood = (action.mood or "epic").strip().lower()
+        dur = action.target_seconds
+        if dur is None or dur <= 0:
+            dur = 90.0
+        if style not in _VLOG_STYLES:
+            style = "vlog"
+        if mood not in _VLOG_MOODS:
+            mood = "epic"
+        # Need clips in the library
+        if not context.library:
+            return _clarify(
+                "Import some video clips first, then say 'make it stunning' and I'll "
+                "build a cinematic vlog from your footage."
+            )
+        return action.model_copy(update={"style": style, "mood": mood, "target_seconds": dur})
 
     return action  # export has no fields to check
 
