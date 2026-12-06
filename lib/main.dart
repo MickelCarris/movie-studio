@@ -250,37 +250,284 @@ class StudioShell extends StatefulWidget {
 }
 
 class _StudioShellState extends State<StudioShell> {
-  // Active workspace/module
+  // Active workspace/module (kept for Brain hub compatibility)
   WorkspaceModule _activeModule = WorkspaceModule.editor;
 
   // Project state
   final String _projectName = 'Untitled Project';
   final bool _projectDirty = false;
 
-  // Layout state
-  bool _showLeftPanel = true;
-  bool _showRightPanel = true;
+  // Unified workspace: which side panel is open (null = collapsed)
+  // Left panels: media, story, characters, audio, vfx, blender
+  // Right panels: movieBrain, scenes, makeFilm
+  WorkspaceModule? _leftPanel = WorkspaceModule.media;
+  WorkspaceModule? _rightPanel;
+
+
 
   @override
   void initState() {
     super.initState();
     MovieBrainHub.instance.openMakeFilmScreen =
-        () => _switchModule(WorkspaceModule.makeFilm);
+        () => setState(() { _rightPanel = WorkspaceModule.makeFilm; _activeModule = WorkspaceModule.makeFilm; });
   }
 
   @override
   Widget build(BuildContext context) {
+    // Dashboard is separate (rule: don't redesign dashboard)
+    if (_activeModule == WorkspaceModule.dashboard) {
+      return Scaffold(
+        backgroundColor: backgroundColor,
+        body: Column(
+          children: [
+            _buildTopMenuBar(),
+            _buildKaggleBanner(),
+            const Expanded(child: DashboardWorkspace()),
+            _buildStatusBar(),
+          ],
+        ),
+      );
+    }
     return Scaffold(
       backgroundColor: backgroundColor,
       body: Column(
         children: [
           _buildTopMenuBar(),
-          _buildWorkspaceToolbar(),
           _buildKaggleBanner(),
-          Expanded(child: _buildActiveWorkspace()),
+          Expanded(child: _buildUnifiedWorkspace()),
           _buildStatusBar(),
         ],
       ),
+    );
+  }
+
+  // ── Unified single-screen workspace ───────────────────────────────────────
+  Widget _buildUnifiedWorkspace() {
+    return Row(
+      children: [
+        // Left icon rail
+        _buildLeftIconRail(),
+        // Left panel (collapsible)
+        if (_leftPanel != null) _buildLeftPanelContent(_leftPanel!),
+        // Center: editor always visible
+        Expanded(child: _buildEditorCenter()),
+        // Right panel (collapsible)
+        if (_rightPanel != null) _buildRightPanelContent(_rightPanel!),
+        // Right icon rail
+        _buildRightIconRail(),
+      ],
+    );
+  }
+
+  // ── Left icon rail ────────────────────────────────────────────────────────
+  static const _leftPanels = [
+    (WorkspaceModule.media,      'Media',      Icons.perm_media_outlined),
+    (WorkspaceModule.story,      'Story',      Icons.description_outlined),
+    (WorkspaceModule.characters, 'Characters', Icons.people_alt_outlined),
+    (WorkspaceModule.audio,      'Audio',      Icons.graphic_eq),
+    (WorkspaceModule.vfx,        'VFX',        Icons.auto_fix_high),
+    (WorkspaceModule.blender,    'Blender',    Icons.view_in_ar_outlined),
+  ];
+
+  static const _rightPanels = [
+    (WorkspaceModule.movieBrain, 'Brain',     Icons.psychology_outlined),
+    (WorkspaceModule.scenes,     'Scenes',    Icons.view_module_outlined),
+    (WorkspaceModule.makeFilm,   'Make Film', Icons.movie_creation_outlined),
+  ];
+
+  Widget _buildLeftIconRail() {
+    return Container(
+      width: 42,
+      decoration: const BoxDecoration(
+        color: panelColor,
+        border: Border(right: BorderSide(color: panelBorderColor)),
+      ),
+      child: Column(
+        children: [
+          const SizedBox(height: 4),
+          for (final (mod, label, icon) in _leftPanels)
+            _buildRailIcon(mod, label, icon, isLeft: true),
+          const Spacer(),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildRightIconRail() {
+    return Container(
+      width: 42,
+      decoration: const BoxDecoration(
+        color: panelColor,
+        border: Border(left: BorderSide(color: panelBorderColor)),
+      ),
+      child: Column(
+        children: [
+          const SizedBox(height: 4),
+          for (final (mod, label, icon) in _rightPanels)
+            _buildRailIcon(mod, label, icon, isLeft: false),
+          const Spacer(),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildRailIcon(
+      WorkspaceModule mod, String label, IconData icon, {required bool isLeft}) {
+    final active = isLeft ? (_leftPanel == mod) : (_rightPanel == mod);
+    return Tooltip(
+      message: label,
+      preferBelow: false,
+      child: InkWell(
+        onTap: () => setState(() {
+          if (isLeft) {
+            _leftPanel = active ? null : mod;
+          } else {
+            _rightPanel = active ? null : mod;
+          }
+          _activeModule = mod;
+          MovieBrainHub.instance.setWorkspace(mod.name);
+        }),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 150),
+          width: 42,
+          height: 42,
+          decoration: BoxDecoration(
+            color: active ? goldColor.withValues(alpha: 0.15) : Colors.transparent,
+            border: active
+                ? Border(
+                    left: isLeft
+                        ? const BorderSide(color: goldColor, width: 2)
+                        : BorderSide.none,
+                    right: isLeft
+                        ? BorderSide.none
+                        : const BorderSide(color: goldColor, width: 2),
+                  )
+                : null,
+          ),
+          child: Icon(
+            icon,
+            size: 18,
+            color: active ? goldColor : Colors.white38,
+          ),
+        ),
+      ),
+    );
+  }
+
+  // ── Left panel content (280 px wide) ─────────────────────────────────────
+  Widget _buildLeftPanelContent(WorkspaceModule mod) {
+    return Container(
+      width: 280,
+      decoration: const BoxDecoration(
+        color: panelColor,
+        border: Border(right: BorderSide(color: panelBorderColor)),
+      ),
+      child: Column(
+        children: [
+          _buildPanelHeader(mod, isLeft: true),
+          Expanded(child: _buildPanelBody(mod)),
+        ],
+      ),
+    );
+  }
+
+  // ── Right panel content (320 px wide) ────────────────────────────────────
+  Widget _buildRightPanelContent(WorkspaceModule mod) {
+    return Container(
+      width: 320,
+      decoration: const BoxDecoration(
+        color: panelColor,
+        border: Border(left: BorderSide(color: panelBorderColor)),
+      ),
+      child: Column(
+        children: [
+          _buildPanelHeader(mod, isLeft: false),
+          Expanded(child: _buildPanelBody(mod)),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildPanelHeader(WorkspaceModule mod, {required bool isLeft}) {
+    final allPanels = isLeft ? _leftPanels : _rightPanels;
+    final label = allPanels
+        .firstWhere((e) => e.$1 == mod, orElse: () => (mod, mod.name, Icons.circle))
+        .$2;
+    return Container(
+      height: 32,
+      padding: const EdgeInsets.symmetric(horizontal: 8),
+      decoration: const BoxDecoration(
+        color: backgroundColor,
+        border: Border(bottom: BorderSide(color: panelBorderColor)),
+      ),
+      child: Row(
+        children: [
+          Text(
+            label.toUpperCase(),
+            style: const TextStyle(
+              fontSize: 10,
+              fontWeight: FontWeight.bold,
+              letterSpacing: 1.2,
+              color: goldColor,
+            ),
+          ),
+          const Spacer(),
+          InkWell(
+            onTap: () => setState(() {
+              if (isLeft) _leftPanel = null; else _rightPanel = null;
+            }),
+            child: const Icon(Icons.close, size: 14, color: Colors.white38),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildPanelBody(WorkspaceModule mod) {
+    switch (mod) {
+      case WorkspaceModule.media:
+        return const MediaLibraryPanel();
+      case WorkspaceModule.story:
+        return StoryWriterPanel(onStoryGenerated: _onStoryGenerated);
+      case WorkspaceModule.characters:
+        return CharacterStudioPanel(onCharacterSaved: _onCharacterSaved);
+      case WorkspaceModule.audio:
+        return const AudioStudioPanel();
+      case WorkspaceModule.vfx:
+        return const VfxWorkspace();
+      case WorkspaceModule.blender:
+        return const BlenderWorkspace();
+      case WorkspaceModule.movieBrain:
+        return MovieBrainPanelBody(hub: MovieBrainHub.instance);
+      case WorkspaceModule.scenes:
+        return const SceneDirectorPanel();
+      case WorkspaceModule.makeFilm:
+        final nav = MakeFilmNav(
+          goToStory: () => setState(() => _leftPanel = WorkspaceModule.story),
+          goToCharacters: () => setState(() => _leftPanel = WorkspaceModule.characters),
+          goToScenes: () => setState(() => _rightPanel = WorkspaceModule.scenes),
+          goToMovieBrain: () => setState(() => _rightPanel = WorkspaceModule.movieBrain),
+          goToEditor: () {},
+          goToMedia: () => setState(() => _leftPanel = WorkspaceModule.media),
+          onKaggleStateChange: MovieBrainHub.instance.kaggleStateCallback,
+        );
+        return ValueListenableBuilder<Object?>(
+          valueListenable: MovieBrainHub.instance.makeFilmStatusNotifier,
+          builder: (ctx, v, _) => MakeFilmScreen(
+            nav: nav,
+            status: v is MakeFilmStatus ? v : MakeFilmStatus.empty,
+          ),
+        );
+      default:
+        return const SizedBox.shrink();
+    }
+  }
+
+  // ── Center: always the editor ─────────────────────────────────────────────
+  Widget _buildEditorCenter() {
+    return MediaLibraryScreen(
+      workspaceMode: MediaLibraryWorkspaceMode.editor,
+      onBackToDashboard: () => setState(() => _activeModule = WorkspaceModule.dashboard),
     );
   }
 
@@ -352,114 +599,6 @@ class _StudioShellState extends State<StudioShell> {
         );
       },
     );
-  }
-
-  Widget _buildWorkspaceToolbar() {
-    final tabs = <WorkspaceModule, (String, IconData)>{
-      WorkspaceModule.dashboard: ('Dashboard', Icons.dashboard_outlined),
-      WorkspaceModule.editor: ('Editor', Icons.video_library_outlined),
-      WorkspaceModule.media: ('Media', Icons.video_library_outlined),
-      WorkspaceModule.story: ('Story', Icons.description_outlined),
-      WorkspaceModule.characters: ('Characters', Icons.people_alt_outlined),
-      WorkspaceModule.scenes: ('Scenes', Icons.view_module_outlined),
-      WorkspaceModule.audio: ('Audio', Icons.graphic_eq),
-      WorkspaceModule.movieBrain: ('Movie Brain', Icons.psychology_outlined),
-      WorkspaceModule.blender: ('Blender', Icons.view_in_ar_outlined),
-      WorkspaceModule.vfx: ('VFX', Icons.auto_fix_high),
-      WorkspaceModule.makeFilm: ('Make Film', Icons.movie_creation_outlined),
-    };
-    return Container(
-      height: 38,
-      decoration: const BoxDecoration(
-        color: backgroundColor,
-        border: Border(bottom: BorderSide(color: panelBorderColor)),
-      ),
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 6),
-        child: Row(
-          children: [
-            for (final entry in tabs.entries)
-              Padding(
-                padding: const EdgeInsets.only(right: 2),
-                child: TextButton.icon(
-                  onPressed: () => _switchModule(entry.key),
-                  icon: Icon(entry.value.$2, size: 16),
-                  label: Text(entry.value.$1),
-                  style: TextButton.styleFrom(
-                    foregroundColor: _activeModule == entry.key
-                        ? goldColor
-                        : Colors.white70,
-                    backgroundColor: _activeModule == entry.key
-                        ? goldColor.withValues(alpha: 0.10)
-                        : Colors.transparent,
-                    minimumSize: const Size(0, 28),
-                    padding: const EdgeInsets.symmetric(horizontal: 10),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: const BorderRadius.vertical(
-                        top: Radius.circular(4),
-                      ),
-                      side: _activeModule == entry.key
-                          ? const BorderSide(color: goldColor, width: 1)
-                          : BorderSide.none,
-                    ),
-                  ),
-                ),
-              ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildActiveWorkspace() {
-    switch (_activeModule) {
-      case WorkspaceModule.dashboard:
-        return const DashboardWorkspace();
-      case WorkspaceModule.editor:
-        return MediaLibraryScreen(
-          workspaceMode: MediaLibraryWorkspaceMode.editor,
-          onBackToDashboard: () => _switchModule(WorkspaceModule.dashboard),
-        );
-      case WorkspaceModule.media:
-        return MediaLibraryScreen(
-          workspaceMode: MediaLibraryWorkspaceMode.media,
-          onBackToDashboard: () => _switchModule(WorkspaceModule.dashboard),
-        );
-      case WorkspaceModule.story:
-        return StoryWriterScreen(onStoryGenerated: _onStoryGenerated);
-      case WorkspaceModule.characters:
-        return CharacterStudioScreen(onCharacterSaved: _onCharacterSaved);
-      case WorkspaceModule.scenes:
-        return const SceneDirectorWorkspace();
-      case WorkspaceModule.audio:
-        return const MediaLibraryScreen(
-          workspaceMode: MediaLibraryWorkspaceMode.audio,
-        );
-      case WorkspaceModule.movieBrain:
-        return MovieBrainPanelBody(hub: MovieBrainHub.instance);
-      case WorkspaceModule.blender:
-        return const BlenderWorkspace();
-      case WorkspaceModule.vfx:
-        return const VfxWorkspace();
-      case WorkspaceModule.makeFilm:
-        final nav = MakeFilmNav(
-          goToStory: () => _switchModule(WorkspaceModule.story),
-          goToCharacters: () => _switchModule(WorkspaceModule.characters),
-          goToScenes: () => _switchModule(WorkspaceModule.scenes),
-          goToMovieBrain: () => _switchModule(WorkspaceModule.movieBrain),
-          goToEditor: () => _switchModule(WorkspaceModule.editor),
-          goToMedia: () => _switchModule(WorkspaceModule.media),
-          onKaggleStateChange: MovieBrainHub.instance.kaggleStateCallback,
-        );
-        return ValueListenableBuilder<Object?>(
-          valueListenable: MovieBrainHub.instance.makeFilmStatusNotifier,
-          builder: (context2, v, child2) => MakeFilmScreen(
-            nav: nav,
-            status: v is MakeFilmStatus ? v : MakeFilmStatus.empty,
-          ),
-        );
-    }
   }
 
   Widget _buildTopMenuBar() {
@@ -981,6 +1120,22 @@ class _StudioShellState extends State<StudioShell> {
   void _switchModule(WorkspaceModule module) {
     setState(() {
       _activeModule = module;
+      // Dashboard: special case
+      if (module == WorkspaceModule.dashboard) return;
+      // Editor: just close any special panels
+      if (module == WorkspaceModule.editor) return;
+      // Left panels
+      const leftMods = [
+        WorkspaceModule.media, WorkspaceModule.story,
+        WorkspaceModule.characters, WorkspaceModule.audio,
+        WorkspaceModule.vfx, WorkspaceModule.blender,
+      ];
+      if (leftMods.contains(module)) {
+        _leftPanel = module;
+        return;
+      }
+      // Right panels
+      _rightPanel = module;
     });
     MovieBrainHub.instance.setWorkspace(module.name);
   }
@@ -1085,9 +1240,20 @@ class _StudioShellState extends State<StudioShell> {
   void _toggleMovieBrain() => _switchModule(WorkspaceModule.movieBrain);
   void _autoEdit() {}
   void _analyzeMedia() {}
-  void _toggleLeftPanel() => setState(() => _showLeftPanel = !_showLeftPanel);
-  void _toggleRightPanel() =>
-      setState(() => _showRightPanel = !_showRightPanel);
+  void _toggleLeftPanel() => setState(() {
+    if (_leftPanel != null) {
+      _leftPanel = null;
+    } else {
+      _leftPanel = WorkspaceModule.media;
+    }
+  });
+  void _toggleRightPanel() => setState(() {
+    if (_rightPanel != null) {
+      _rightPanel = null;
+    } else {
+      _rightPanel = WorkspaceModule.movieBrain;
+    }
+  });
   void _toggleTimeline() {}
   void _zoomIn() {}
   void _zoomOut() {}
@@ -2712,34 +2878,29 @@ class MediaLibraryPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const Center(
-      child: Text('Media Library Panel', style: TextStyle(color: mutedColor)),
+    return const MediaLibraryScreen(
+      workspaceMode: MediaLibraryWorkspaceMode.media,
     );
   }
 }
 
 class StoryWriterPanel extends StatelessWidget {
-  const StoryWriterPanel({super.key});
+  final Future<void> Function(String, String?) onStoryGenerated;
+  const StoryWriterPanel({super.key, required this.onStoryGenerated});
 
   @override
   Widget build(BuildContext context) {
-    return const Center(
-      child: Text('Story Writer Panel', style: TextStyle(color: mutedColor)),
-    );
+    return StoryWriterScreen(onStoryGenerated: onStoryGenerated);
   }
 }
 
 class CharacterStudioPanel extends StatelessWidget {
-  const CharacterStudioPanel({super.key});
+  final Future<void> Function(CharacterProfile) onCharacterSaved;
+  const CharacterStudioPanel({super.key, required this.onCharacterSaved});
 
   @override
   Widget build(BuildContext context) {
-    return const Center(
-      child: Text(
-        'Character Studio Panel',
-        style: TextStyle(color: mutedColor),
-      ),
-    );
+    return CharacterStudioScreen(onCharacterSaved: onCharacterSaved);
   }
 }
 
@@ -2748,9 +2909,7 @@ class SceneDirectorPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const Center(
-      child: Text('Scene Director Panel', style: TextStyle(color: mutedColor)),
-    );
+    return const SceneDirectorWorkspace();
   }
 }
 
@@ -2759,8 +2918,8 @@ class AudioStudioPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const Center(
-      child: Text('Audio Studio Panel', style: TextStyle(color: mutedColor)),
+    return const MediaLibraryScreen(
+      workspaceMode: MediaLibraryWorkspaceMode.audio,
     );
   }
 }
