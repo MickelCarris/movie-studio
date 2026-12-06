@@ -73,6 +73,7 @@ ACTIONS: dict[str, str] = {
     "auto_music": "mood (calm, happy, funny, sad, tense, epic or mystery) — picks a licensed track from the music pack for the film; clarifies if none matches",
     "add_still": "asset (image file name from the library, e.g. harbour.png), seconds (how long to show it, default 4), move (zoom_in, zoom_out, pan_left, pan_right, or none)",
     "clarify": "question (when the request is unclear or refers to something missing)",
+    "add_voiceover": "text (the words to speak), voice_id (optional: ta-IN-PallaviNeural, ta-IN-ValluvarNeural, en-US-AriaNeural, en-US-GuyNeural; default en-US-AriaNeural), clip (optional: add after this clip, 1 = first)",
 }
 
 ActionName = Literal[
@@ -103,6 +104,7 @@ ActionName = Literal[
     "auto_music",
     "add_still",
     "clarify",
+    "add_voiceover",
 ]
 
 # Languages Whisper's multilingual "base" model is offered for (same list as
@@ -181,6 +183,7 @@ class BrainAction(BaseModel):
     language: str | None = None
     speed: float | None = None
     reverse: bool | None = None
+    voice_id: str | None = None
     question: str | None = None
     scene: str | None = None
     mood: str | None = None
@@ -506,6 +509,10 @@ EXAMPLES = [
      [{"action": "make_subtitles"}]),
     ("write subtitles for the Tamil dialogue",
      [{"action": "make_subtitles", "language": "Tamil"}]),
+    ("add Tamil voiceover saying hello",
+     [{"action": "add_voiceover", "text": "வணக்கம்", "voice_id": "ta-IN-PallaviNeural"}]),
+    ("narrate the opening in English using the male voice",
+     [{"action": "add_voiceover", "text": "In a world where nothing is impossible…", "voice_id": "en-US-GuyNeural"}]),
     ("make it a YouTube Short in 1080p",
      [{"action": "set_export", "resolution": "1080p", "aspect": "9:16"}]),
     ("undo that", [{"action": "undo"}]),
@@ -1140,6 +1147,21 @@ def validate_action(action: BrainAction, context: BrainContext) -> BrainAction:
         if move not in _STILL_MOVES:
             move = "none"
         return action.model_copy(update={"asset": asset.filename, "seconds": round(seconds, 2), "move": move})
+
+    if kind == "add_voiceover":
+        text = (action.text or "").strip()
+        if not text:
+            return _clarify("What should the voiceover say?")
+        if len(text) > 2000:
+            return _clarify("That text is too long for one voiceover (max 2000 characters). Split it into shorter clips?")
+        _VALID_VOICES = {
+            "ta-IN-PallaviNeural", "ta-IN-ValluvarNeural",
+            "en-US-AriaNeural", "en-US-GuyNeural",
+        }
+        voice = (action.voice_id or "en-US-AriaNeural").strip()
+        if voice not in _VALID_VOICES:
+            voice = "en-US-AriaNeural"
+        return action.model_copy(update={"text": text, "voice_id": voice})
 
     return action  # export has no fields to check
 

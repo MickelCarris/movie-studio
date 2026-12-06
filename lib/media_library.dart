@@ -24,6 +24,7 @@ import 'movie_brain/auto_edit_adapter.dart';
 import 'movie_brain/brain_ai_client.dart';
 import 'make_film_screen.dart' show MakeFilmStatus;
 import 'movie_brain/make_film_adapter.dart';
+import 'movie_brain/voiceover_adapter.dart';
 import 'movie_brain/shotlist_adapter.dart';
 import 'movie_brain/timeline_adapter.dart';
 import 'movie_brain_session.dart';
@@ -2032,7 +2033,57 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
           onShotList: _onShotList,
         ),
       )
-      ..registerAdapter(MakeFilmAdapter());
+      ..registerAdapter(MakeFilmAdapter())
+      ..registerAdapter(VoiceoverAdapter(import: _brainImportVoiceover));
+  }
+
+
+  /// Downloads a synthesised voiceover from the backend voice cache and
+  /// uploads it to the audio library so it appears in the Music tab.
+  /// Returns an error string on failure, null on success.
+  Future<String?> _brainImportVoiceover({
+    required String downloadUrl,
+    required String suggestedName,
+  }) async {
+    try {
+      // Download the MP3 from the voice cache endpoint
+      final dlResponse = await _client
+          .get(Uri.parse(downloadUrl))
+          .timeout(const Duration(seconds: 60));
+      if (dlResponse.statusCode != 200) {
+        return 'Voice download failed (${dlResponse.statusCode}).';
+      }
+      final bytes = dlResponse.bodyBytes;
+      if (bytes.isEmpty) return 'Voice download returned empty audio.';
+
+      // Upload to the audio library as a named MP3
+      final filename = '${suggestedName.replaceAll(RegExp(r'[^\w\s\-–—]'), '')}.mp3';
+      final request = http.MultipartRequest('POST', ApiConfig.audioCollectionUri)
+        ..files.add(
+          http.MultipartFile.fromBytes(
+            'file',
+            bytes,
+            filename: filename,
+          ),
+        );
+      final streamed = await _client
+          .send(request)
+          .timeout(const Duration(minutes: 2));
+      final response = await http.Response.fromStream(streamed)
+          .timeout(const Duration(seconds: 30));
+      if (response.statusCode != 201) {
+        return _responseError(response);
+      }
+      if (!mounted) return null;
+      await _loadAudio();
+      return null; // success
+    } on http.ClientException catch (e) {
+      return 'Network error importing voiceover: $e';
+    } on TimeoutException {
+      return 'Voiceover import timed out.';
+    } catch (e) {
+      return 'Voiceover import failed: $e';
+    }
   }
 
   Future<String?> _brainAddCharacterToScene(

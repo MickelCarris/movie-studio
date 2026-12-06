@@ -576,6 +576,16 @@ List<BrainStep> stepsFromAiActions(
         );
       case 'make_film':
         steps.add(BrainMakeFilmStep(id: id));
+      case 'add_voiceover':
+        final voText = _str(a, 'text') ?? '';
+        if (voText.isNotEmpty) {
+          steps.add(BrainVoiceoverStep(
+            id: id,
+            text: voText,
+            voiceId: _str(a, 'voice_id') ?? 'en-US-AriaNeural',
+            afterClip: _int(a, 'clip'),
+          ));
+        }
       case 'add_still':
         final asset = _str(a, 'asset') ?? '';
         final seconds = _num(a, 'seconds') ?? 4.0;

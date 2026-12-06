@@ -31,6 +31,7 @@ enum BrainModule {
   shotlist,
   project,
   makeFilm,
+  voiceover,
 }
 
 extension BrainModuleName on BrainModule {
@@ -54,6 +55,8 @@ extension BrainModuleName on BrainModule {
         return 'project';
       case BrainModule.makeFilm:
         return 'makeFilm';
+      case BrainModule.voiceover:
+        return 'voiceover';
     }
   }
 }
@@ -420,6 +423,7 @@ class BrainStep {
     BrainAutoEditStep() => 'auto_edit',
     BrainShotlistStep() => 'generate_shotlist',
     BrainMakeFilmStep() => 'make_film',
+    BrainVoiceoverStep() => 'add_voiceover',
     _ => null,
   };
 
@@ -466,6 +470,11 @@ class BrainStep {
       'max_shots': maxShots,
     },
     BrainMakeFilmStep() => const {},
+    BrainVoiceoverStep(:final text, :final voiceId, :final afterClip) => {
+      'text': text,
+      'voice_id': voiceId,
+      'clip': afterClip,
+    },
     _ => const {},
   };
 
@@ -1119,6 +1128,38 @@ class BrainMakeFilmStep extends BrainStep {
   BrainMakeFilmStep copyWith({ExecutionStatus? status}) {
     return BrainMakeFilmStep(
       id: id,
+      requiresApproval: requiresApproval,
+      status: status ?? this.status,
+    );
+  }
+}
+
+
+/// Synthesise a voiceover from text using Edge-TTS and add to the media library.
+class BrainVoiceoverStep extends BrainStep {
+  final String text;
+  final String voiceId;
+  final int? afterClip;
+
+  const BrainVoiceoverStep({
+    required super.id,
+    required this.text,
+    this.voiceId = 'en-US-AriaNeural',
+    this.afterClip,
+    super.requiresApproval = true,
+    super.status,
+  }) : super(
+         module: BrainModule.voiceover,
+         description: 'Synthesise voiceover: "\$text"',
+       );
+
+  @override
+  BrainVoiceoverStep copyWith({ExecutionStatus? status}) {
+    return BrainVoiceoverStep(
+      id: id,
+      text: text,
+      voiceId: voiceId,
+      afterClip: afterClip,
       requiresApproval: requiresApproval,
       status: status ?? this.status,
     );
