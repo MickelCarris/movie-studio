@@ -99,9 +99,12 @@ class ScriptRoundTripTests(unittest.TestCase):
     def run_script(self, work: Path, rendered_numbers=None):
         _, data = build()
         source = zip_files(data)["render_shots.py"].decode()
-        assert source.rstrip().endswith("main()")
+        # Strip the try/except wrapper (which calls main()) to exec only the
+        # definitions, then call main() ourselves with fakes in place.
+        import re as _re
+        body = _re.split(r"\ntry:\n\s+main\(\)", source, maxsplit=1)[0]
         namespace: dict = {"__name__": "render_shots"}
-        exec(compile(source.rstrip()[: -len("main()")], "render_shots.py", "exec"), namespace)
+        exec(compile(body, "render_shots.py", "exec"), namespace)
         namespace["WORK"] = str(work)
         namespace["SHOT_DIR"] = str(work / "shots")
         namespace["OUTPUT_ZIP"] = str(work / cloud_render.OUTPUT_ZIP_NAME)
@@ -451,6 +454,40 @@ class NotebookTests(unittest.TestCase):
         notebook = json.loads(zip_files(data)["render_shots_notebook.ipynb"].decode())
         last_cell_source = "".join(notebook["cells"][-1]["source"])
         compile(last_cell_source, "notebook_cell.py", "exec")
+
+    def test_notebook_has_no_torch_pin(self):
+        """Setup cell must not pin or install a specific torch version."""
+        _, data = build()
+        notebook = json.loads(zip_files(data)["render_shots_notebook.ipynb"].decode())
+        full_text = "\n".join("".join(c["source"]) for c in notebook["cells"])
+        self.assertNotIn("torch==", full_text, "Notebook must not pin torch version")
+        self.assertNotIn("torchvision==", full_text, "Notebook must not pin torchvision version")
+        self.assertNotIn("cu118", full_text, "Notebook must not use the cu118 wheel index")
+
+    def test_preflight_cell_is_first(self):
+        """First cell must check GPU availability and print preflight info."""
+        _, data = build()
+        notebook = json.loads(zip_files(data)["render_shots_notebook.ipynb"].decode())
+        first_cell_source = "".join(notebook["cells"][0]["source"])
+        self.assertIn("torch.cuda.is_available", first_cell_source,
+                      "First cell must check CUDA availability")
+        self.assertIn("PREFLIGHT", first_cell_source,
+                      "First cell must reference PREFLIGHT")
+        # Must NOT contain the render logic (shots/PACKAGE)
+        self.assertNotIn("PACKAGE = json.loads", first_cell_source,
+                         "Preflight cell must not contain the render script")
+
+    def test_hf_cache_in_kaggle_temp(self):
+        """Both the preflight cell and render script must direct HF cache to /kaggle/temp."""
+        _, data = build()
+        notebook = json.loads(zip_files(data)["render_shots_notebook.ipynb"].decode())
+        full_text = "\n".join("".join(c["source"]) for c in notebook["cells"])
+        self.assertIn("/kaggle/temp", full_text,
+                      "Notebook must set HF cache to /kaggle/temp")
+        # The render script itself must also set HF_HOME
+        script = zip_files(data)["render_shots.py"].decode()
+        self.assertIn("/kaggle/temp", script,
+                      "render_shots.py must reference /kaggle/temp for HF cache")
 
 
 if __name__ == "__main__":

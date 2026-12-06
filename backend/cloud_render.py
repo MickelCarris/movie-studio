@@ -157,6 +157,7 @@ import os
 import subprocess
 import sys
 import time
+import traceback
 import zipfile
 
 PACKAGE = json.loads(__PACKAGE_JSON__)
@@ -167,6 +168,9 @@ SETTINGS = PACKAGE["settings"]
 WORK = "/kaggle/working" if os.path.isdir("/kaggle/working") else os.path.abspath("render_output")
 SHOT_DIR = os.path.join(WORK, "shots")
 OUTPUT_ZIP = os.path.join(WORK, "__OUTPUT_ZIP_NAME__")
+LOG_FILE = os.path.join(WORK, "render_log.txt")
+# Keep model weights out of /kaggle/working (20 GB limit).
+os.environ.setdefault("HF_HOME", "/kaggle/temp")
 NEGATIVE = SETTINGS.get("negative_prompt") or (
     "blurry, low quality, distorted face, extra limbs, watermark, text, "
     "subtitles, jpeg artifacts, static frame"
@@ -174,7 +178,13 @@ NEGATIVE = SETTINGS.get("negative_prompt") or (
 
 
 def log(message):
-    print(time.strftime("[%H:%M:%S] ") + message, flush=True)
+    line = time.strftime("[%H:%M:%S] ") + message
+    print(line, flush=True)
+    try:
+        with open(LOG_FILE, "a", encoding="utf-8") as _lf:
+            _lf.write(line + "\n")
+    except OSError:
+        pass
 
 
 def pip_install(*packages):
@@ -319,7 +329,17 @@ def main():
     log("Download it from the Output panel and use 'Import rendered shots' in Movie Studio.")
 
 
-main()
+try:
+    main()
+except Exception as _exc:
+    _msg = "RENDER ERROR: " + "".join(traceback.format_exception(type(_exc), _exc, _exc.__traceback__))
+    print(_msg, flush=True)
+    try:
+        with open(LOG_FILE, "a", encoding="utf-8") as _lf:
+            _lf.write(_msg)
+    except OSError:
+        pass
+    raise
 '''
 
 
@@ -366,36 +386,61 @@ def _apply_preset(settings: RenderSettings) -> RenderSettings:
 def _make_notebook(script: str) -> str:
     """Return a Jupyter notebook JSON that runs the render script.
 
-    The notebook has two cells: a setup cell that installs torch (for
-    environments where it isn't pre-installed) and the render script itself.
-    Running 'Run All' in Kaggle executes the whole notebook top to bottom.
+    Cell 1 (preflight): prints Python/torch/CUDA/disk info and fails fast if
+    there is no GPU.  Torch is pre-installed on Kaggle; we do not pin or
+    reinstall it here.
+    Cell 2: the self-contained render script.
     """
-    setup_lines = [
+    preflight_lines = [
         "# Movie Studio – Kaggle Cloud Render notebook\n",
         "# Run All to render all shots. GPU T4 must be enabled.\n",
         "# If the session stops early, Run All again: finished shots are skipped.\n",
-        "import subprocess, sys\n",
-        "subprocess.check_call([sys.executable, '-m', 'pip', 'install', '-q',\n",
-        "    'torch==2.3.1', 'torchvision==0.18.1', '--index-url',\n",
-        "    'https://download.pytorch.org/whl/cu118'])\n",
+        "import os, sys, shutil\n",
+        "\n",
+        "# Keep model cache out of /kaggle/working (20 GB limit).\n",
+        "os.environ.setdefault('HF_HOME', '/kaggle/temp')\n",
+        "\n",
+        "print(f'Python {sys.version}')\n",
+        "try:\n",
+        "    import torch\n",
+        "    print(f'torch {torch.__version__}')\n",
+        "    if not torch.cuda.is_available():\n",
+        "        raise SystemExit(\n",
+        "            'PREFLIGHT FAILED: No GPU detected. '\n",
+        "            'Enable Accelerator: GPU T4 x1 in Notebook settings and Run All again.'\n",
+        "        )\n",
+        "    print(f'CUDA {torch.version.cuda}, GPU: {torch.cuda.get_device_name(0)}')\n",
+        "    mem_gb = torch.cuda.get_device_properties(0).total_memory / 1e9\n",
+        "    print(f'GPU memory: {mem_gb:.1f} GB')\n",
+        "except ImportError:\n",
+        "    raise SystemExit('PREFLIGHT FAILED: torch is not available.')\n",
+        "\n",
+        "work = '/kaggle/working' if os.path.isdir('/kaggle/working') else '.'\n",
+        "tmp  = '/kaggle/temp'    if os.path.isdir('/kaggle/temp')    else '.'\n",
+        "_, _, free_work = shutil.disk_usage(work)\n",
+        "_, _, free_tmp  = shutil.disk_usage(tmp)\n",
+        "print(f'Disk free: {work} {free_work/1e9:.1f} GB  |  {tmp} {free_tmp/1e9:.1f} GB')\n",
+        "print('Preflight OK')\n",
     ]
     notebook = {
         "nbformat": 4,
         "nbformat_minor": 5,
         "metadata": {
             "kernelspec": {"display_name": "Python 3", "language": "python", "name": "python3"},
-            "language_info": {"name": "python", "version": "3.10.0"},
+            "language_info": {"name": "python"},
         },
         "cells": [
             {
                 "cell_type": "code",
+                "id": "preflight",
                 "execution_count": None,
                 "metadata": {},
                 "outputs": [],
-                "source": setup_lines,
+                "source": preflight_lines,
             },
             {
                 "cell_type": "code",
+                "id": "render",
                 "execution_count": None,
                 "metadata": {},
                 "outputs": [],
