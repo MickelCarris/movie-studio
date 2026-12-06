@@ -947,10 +947,26 @@ class _StudioShellState extends State<StudioShell> {
   }
 
   // Menu actions
-  void _newProject() {}
-  void _openProject() {}
-  void _saveProject() {}
-  void _saveProjectAs() {}
+  void _newProject() {
+    MovieBrainHub.instance.newProjectCallback?.call();
+  }
+
+  void _openProject() {
+    // Switch to editor first, then trigger the open dialog there.
+    _switchModule(WorkspaceModule.editor);
+    // Give the editor a frame to mount, then open the dialog.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      MovieBrainHub.instance.openProjectDialog?.call();
+    });
+  }
+
+  void _saveProject() {
+    MovieBrainHub.instance.saveProjectCallback?.call(saveAs: false);
+  }
+
+  void _saveProjectAs() {
+    MovieBrainHub.instance.saveProjectCallback?.call(saveAs: true);
+  }
   void _importMedia() {}
   void _importAudio() {}
   void _importImages() {}

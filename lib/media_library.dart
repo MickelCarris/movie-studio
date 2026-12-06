@@ -290,6 +290,9 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
     _hub.attach(this);
     _hub.addListener(_onHubChanged);
     _hub.kaggleStateCallback = _onKaggleStateChange;
+    _hub.openProjectDialog = _openProject;
+    _hub.saveProjectCallback = ({required bool saveAs}) => unawaited(_saveProject(saveAs: saveAs));
+    _hub.newProjectCallback = _newProject;
     unawaited(_loadAssets());
     unawaited(_loadExports());
     unawaited(_loadAudio());
@@ -430,6 +433,9 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
 
   @override
   void dispose() {
+    if (_hub.openProjectDialog == _openProject) _hub.openProjectDialog = null;
+    if (_hub.saveProjectCallback != null) _hub.saveProjectCallback = null;
+    if (_hub.newProjectCallback == _newProject) _hub.newProjectCallback = null;
     _hub.removeListener(_onHubChanged);
     _hub.detach(this);
     for (final track in _tracks) {

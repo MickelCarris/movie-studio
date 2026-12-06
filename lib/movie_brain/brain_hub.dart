@@ -55,6 +55,15 @@ class MovieBrainHub extends ChangeNotifier {
   /// Registered by StudioShell so the Make Film adapter can open that screen.
   VoidCallback? openMakeFilmScreen;
 
+  /// Registered by the editor so the File menu can trigger Open Project dialog.
+  VoidCallback? openProjectDialog;
+
+  /// Registered by the editor so the File menu can trigger Save / Save-As.
+  void Function({required bool saveAs})? saveProjectCallback;
+
+  /// Registered by the editor so the File menu can start a new project.
+  VoidCallback? newProjectCallback;
+
   /// Registered by the editor to persist Kaggle kernel state in the project.
   /// Called by MakeFilmScreen when auto-render starts or its status changes.
   /// Arguments: (kernelRef, status) where status is queued/running/complete/error.
