@@ -173,7 +173,11 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
   final ScrollController _timelineScrollController = ScrollController();
 
   /// Timeline zoom: seconds per pixel (default ~30fps frame = 1/30 sec per pixel at 100% zoom).
-  final double _secondsPerPixel = 1.0 / 30.0;
+  /// Mutable so the user can zoom in/out with +/- buttons or scroll wheel.
+  double _secondsPerPixel = 1.0 / 30.0;
+
+  /// Current playhead position in movie seconds (driven by preview player).
+  double _playheadSeconds = 0.0;
 
   /// Flattened view of all clips across all tracks (for backward compat & orchestration).
   List<_TimelineClip> get _allClips => _tracks.expand((t) => t.clips).toList();
@@ -3660,6 +3664,7 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
                     'EDIT SEQUENCE',
                     '${_allClips.length} clips across ${_tracks.length} tracks',
                   ),
+                  _buildZoomControls(),
                   if (_allClips.isEmpty)
                     const Padding(
                       padding: EdgeInsets.symmetric(vertical: 22),
@@ -3696,6 +3701,7 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
                     preset: _exportPreset,
                     loadProxy: _loadPreviewProxy,
                     videoFactory: widget.previewVideoFactory,
+                    onTimeChanged: (t) => setState(() => _playheadSeconds = t),
                   ),
                   const SizedBox(height: 8),
                   MusicPanel(
@@ -4319,6 +4325,83 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
           ),
         );
       },
+    );
+  }
+
+  /// Zoom controls bar: − / zoom% / + and playhead time display.
+  Widget _buildZoomControls() {
+    final zoom = (_secondsPerPixel > 0)
+        ? (1.0 / 30.0 / _secondsPerPixel * 100).round()
+        : 100;
+    final total = _allClips.fold<double>(
+      0.0,
+      (s, c) => s + ((double.tryParse(c.endController.text) ?? c.asset.durationSeconds) -
+                     (double.tryParse(c.startController.text) ?? 0.0)),
+    );
+    final timeStr = total > 0
+        ? '${(_playheadSeconds ~/ 60).toString().padLeft(2, '0')}:'
+          '${(_playheadSeconds % 60).toStringAsFixed(1).padLeft(4, '0')}'
+          ' / '
+          '${(total ~/ 60).toString().padLeft(2, '0')}:'
+          '${(total % 60).toStringAsFixed(1).padLeft(4, '0')}'
+        : '';
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 4),
+      child: Row(
+        children: [
+          const SizedBox(width: 4),
+          Tooltip(
+            message: 'Zoom out timeline',
+            child: IconButton(
+              key: const Key('timelineZoomOut'),
+              icon: const Icon(Icons.zoom_out, size: 18),
+              visualDensity: VisualDensity.compact,
+              onPressed: () => setState(() {
+                _secondsPerPixel = (_secondsPerPixel * 1.5).clamp(1 / 300.0, 2.0);
+              }),
+            ),
+          ),
+          Text(
+            '$zoom%',
+            style: const TextStyle(fontSize: 11, fontFeatures: [FontFeature.tabularFigures()]),
+          ),
+          Tooltip(
+            message: 'Zoom in timeline',
+            child: IconButton(
+              key: const Key('timelineZoomIn'),
+              icon: const Icon(Icons.zoom_in, size: 18),
+              visualDensity: VisualDensity.compact,
+              onPressed: () => setState(() {
+                _secondsPerPixel = (_secondsPerPixel / 1.5).clamp(1 / 300.0, 2.0);
+              }),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Tooltip(
+            message: 'Reset zoom to 100%',
+            child: InkWell(
+              key: const Key('timelineZoomReset'),
+              onTap: () => setState(() => _secondsPerPixel = 1.0 / 30.0),
+              borderRadius: BorderRadius.circular(4),
+              child: const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                child: Text('1:1', style: TextStyle(fontSize: 11)),
+              ),
+            ),
+          ),
+          const Spacer(),
+          if (timeStr.isNotEmpty)
+            Text(
+              timeStr,
+              key: const Key('timelinePlayhead'),
+              style: const TextStyle(
+                fontSize: 11,
+                fontFeatures: [FontFeature.tabularFigures()],
+              ),
+            ),
+          const SizedBox(width: 8),
+        ],
+      ),
     );
   }
 
@@ -5103,7 +5186,7 @@ class _TrackClipList extends StatelessWidget {
 }
 
 /// Individual clip card within a track.
-class _TrackClipCard extends StatelessWidget {
+class _TrackClipCard extends StatefulWidget {
   const _TrackClipCard({
     required this.trackIndex,
     required this.index,
@@ -5143,7 +5226,43 @@ class _TrackClipCard extends StatelessWidget {
   }
 
   @override
+  State<_TrackClipCard> createState() => _TrackClipCardState();
+}
+
+class _TrackClipCardState extends State<_TrackClipCard> {
+  /// Accumulated drag delta for left-edge trim.
+  double _leftDragAccum = 0;
+  /// Accumulated drag delta for right-edge trim.
+  double _rightDragAccum = 0;
+
+  void _onLeftEdgeDrag(DragUpdateDetails d) {
+    _leftDragAccum += d.delta.dx;
+    final delta = _leftDragAccum * widget.secondsPerPixel;
+    final cur = double.tryParse(widget.clip.startController.text) ?? 0.0;
+    final newStart = (cur + delta).clamp(0.0, widget.clip.asset.durationSeconds - 0.1);
+    if ((newStart - cur).abs() > 0.01) {
+      widget.clip.startController.text = newStart.toStringAsFixed(3);
+      _leftDragAccum = 0;
+      widget.onTrimChanged();
+    }
+  }
+
+  void _onRightEdgeDrag(DragUpdateDetails d) {
+    _rightDragAccum += d.delta.dx;
+    final delta = _rightDragAccum * widget.secondsPerPixel;
+    final cur = double.tryParse(widget.clip.endController.text) ?? widget.clip.asset.durationSeconds;
+    final newEnd = (cur + delta).clamp(0.1, widget.clip.asset.durationSeconds);
+    if ((newEnd - cur).abs() > 0.01) {
+      widget.clip.endController.text = newEnd.toStringAsFixed(3);
+      _rightDragAccum = 0;
+      widget.onTrimChanged();
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final clip = widget.clip;
+    final height = widget.height;
     final thumbnailUri = Uri.parse(ApiConfig.baseUrl)
         .resolve(clip.asset.thumbnailUrl);
 
@@ -5151,11 +5270,14 @@ class _TrackClipCard extends StatelessWidget {
     final thumbHeight = height * 0.34;
     final infoHeight = height * 0.44;
     final trimHeight = height * 0.20;
+    final clipW = widget._clipWidth;
 
     return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        width: _clipWidth,
+      onTap: widget.onTap,
+      child: Stack(
+        children: [
+          Container(
+        width: clipW,
         height: height,
         decoration: BoxDecoration(
           color: Theme.of(context).colorScheme.surfaceContainerHigh,
@@ -5194,7 +5316,7 @@ class _TrackClipCard extends StatelessWidget {
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 6),
                       child: Text(
-                        '${index + 1}. ${clip.asset.filename}',
+                        '${widget.index + 1}. ${clip.asset.filename}',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
@@ -5226,7 +5348,7 @@ class _TrackClipCard extends StatelessWidget {
                       Expanded(
                         child: Focus(
                           onFocusChange: (focused) =>
-                              focused ? onTrimFocus() : null,
+                              focused ? widget.onTrimFocus() : null,
                           child: TextField(
                             key: ValueKey('trim-start-${clip.id}'),
                             controller: clip.startController,
@@ -5241,7 +5363,7 @@ class _TrackClipCard extends StatelessWidget {
                                 vertical: 4,
                               ),
                             ),
-                            onChanged: (_) => onTrimChanged(),
+                            onChanged: (_) => widget.onTrimChanged(),
                             style: const TextStyle(fontSize: 11),
                           ),
                         ),
@@ -5250,7 +5372,7 @@ class _TrackClipCard extends StatelessWidget {
                       Expanded(
                         child: Focus(
                           onFocusChange: (focused) =>
-                              focused ? onTrimFocus() : null,
+                              focused ? widget.onTrimFocus() : null,
                           child: TextField(
                             key: ValueKey('trim-end-${clip.id}'),
                             controller: clip.endController,
@@ -5265,7 +5387,7 @@ class _TrackClipCard extends StatelessWidget {
                                 vertical: 4,
                               ),
                             ),
-                            onChanged: (_) => onTrimChanged(),
+                            onChanged: (_) => widget.onTrimChanged(),
                             style: const TextStyle(fontSize: 11),
                           ),
                         ),
@@ -5274,11 +5396,11 @@ class _TrackClipCard extends StatelessWidget {
                   ),
                 ),
               ),
-              if (!trimIsValid)
+              if (!widget.trimIsValid)
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 6),
                   child: Text(
-                    '0 ≤ start < end ≤ ${clip.asset.durationSeconds.toStringAsFixed(2)}',
+                    '0 ≤ start < end ≤ ${widget.clip.asset.durationSeconds.toStringAsFixed(2)}',
                     style: TextStyle(
                       fontSize: 9,
                       color: Theme.of(context).colorScheme.error,
@@ -5288,6 +5410,52 @@ class _TrackClipCard extends StatelessWidget {
             ],
           ),
         ),
+      ),
+          // Left drag handle
+          Positioned(
+            left: 0,
+            top: 0,
+            bottom: 0,
+            width: 10,
+            child: GestureDetector(
+              onHorizontalDragUpdate: _onLeftEdgeDrag,
+              child: MouseRegion(
+                cursor: SystemMouseCursors.resizeLeftRight,
+                child: Container(
+                  decoration: BoxDecoration(
+                    color: Colors.amber.withValues(alpha: 0.6),
+                    borderRadius: const BorderRadius.only(
+                      topLeft: Radius.circular(6),
+                      bottomLeft: Radius.circular(6),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          // Right drag handle
+          Positioned(
+            right: 0,
+            top: 0,
+            bottom: 0,
+            width: 10,
+            child: GestureDetector(
+              onHorizontalDragUpdate: _onRightEdgeDrag,
+              child: MouseRegion(
+                cursor: SystemMouseCursors.resizeLeftRight,
+                child: Container(
+                  decoration: BoxDecoration(
+                    color: Colors.amber.withValues(alpha: 0.6),
+                    borderRadius: const BorderRadius.only(
+                      topRight: Radius.circular(6),
+                      bottomRight: Radius.circular(6),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

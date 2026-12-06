@@ -15,6 +15,7 @@ import 'dart:async';
 
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:video_player/video_player.dart';
 
 import 'project_model.dart';
@@ -179,6 +180,7 @@ class TimelinePreview extends StatefulWidget {
     this.subtitles = const [],
     this.preset,
     this.videoFactory,
+    this.onTimeChanged,
     this.tick = const Duration(milliseconds: 50),
   });
 
@@ -188,6 +190,9 @@ class TimelinePreview extends StatefulWidget {
   final ExportPreset? preset;
   final PreviewProxyLoader loadProxy;
   final PreviewVideoFactory? videoFactory;
+
+  /// Called every tick with the current movie-time in seconds.
+  final void Function(double seconds)? onTimeChanged;
 
   /// How often the player checks for the end of a clip.
   final Duration tick;
@@ -210,6 +215,7 @@ class _TimelinePreviewState extends State<TimelinePreview> {
   final Map<String, Future<_LoadedVideo?>> _loading = {};
   final Map<String, _LoadedVideo> _open = {};
   final List<String> _recent = [];
+  final FocusNode _focusNode = FocusNode();
 
   _LoadedVideo? _current;
   int _index = 0;
@@ -245,10 +251,42 @@ class _TimelinePreviewState extends State<TimelinePreview> {
   @override
   void dispose() {
     _timer?.cancel();
+    _focusNode.dispose();
     for (final loaded in _open.values) {
       unawaited(loaded.video.dispose());
     }
     super.dispose();
+  }
+
+  /// Handle J/K/L / Space shortcuts.
+  KeyEventResult _onKey(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent) return KeyEventResult.ignored;
+    final key = event.logicalKey;
+    if (key == LogicalKeyboardKey.space) {
+      setState(() {
+        if (_playing) {
+          _stop();
+        } else {
+          unawaited(_play());
+        }
+      });
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.keyK) {
+      setState(_stop);
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.keyJ) {
+      // Reverse / slow — seek back 5 s
+      unawaited(_seek((_movieTime - 5).clamp(0.0, _timeline.totalSeconds)));
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.keyL) {
+      // Forward — seek ahead 5 s
+      unawaited(_seek((_movieTime + 5).clamp(0.0, _timeline.totalSeconds)));
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
   }
 
   String _key(PreviewClip clip) => '${clip.assetId}|${clip.reversed}';
@@ -413,6 +451,7 @@ class _TimelinePreviewState extends State<TimelinePreview> {
     if (widget.clips.isEmpty) return;
     final (index, offset) = _timeline.locate(movieSeconds);
     await _showClip(index, offset);
+    widget.onTimeChanged?.call(_movieTime);
   }
 
   Future<void> _onTick() async {
@@ -432,6 +471,7 @@ class _TimelinePreviewState extends State<TimelinePreview> {
           reversedProxy: loaded.reversedProxy,
         );
       });
+      widget.onTimeChanged?.call(_movieTime);
       if (seconds >= end - 0.03) {
         if (_index + 1 < widget.clips.length) {
           await _showClip(_index + 1, 0);
@@ -588,7 +628,13 @@ class _TimelinePreviewState extends State<TimelinePreview> {
         ),
       ),
     );
-    return Column(
+    return Focus(
+      focusNode: _focusNode,
+      onKeyEvent: _onKey,
+      autofocus: false,
+      child: GestureDetector(
+        onTap: () => _focusNode.requestFocus(),
+        child: Column(
       key: const Key('timelinePreview'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -659,6 +705,8 @@ class _TimelinePreviewState extends State<TimelinePreview> {
           ),
         ),
       ],
-    );
+        ),  // Column
+      ),  // GestureDetector
+    );  // Focus
   }
 }
