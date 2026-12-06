@@ -576,6 +576,27 @@ List<BrainStep> stepsFromAiActions(
         );
       case 'make_film':
         steps.add(BrainMakeFilmStep(id: id));
+      case 'add_still':
+        final asset = _str(a, 'asset') ?? '';
+        final seconds = _num(a, 'seconds') ?? 4.0;
+        final move = _str(a, 'move') ?? 'none';
+        final moveLabel = switch (move) {
+          'zoom_in' => 'slow zoom in',
+          'zoom_out' => 'slow zoom out',
+          'pan_left' => 'pan left',
+          'pan_right' => 'pan right',
+          _ => '',
+        };
+        steps.add(
+          BrainProjectEditStep(
+            id: id,
+            description: moveLabel.isEmpty
+                ? "Show '$asset' for ${_secs(seconds)} seconds."
+                : "Show '$asset' for ${_secs(seconds)} seconds with $moveLabel.",
+            op: 'add_still',
+            args: {'asset': asset, 'seconds': seconds, 'move': move},
+          ),
+        );
       case 'clarify':
       default:
         steps.add(

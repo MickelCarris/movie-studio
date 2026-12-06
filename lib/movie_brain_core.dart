@@ -703,6 +703,12 @@ final List<BrainActionDefinition> brainActionDefinitions = [
     description: 'Open the Make Film production guide.',
     module: BrainModule.makeFilm,
   ),
+  const BrainActionDefinition(
+    id: 'add_still',
+    description: 'Add a still image (PNG/JPG) clip to the timeline with optional camera move.',
+    module: BrainModule.project,
+    requiredParameters: ['asset'],
+  ),
 ];
 
 String? _validateVolumeAction(
@@ -1462,6 +1468,10 @@ class MovieBrainOrchestrator {
     final subtitlesMatch = trySubtitlesInstruction(lower);
     if (subtitlesMatch != null) return [subtitlesMatch];
 
+    // Still image request ("show harbour.png for 5 seconds with a slow zoom in").
+    final stillMatch = tryStillInstruction(lower);
+    if (stillMatch != null) return [stillMatch];
+
     // Speed request ("slow motion on clip 2", "play the last clip backwards").
     final speedMatch = trySpeedInstruction(
       lower,
@@ -1548,6 +1558,57 @@ class MovieBrainOrchestrator {
                 'Replaces any current subtitle lines.',
       op: 'make_subtitles',
       args: {'language': language},
+    );
+  }
+
+  /// Offline keyword version of the AI's `add_still` action.
+  /// Matches: "show harbour.png for 5 seconds with a slow zoom in"
+  ///          "display landscape.jpg for 3 seconds"
+  static BrainProjectEditStep? tryStillInstruction(String lower) {
+    // Require a filename with an image extension.
+    final fileMatch = RegExp(
+      r'\b([\w\-]+\.(png|jpe?g|gif|bmp|webp|tiff?))\b',
+    ).firstMatch(lower);
+    if (fileMatch == null) return null;
+    // Must also look like a "show/display/add image" request.
+    if (!RegExp(r'\b(show|display|add|insert|place|use)\b').hasMatch(lower)) {
+      return null;
+    }
+
+    final asset = fileMatch.group(1)!;
+
+    // Parse duration: "for N seconds", "N s", etc.
+    final durMatch = RegExp(
+      r'\bfor\s+(\d+(?:\.\d+)?)\s*s(?:ec(?:ond)?s?)?\b',
+    ).firstMatch(lower);
+    final seconds = durMatch != null ? double.parse(durMatch.group(1)!) : 4.0;
+    final clamped = seconds.clamp(0.1, 60.0);
+
+    // Detect camera move keyword.
+    String move = 'none';
+    if (RegExp(r'\bzoom[\s-]*in\b').hasMatch(lower)) {
+      move = 'zoom_in';
+    } else if (RegExp(r'\bzoom[\s-]*out\b').hasMatch(lower)) {
+      move = 'zoom_out';
+    } else if (RegExp(r'\bpan[\s-]*left\b').hasMatch(lower)) {
+      move = 'pan_left';
+    } else if (RegExp(r'\bpan[\s-]*right\b').hasMatch(lower)) {
+      move = 'pan_right';
+    }
+
+    final moveLabel = switch (move) {
+      'zoom_in' => ' with slow zoom in',
+      'zoom_out' => ' with slow zoom out',
+      'pan_left' => ' panning left',
+      'pan_right' => ' panning right',
+      _ => '',
+    };
+    return BrainProjectEditStep(
+      id: 'add_still-1',
+      description:
+          "Show '$asset' for ${clamped.toStringAsFixed(1)} seconds$moveLabel.",
+      op: 'add_still',
+      args: {'asset': asset, 'seconds': clamped, 'move': move},
     );
   }
 
@@ -1843,6 +1904,16 @@ class MovieBrainOrchestrator {
           id: 'editor-export-1',
           description: 'Export the current sequence as MP4.',
           requiresApproval: true,
+        );
+      case MovieBrainCommandType.addStill:
+        final asset = command.assetReference ?? '';
+        final seconds = command.stillSeconds ?? 4.0;
+        final move = command.stillMove ?? 'none';
+        return BrainProjectEditStep(
+          id: 'add_still-v1',
+          description: "Show '$asset' for $seconds seconds.",
+          op: 'add_still',
+          args: {'asset': asset, 'seconds': seconds, 'move': move},
         );
     }
   }

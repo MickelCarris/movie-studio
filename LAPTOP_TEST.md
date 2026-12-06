@@ -160,7 +160,38 @@ both.
 12. Reverse a clip longer than 20 s. The panel should warn "Trim to 20 s or
     less...", and Export should refuse with the same reason.
 
-## 5. Optional
+## 5. Still-image clips (still-motion-stage1)
+
+The backend real-FFmpeg tests (28 tests) already passed on the laptop with
+libopenh264 — the still-render tests are in `backend/test_still_motion.py` and
+run as part of step 1 above.
+
+**Upload a PNG or JPG to the editor:**
+1. In the Media Library, press **+ Add media** and pick a PNG or JPG photo.
+   The thumbnail should appear in the library.
+2. Drag the image into the sequence (or add it via Movie Brain). Its duration
+   should default to **4 s** in the trim panel.
+3. In the clip effects panel check that:
+   - Speed/reverse controls are hidden.
+   - A **Camera move** dropdown shows None / Slow zoom in / Slow zoom out /
+     Pan left / Pan right.
+4. Set the camera move to **Slow zoom in**, then press **Export MP4**.
+   Watch the terminal for the zoompan filter. The exported video should show
+   the image growing slowly over 4 s.
+
+**Movie Brain with a still image:**
+5. Type *show harbour.png for 5 seconds with a slow zoom in* (use a filename
+   that exists in your library). The plan should say "Show 'harbour.png' for
+   5.0 seconds with slow zoom in". Press **Confirm**. The image appears in
+   the sequence with the right duration and camera move.
+6. Export. Check that the video plays the still with a slow zoom.
+
+**Expected test counts (step 1):**
+`backend/test_still_motion.py`: 28 tests, 0 failures.
+Flutter suite: 272 tests + 1 skipped, 0 failures (the 22 new still-motion
+tests are already included in the total).
+
+## 6. Optional
 
 - **Phone:** run `scripts\run_on_phone.ps1`, then press Play in the preview.
   video_player supports Android, but this has never been run on a phone.
@@ -168,7 +199,7 @@ both.
   preview should say it can't play video. Chrome and Android are the
   supported places for the preview.
 
-## 6. What to send me
+## 7. What to send me
 
 - The test result lines from steps 1 and 2 (or the failing test's error).
 - The scores and times from step 3.

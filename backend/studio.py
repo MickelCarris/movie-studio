@@ -37,6 +37,11 @@ Transition = Literal["cut", "crossfade", "fade_black"]
 Resolution = Literal["720p", "1080p"]
 Aspect = Literal["16:9", "9:16"]
 Fit = Literal["pad", "crop"]
+StillMove = Literal["none", "zoom_in", "zoom_out", "pan_left", "pan_right"]
+
+STILL_MOVES: tuple[str, ...] = ("none", "zoom_in", "zoom_out", "pan_left", "pan_right")
+# Max duration a still image clip can be displayed (longer ties up memory).
+MAX_STILL_SECONDS = 60.0
 
 
 class ExportClip(BaseModel):
@@ -53,6 +58,8 @@ class ExportClip(BaseModel):
     # Playback speed (0.5 = slow motion, 2 = fast forward) and reverse.
     speed: float = Field(default=1.0, ge=MIN_SPEED, le=MAX_SPEED)
     reverse: bool = False
+    # Camera move for still images; ignored for video clips.
+    still_move: StillMove = "none"
 
     @property
     def source_seconds(self) -> float:
@@ -226,6 +233,62 @@ def clip_video_filter(
         # repeats frames, fast forward drops them).
         parts.append(f"setpts=(PTS-STARTPTS)/{speed:.6g}")
         parts.append(f"fps={EXPORT_FPS}")
+    if fade_in > 0:
+        parts.append(f"fade=t=in:st=0:d={fade_in:.3f}")
+    if fade_out > 0:
+        parts.append(f"fade=t=out:st={max(duration - fade_out, 0):.3f}:d={fade_out:.3f}")
+    return ",".join(parts)
+
+
+def still_clip_video_filter(
+    settings: ExportSettings,
+    duration: float,
+    fade_in: float,
+    fade_out: float,
+    still_move: str = "none",
+) -> str:
+    """Video filter chain for a still image clip.
+
+    Scales the image up 3× first so the zoompan filter never runs out of
+    pixels (stays sharp at the laptop's 8 GB limit: PNG/JPG ≪ a video frame).
+    Duration is in seconds (after any speed; still clips are always 1×).
+    """
+    width, height = frame_size(settings)
+    fps = EXPORT_FPS
+    frames = max(1, round(duration * fps))
+
+    if still_move == "none":
+        # Simple hold: scale/pad exactly like a video clip, then hold.
+        return clip_video_filter(settings, duration, fade_in, fade_out)
+
+    # Scale up 3× so zoompan has room.
+    parts = [f"scale={width * 3}:{height * 3}:flags=lanczos,setsar=1"]
+
+    if still_move == "zoom_in":
+        # Start at zoom=1.0, end at ~1.5 over `frames` frames.
+        step = 0.5 / max(frames, 1)
+        z = f"min(1+on*{step:.8f},1.5)"
+        x, y = "iw/2-(iw/zoom/2)", "ih/2-(ih/zoom/2)"
+    elif still_move == "zoom_out":
+        # Start at zoom=1.5, end at 1.0.
+        step = 0.5 / max(frames, 1)
+        z = f"max(1.5-on*{step:.8f},1.0)"
+        x, y = "iw/2-(iw/zoom/2)", "ih/2-(ih/zoom/2)"
+    elif still_move == "pan_left":
+        # Pan from left edge to right edge (camera pans left).
+        z = "1.2"
+        x = f"(iw-iw/zoom)*(on/{frames})"
+        y = "ih/2-(ih/zoom/2)"
+    else:  # pan_right
+        # Pan from right edge to left edge.
+        z = "1.2"
+        x = f"(iw-iw/zoom)*(1-on/{frames})"
+        y = "ih/2-(ih/zoom/2)"
+
+    parts.append(
+        f"zoompan=z='{z}':x='{x}':y='{y}':d={frames}:s={width}x{height}:fps={fps}"
+    )
+    parts.append("setsar=1,format=yuv420p")
     if fade_in > 0:
         parts.append(f"fade=t=in:st=0:d={fade_in:.3f}")
     if fade_out > 0:

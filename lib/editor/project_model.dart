@@ -7,6 +7,34 @@ library;
 
 enum ClipTransition { cut, crossfade, fadeBlack }
 
+enum StillMove { none, zoomIn, zoomOut, panLeft, panRight }
+
+extension StillMoveExt on StillMove {
+  String get wire => switch (this) {
+    StillMove.none => 'none',
+    StillMove.zoomIn => 'zoom_in',
+    StillMove.zoomOut => 'zoom_out',
+    StillMove.panLeft => 'pan_left',
+    StillMove.panRight => 'pan_right',
+  };
+
+  String get label => switch (this) {
+    StillMove.none => 'None',
+    StillMove.zoomIn => 'Slow zoom in',
+    StillMove.zoomOut => 'Slow zoom out',
+    StillMove.panLeft => 'Pan left',
+    StillMove.panRight => 'Pan right',
+  };
+
+  static StillMove parse(Object? value) => switch (value) {
+    'zoom_in' => StillMove.zoomIn,
+    'zoom_out' => StillMove.zoomOut,
+    'pan_left' => StillMove.panLeft,
+    'pan_right' => StillMove.panRight,
+    _ => StillMove.none,
+  };
+}
+
 extension ClipTransitionWire on ClipTransition {
   String get wire => switch (this) {
     ClipTransition.cut => 'cut',
@@ -66,6 +94,7 @@ class ClipEffects {
     this.transitionSeconds = 1,
     this.speed = 1,
     this.reversed = false,
+    this.stillMove = StillMove.none,
   });
 
   double volumePercent;
@@ -81,6 +110,9 @@ class ClipEffects {
   /// Play the clip backwards.
   bool reversed;
 
+  /// Camera move for still-image clips; ignored for video clips.
+  StillMove stillMove;
+
   bool get isDefault =>
       volumePercent == 100 &&
       !muted &&
@@ -88,7 +120,8 @@ class ClipEffects {
       fadeOutSeconds == 0 &&
       transition == ClipTransition.cut &&
       speed == 1 &&
-      !reversed;
+      !reversed &&
+      stillMove == StillMove.none;
 
   /// Seconds a trimmed part of [sourceSeconds] lasts in the movie.
   double movieSeconds(double sourceSeconds) => sourceSeconds / speed;
@@ -102,6 +135,7 @@ class ClipEffects {
     'transition_seconds': transitionSeconds,
     'speed': speed,
     'reverse': reversed,
+    'still_move': stillMove.wire,
   };
 
   factory ClipEffects.fromJson(Map<String, dynamic> json) => ClipEffects(
@@ -113,6 +147,7 @@ class ClipEffects {
     transitionSeconds: clampDouble(_d(json['transition_seconds'], 1), 0.1, 3),
     speed: clampDouble(_d(json['speed'], 1), minClipSpeed, maxClipSpeed),
     reversed: json['reverse'] == true,
+    stillMove: StillMoveExt.parse(json['still_move']),
   );
 
   ClipEffects copy() => ClipEffects.fromJson(toJson());

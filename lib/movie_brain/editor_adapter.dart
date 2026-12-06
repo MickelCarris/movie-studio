@@ -58,6 +58,12 @@ class EditorAdapter extends BrainCapabilityAdapter {
         return _executeTrimClip(step);
       case MovieBrainCommandType.exportSequence:
         return _executeExport(step);
+      case MovieBrainCommandType.addStill:
+        return BrainStepResult(
+          stepId: step.id,
+          status: ExecutionStatus.failed,
+          message: 'add_still uses project-edit, not editor-step.',
+        );
     }
   }
 

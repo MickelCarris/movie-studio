@@ -62,6 +62,13 @@ SUPPORTED_VIDEO_EXTENSIONS = {
     ".webm",
     ".wmv",
 }
+# Still images stored as clips with a fixed default duration.
+SUPPORTED_IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp", ".tiff", ".tif"}
+# All accepted upload extensions (video + still image).
+SUPPORTED_MEDIA_EXTENSIONS = SUPPORTED_VIDEO_EXTENSIONS | SUPPORTED_IMAGE_EXTENSIONS
+# Default and maximum displayed seconds for a still-image clip.
+STILL_DEFAULT_SECONDS = 4.0
+STILL_MAX_SECONDS = studio.MAX_STILL_SECONDS
 UNAVAILABLE_MESSAGE = (
     "Story generation is temporarily unavailable. Please try again shortly."
 )
@@ -380,6 +387,58 @@ def _safe_display_filename(filename: str) -> str:
     ].strip()
 
 
+def _image_metadata(image_path: Path, ffprobe_path: Path) -> dict[str, Any]:
+    """Return synthetic clip metadata for a still image (PNG, JPEG, …).
+
+    FFprobe reads the dimensions; duration is set to the default still display
+    time; video_codec is 'still' so the export pipeline can tell them apart.
+    """
+    try:
+        result = subprocess.run(
+            [
+                str(ffprobe_path),
+                "-v", "error",
+                "-protocol_whitelist", "file,pipe",
+                "-show_entries", "stream=codec_type,width,height",
+                "-of", "json",
+                str(image_path),
+            ],
+            capture_output=True,
+            text=True,
+            timeout=FFPROBE_TIMEOUT_SECONDS,
+            check=False,
+        )
+    except subprocess.TimeoutExpired:
+        raise MediaProcessingTimeout from None
+    except OSError:
+        raise MediaEngineUnavailable from None
+
+    if result.returncode != 0:
+        raise InvalidVideoFile
+
+    try:
+        streams = json.loads(result.stdout)["streams"]
+        video_stream = next(
+            s for s in streams if s.get("codec_type") in ("video", None)
+        )
+        width = int(video_stream["width"])
+        height = int(video_stream["height"])
+    except (KeyError, StopIteration, TypeError, ValueError, json.JSONDecodeError):
+        raise InvalidVideoFile from None
+
+    if width <= 0 or height <= 0:
+        raise InvalidVideoFile
+
+    return {
+        "duration_seconds": STILL_MAX_SECONDS,
+        "width": width,
+        "height": height,
+        "frame_rate": float(studio.EXPORT_FPS),
+        "video_codec": "still",
+        "audio_codec": None,
+    }
+
+
 def _video_metadata(video_path: Path, ffprobe_path: Path) -> dict[str, Any]:
     try:
         result = subprocess.run(
@@ -472,34 +531,35 @@ def _create_thumbnail(
     thumbnail_path: Path,
     duration_seconds: float,
     ffmpeg_path: Path,
+    *,
+    is_still: bool = False,
 ) -> None:
-    seek_seconds = min(duration_seconds / 2, 10)
+    cmd = [
+        str(ffmpeg_path),
+        "-nostdin",
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-protocol_whitelist",
+        "file,pipe",
+        "-threads",
+        "1",
+    ]
+    if is_still:
+        cmd.extend(["-i", str(video_path)])
+    else:
+        seek_seconds = min(duration_seconds / 2, 10)
+        cmd.extend(["-ss", f"{seek_seconds:.3f}", "-i", str(video_path)])
+    cmd.extend([
+        "-frames:v", "1",
+        "-vf", "scale='min(640,iw)':-2",
+        "-q:v", "3",
+        "-f", "image2",
+        str(thumbnail_path),
+    ])
     try:
         result = subprocess.run(
-            [
-                str(ffmpeg_path),
-                "-nostdin",
-                "-hide_banner",
-                "-loglevel",
-                "error",
-                "-protocol_whitelist",
-                "file,pipe",
-                "-threads",
-                "1",
-                "-ss",
-                f"{seek_seconds:.3f}",
-                "-i",
-                str(video_path),
-                "-frames:v",
-                "1",
-                "-vf",
-                "scale='min(640,iw)':-2",
-                "-q:v",
-                "3",
-                "-f",
-                "image2",
-                str(thumbnail_path),
-            ],
+            cmd,
             capture_output=True,
             text=True,
             timeout=FFMPEG_TIMEOUT_SECONDS,
@@ -609,7 +669,7 @@ def _load_export_source(asset_id: str) -> tuple[MediaAsset, Path]:
     source_path = asset_directory / f"original{extension}"
     if (
         asset.id != asset_id
-        or extension not in SUPPORTED_VIDEO_EXTENSIONS
+        or extension not in SUPPORTED_MEDIA_EXTENSIONS
         or not source_path.is_file()
         or not source_path.resolve().is_relative_to(asset_directory)
     ):
@@ -809,7 +869,7 @@ def _run_export_job(
         subtitles = [studio.SubtitleCue.model_validate(c) for c in extras.get("subtitles") or []]
         export_clips = [
             studio.ExportClip.model_validate(
-                {k: v for k, v in clip.items() if k not in {"source_path", "has_audio"}}
+                {k: v for k, v in clip.items() if k not in {"source_path", "has_audio", "is_still"}}
             )
             for clip in clips
         ]
@@ -866,45 +926,72 @@ def _run_export_job(
                 "-threads",
                 "1",
             ]
-            if clip["start_seconds"] > 0:
-                command.extend(["-ss", f"{clip['start_seconds']:.6f}"])
-            # Read only the trimmed part (the reverse filters buffer their input).
-            command.extend(["-t", f"{source_duration:.6f}", "-i", str(clip["source_path"])])
-            if not clip["has_audio"]:
-                command.extend(
-                    [
-                        "-f",
-                        "lavfi",
-                        "-t",
-                        f"{source_duration:.6f}",
-                        "-i",
-                        "anullsrc=channel_layout=stereo:sample_rate=48000",
-                    ]
-                )
-            command.extend(
-                [
-                    "-map",
-                    "0:v:0",
-                    "-map",
-                    "0:a:0" if clip["has_audio"] else "1:a:0",
-                    "-t",
-                    f"{clip_duration:.6f}",
+            if clip.get("is_still"):
+                # Still images: loop the single frame and limit to clip duration.
+                command.extend([
+                    "-loop", "1",
+                    "-t", f"{clip_duration:.6f}",
+                    "-i", str(clip["source_path"]),
+                    "-f", "lavfi",
+                    "-t", f"{clip_duration:.6f}",
+                    "-i", "anullsrc=channel_layout=stereo:sample_rate=48000",
+                    "-map", "0:v:0",
+                    "-map", "1:a:0",
+                    "-t", f"{clip_duration:.6f}",
                     "-vf",
-                    studio.clip_video_filter(
+                    studio.still_clip_video_filter(
                         settings,
                         clip_duration,
                         fade_in,
                         fade_out,
-                        export_clip.speed,
-                        export_clip.reverse,
+                        export_clip.still_move,
                     ),
                     "-af",
                     studio.clip_audio_filter(export_clip, clip_duration, fade_in, fade_out),
                     *_encode_args(settings, encoder),
                     *PROGRESS_ARGS,
                     str(normalized_path),
-                ]
-            )
+                ])
+            else:
+                if clip["start_seconds"] > 0:
+                    command.extend(["-ss", f"{clip['start_seconds']:.6f}"])
+                # Read only the trimmed part (the reverse filters buffer their input).
+                command.extend(["-t", f"{source_duration:.6f}", "-i", str(clip["source_path"])])
+                if not clip["has_audio"]:
+                    command.extend(
+                        [
+                            "-f",
+                            "lavfi",
+                            "-t",
+                            f"{source_duration:.6f}",
+                            "-i",
+                            "anullsrc=channel_layout=stereo:sample_rate=48000",
+                        ]
+                    )
+                command.extend(
+                    [
+                        "-map",
+                        "0:v:0",
+                        "-map",
+                        "0:a:0" if clip["has_audio"] else "1:a:0",
+                        "-t",
+                        f"{clip_duration:.6f}",
+                        "-vf",
+                        studio.clip_video_filter(
+                            settings,
+                            clip_duration,
+                            fade_in,
+                            fade_out,
+                            export_clip.speed,
+                            export_clip.reverse,
+                        ),
+                        "-af",
+                        studio.clip_audio_filter(export_clip, clip_duration, fade_in, fade_out),
+                        *_encode_args(settings, encoder),
+                        *PROGRESS_ARGS,
+                        str(normalized_path),
+                    ]
+                )
 
             def report_clip_progress(seconds: float) -> None:
                 completed = processed_duration + min(seconds, clip_duration)
@@ -1523,16 +1610,23 @@ def _store_media_asset(
     ffprobe_path: Path,
     ffmpeg_path: Path,
 ) -> MediaAsset:
-    """Inspect a video in its temp folder, make a thumbnail and move the folder
-    into the media library. Raises InvalidVideoFile / MediaEngineUnavailable /
-    MediaProcessingTimeout / OSError like the upload endpoint expects."""
-    details = _video_metadata(video_path, ffprobe_path)
+    """Inspect a video or still image in its temp folder, make a thumbnail and
+    move the folder into the media library. Raises InvalidVideoFile /
+    MediaEngineUnavailable / MediaProcessingTimeout / OSError."""
+    extension = video_path.suffix.lower()
+    is_still = extension in SUPPORTED_IMAGE_EXTENSIONS
+    details = (
+        _image_metadata(video_path, ffprobe_path)
+        if is_still
+        else _video_metadata(video_path, ffprobe_path)
+    )
     thumbnail_path = temporary_directory / "thumbnail.jpg"
     _create_thumbnail(
         video_path,
         thumbnail_path,
         details["duration_seconds"],
         ffmpeg_path,
+        is_still=is_still,
     )
 
     asset_id = uuid.uuid4().hex
@@ -1558,10 +1652,10 @@ def _store_media_asset(
 async def upload_media(file: UploadFile = File(...)):
     display_filename = _safe_display_filename(file.filename or "")
     extension = Path(display_filename).suffix.lower()
-    if not display_filename or extension not in SUPPORTED_VIDEO_EXTENSIONS:
+    if not display_filename or extension not in SUPPORTED_MEDIA_EXTENSIONS:
         raise HTTPException(
             status_code=415,
-            detail="Choose a supported video file (MP4, MOV, MKV, WebM, AVI, or WMV).",
+            detail="Choose a supported video (MP4, MOV, MKV, WebM, AVI, WMV) or image (PNG, JPG, GIF, BMP, WebP) file.",
         )
 
     try:
@@ -2430,10 +2524,16 @@ def create_export(
             )
 
         asset, source_path = _load_export_source(clip.asset_id)
-        if clip.end_seconds > asset.duration_seconds:
+        is_still_clip = asset.video_codec == "still"
+        if not is_still_clip and clip.end_seconds > asset.duration_seconds + 0.01:
             raise HTTPException(
                 status_code=422,
                 detail=f"The trim range for {asset.filename} exceeds its duration.",
+            )
+        if is_still_clip and clip.end_seconds > STILL_MAX_SECONDS + 0.01:
+            raise HTTPException(
+                status_code=422,
+                detail=f"Still images can be displayed for up to {int(STILL_MAX_SECONDS)} seconds.",
             )
 
         clip_duration = clip.length  # after speed
@@ -2456,6 +2556,7 @@ def create_export(
                 **clip.model_dump(),
                 "source_path": source_path,
                 "has_audio": asset.audio_codec is not None,
+                "is_still": is_still_clip,
             }
         )
 

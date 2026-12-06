@@ -58,6 +58,8 @@ Widget _dropdown<T>({
 }
 
 /// Volume, mute, speed, reverse, fades and the transition into the next clip.
+/// For still-image clips [isStill] replaces speed/reverse with a camera-move
+/// dropdown.
 class ClipEffectsEditor extends StatelessWidget {
   const ClipEffectsEditor({
     super.key,
@@ -65,6 +67,7 @@ class ClipEffectsEditor extends StatelessWidget {
     required this.effects,
     required this.isLast,
     required this.actions,
+    this.isStill = false,
     this.trimmedSeconds,
   });
 
@@ -72,6 +75,7 @@ class ClipEffectsEditor extends StatelessWidget {
   final ClipEffects effects;
   final bool isLast;
   final EditActions actions;
+  final bool isStill;
 
   /// The clip's trimmed length (before speed), to warn about long reverses.
   final double? trimmedSeconds;
@@ -79,8 +83,11 @@ class ClipEffectsEditor extends StatelessWidget {
   String get _summary {
     final parts = <String>[
       effects.muted ? 'Muted' : 'Volume ${effects.volumePercent.round()}%',
-      if (effects.speed != 1) speedLabel(effects.speed),
-      if (effects.reversed) 'reversed',
+      if (isStill && effects.stillMove != StillMove.none)
+        effects.stillMove.label
+      else if (!isStill && effects.speed != 1)
+        speedLabel(effects.speed),
+      if (!isStill && effects.reversed) 'reversed',
       if (effects.fadeInSeconds > 0)
         'fade in ${secondsLabel(effects.fadeInSeconds)}',
       if (effects.fadeOutSeconds > 0)
@@ -98,9 +105,9 @@ class ClipEffectsEditor extends StatelessWidget {
       tilePadding: EdgeInsets.zero,
       childrenPadding: const EdgeInsets.only(bottom: 8),
       dense: true,
-      title: const Text(
-        'Sound, speed, fades & transition',
-        style: TextStyle(fontSize: 13),
+      title: Text(
+        isStill ? 'Sound, camera move, fades & transition' : 'Sound, speed, fades & transition',
+        style: const TextStyle(fontSize: 13),
       ),
       subtitle: Text(
         _summary,
@@ -142,37 +149,58 @@ class ClipEffectsEditor extends StatelessWidget {
             ),
           ],
         ),
-        Wrap(
-          spacing: 12,
-          runSpacing: 8,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            _dropdown<double>(
-              key: ValueKey('clip-speed-$clipId'),
-              label: 'Speed',
-              value: effects.speed,
-              // Movie Brain can set speeds between the presets (e.g. 2.5×).
-              items: ({...clipSpeeds, effects.speed}.toList()..sort()),
-              itemLabel: speedLabel,
-              onChanged: (value) => actions.commit(() => effects.speed = value),
-            ),
-            FilterChip(
-              key: ValueKey('clip-reverse-$clipId'),
-              label: const Text('Reverse'),
-              selected: effects.reversed,
-              onSelected: (value) =>
-                  actions.commit(() => effects.reversed = value),
-            ),
-            if (effects.reversed &&
-                (trimmedSeconds ?? 0) > maxReverseSeconds + 0.01)
-              Text(
-                'Trim to ${maxReverseSeconds.toStringAsFixed(0)} s or less '
-                'to export it reversed.',
-                key: ValueKey('clip-reverse-warning-$clipId'),
-                style: const TextStyle(fontSize: 11, color: Colors.orangeAccent),
+        if (isStill)
+          Wrap(
+            spacing: 12,
+            runSpacing: 8,
+            children: [
+              _dropdown<StillMove>(
+                key: ValueKey('clip-still-move-$clipId'),
+                label: 'Camera move',
+                value: effects.stillMove,
+                items: StillMove.values,
+                itemLabel: (v) => v.label,
+                onChanged: (value) =>
+                    actions.commit(() => effects.stillMove = value),
               ),
-          ],
-        ),
+            ],
+          )
+        else
+          Wrap(
+            spacing: 12,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              _dropdown<double>(
+                key: ValueKey('clip-speed-$clipId'),
+                label: 'Speed',
+                value: effects.speed,
+                // Movie Brain can set speeds between the presets (e.g. 2.5×).
+                items: ({...clipSpeeds, effects.speed}.toList()..sort()),
+                itemLabel: speedLabel,
+                onChanged: (value) =>
+                    actions.commit(() => effects.speed = value),
+              ),
+              FilterChip(
+                key: ValueKey('clip-reverse-$clipId'),
+                label: const Text('Reverse'),
+                selected: effects.reversed,
+                onSelected: (value) =>
+                    actions.commit(() => effects.reversed = value),
+              ),
+              if (effects.reversed &&
+                  (trimmedSeconds ?? 0) > maxReverseSeconds + 0.01)
+                Text(
+                  'Trim to ${maxReverseSeconds.toStringAsFixed(0)} s or less '
+                  'to export it reversed.',
+                  key: ValueKey('clip-reverse-warning-$clipId'),
+                  style: const TextStyle(
+                    fontSize: 11,
+                    color: Colors.orangeAccent,
+                  ),
+                ),
+            ],
+          ),
         const SizedBox(height: 8),
         Wrap(
           spacing: 12,

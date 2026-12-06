@@ -36,6 +36,12 @@ class MovieBrainCommand extends MovieBrainResult {
   /// trimmed from the beginning (start = 0).
   final double? durationSeconds;
 
+  /// For [MovieBrainCommandType.addStill]: camera move string (wire value).
+  final String? stillMove;
+
+  /// For [MovieBrainCommandType.addStill]: how many seconds to show the still.
+  final double? stillSeconds;
+
   MovieBrainCommand({
     required this.type,
     this.assetReference,
@@ -43,6 +49,8 @@ class MovieBrainCommand extends MovieBrainResult {
     this.startSeconds,
     this.endSeconds,
     this.durationSeconds,
+    this.stillMove,
+    this.stillSeconds,
   });
 }
 
@@ -63,6 +71,7 @@ class MovieBrainInvalid extends MovieBrainResult {
 /// Kinds of editing operations Movie Brain v1 understands.
 enum MovieBrainCommandType {
   addClip,
+  addStill,
   trimClip,
   exportSequence,
 }
@@ -81,7 +90,9 @@ class MovieBrainParser {
     'mpg',
   };
 
-  static const _addVerbs = {'add', 'import', 'include', 'put'};
+  static const _imageExtensions = {'png', 'jpg', 'jpeg', 'gif', 'bmp', 'webp'};
+
+  static const _addVerbs = {'add', 'import', 'include', 'put', 'show'};
   static const _trimVerbs = {'trim', 'cut', 'shorten'};
 
   static const _ordinals = {
@@ -108,10 +119,17 @@ class MovieBrainParser {
     MovieBrainCommandType? type;
     if (tokens.any((t) => t == 'export' || t == 'exports' || t == 'render')) {
       type = MovieBrainCommandType.exportSequence;
-    } else if (tokens.any((t) => _addVerbs.contains(t))) {
-      type = MovieBrainCommandType.addClip;
     } else if (tokens.any((t) => _trimVerbs.contains(t))) {
       type = MovieBrainCommandType.trimClip;
+    } else if (tokens.any((t) => _addVerbs.contains(t))) {
+      // "show/add X.png" → still; "add X.mp4" → clip
+      final filename = _extractFilenameReference(tokens);
+      final ext = filename?.split('.').last.toLowerCase();
+      if (filename != null && ext != null && _imageExtensions.contains(ext)) {
+        type = MovieBrainCommandType.addStill;
+      } else {
+        type = MovieBrainCommandType.addClip;
+      }
     } else {
       return MovieBrainInvalid(
         "I didn't recognize that command. Try 'add a clip', 'trim a clip', "
@@ -126,9 +144,44 @@ class MovieBrainParser {
         );
       case MovieBrainCommandType.addClip:
         return _parseAdd(tokens);
+      case MovieBrainCommandType.addStill:
+        return _parseAddStill(tokens);
       case MovieBrainCommandType.trimClip:
         return _parseTrim(tokens);
     }
+  }
+
+  MovieBrainResult _parseAddStill(List<String> tokens) {
+    final filename = _extractFilenameReference(tokens);
+    if (filename == null) {
+      return MovieBrainClarification('Which image file should I show?');
+    }
+    // Duration: "for N seconds" or "N s"
+    double seconds = 4.0;
+    for (var i = 0; i < tokens.length - 1; i++) {
+      if (tokens[i] == 'for') {
+        final n = double.tryParse(tokens[i + 1]);
+        if (n != null && n > 0 && n <= 60) seconds = n;
+      }
+    }
+    // Camera move: look for move keywords anywhere in the sentence
+    final sentence = tokens.join(' ');
+    String move = 'none';
+    if (sentence.contains('zoom in') || sentence.contains('zoom_in')) {
+      move = 'zoom_in';
+    } else if (sentence.contains('zoom out') || sentence.contains('zoom_out')) {
+      move = 'zoom_out';
+    } else if (sentence.contains('pan left') || sentence.contains('pan_left')) {
+      move = 'pan_left';
+    } else if (sentence.contains('pan right') || sentence.contains('pan_right')) {
+      move = 'pan_right';
+    }
+    return MovieBrainCommand(
+      type: MovieBrainCommandType.addStill,
+      assetReference: filename,
+      stillSeconds: seconds,
+      stillMove: move,
+    );
   }
 
   MovieBrainResult _parseAdd(List<String> tokens) {

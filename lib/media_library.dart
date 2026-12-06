@@ -1328,6 +1328,38 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
           );
         });
         return null;
+      case 'add_still':
+        final name = (text('asset') ?? '').toLowerCase();
+        if (name.isEmpty) return 'Which image file should I add?';
+        final asset = _assets.cast<MediaAsset?>().firstWhere(
+          (a) => a!.filename.toLowerCase() == name,
+          orElse: () => null,
+        );
+        if (asset == null) return "I can't find '$name' in the media library.";
+        if (!asset.isStill) return "'${asset.filename}' is not a still image.";
+        if (_allClips.any((c) => c.asset.id == asset.id)) {
+          return '${asset.filename} is already in the sequence.';
+        }
+        final stillSeconds = (number('seconds') ?? 4.0).clamp(0.1, 60.0);
+        final move = StillMoveExt.parse(text('move') ?? 'none');
+        _edit(() {
+          if (_tracks.isEmpty) {
+            _tracks.add(_TimelineTrack(
+              id: _nextTrackId++,
+              type: TimelineTrackType.video,
+            ));
+          }
+          final track = _tracks.first;
+          final clip = _TimelineClip(
+            id: _nextTimelineId++,
+            asset: asset,
+            trackIndex: track.id,
+          );
+          clip.endController.text = stillSeconds.toStringAsFixed(2);
+          clip.effects.stillMove = move;
+          track.clips.add(clip);
+        });
+        return null;
     }
     return "Movie Brain can't do '$op' yet. Nothing was changed.";
   }
@@ -3076,7 +3108,13 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
     if (_isUploading) return;
 
     try {
-      final result = await FilePicker.pickFiles(type: FileType.video);
+      final result = await FilePicker.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: const [
+          'mp4', 'mov', 'mkv', 'avi', 'wmv', 'webm', 'm4v', 'mpeg', 'mpg',
+          'png', 'jpg', 'jpeg', 'gif', 'bmp', 'webp', 'tiff', 'tif',
+        ],
+      );
       if (result.isEmpty) return;
 
       final file = result.single;
@@ -3086,7 +3124,7 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
         return;
       }
       if (size > MediaLibraryScreen.maxUploadBytes) {
-        _setError('Choose a video smaller than 250 MB.');
+        _setError('Choose a file smaller than 250 MB.');
         return;
       }
 
@@ -3544,6 +3582,7 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
                         clipId: _allClips[i].id,
                         effects: _allClips[i].effects,
                         isLast: i == _allClips.length - 1,
+                        isStill: _allClips[i].asset.isStill,
                         actions: _editActions,
                         trimmedSeconds:
                             (double.tryParse(
@@ -4291,6 +4330,9 @@ class MediaAsset {
   final String? audioCodec;
   final String thumbnailUrl;
 
+  /// True when this asset is a still image (PNG, JPEG, …), not a video.
+  bool get isStill => videoCodec == 'still';
+
   factory MediaAsset.fromJson(Map<String, dynamic> json) {
     final id = json['id'];
     final filename = json['filename'];
@@ -4397,7 +4439,7 @@ class _TimelineClip {
   }) : effects = effects ?? ClipEffects(),
        startController = TextEditingController(text: '0.00'),
        endController = TextEditingController(
-         text: asset.durationSeconds.toStringAsFixed(2),
+         text: asset.isStill ? '4.00' : asset.durationSeconds.toStringAsFixed(2),
        );
 
   final int id;
