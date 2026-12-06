@@ -2733,32 +2733,70 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
                 ),
                 const SizedBox(width: 10),
                 if (pending) ...[
-                  TextButton(
+                  FilledButton.icon(
                     onPressed: () => _confirmMovieBrainPlan(),
-                    child: const Text('Confirm'),
+                    icon: const Icon(Icons.check, size: 16),
+                    label: const Text('Confirm', style: TextStyle(fontWeight: FontWeight.w600)),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: Colors.green.shade700,
+                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                    ),
                   ),
-                  TextButton(
+                  const SizedBox(width: 6),
+                  OutlinedButton.icon(
                     onPressed: _cancelMovieBrainPlan,
-                    child: const Text('Cancel'),
+                    icon: const Icon(Icons.close, size: 16),
+                    label: const Text('Cancel'),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: Colors.redAccent,
+                      side: const BorderSide(color: Colors.redAccent, width: 1),
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                    ),
                   ),
                 ],
               ],
             ),
             if (pending && _pendingPlan != null) ...[
               const SizedBox(height: 10),
-              Text(
-                'Plan: ${_pendingPlan!.summary}',
-                style: const TextStyle(fontSize: 11, color: Colors.white70),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: Colors.blueAccent.withValues(alpha: 0.08),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: Colors.blueAccent.withValues(alpha: 0.3)),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '📋  ${_pendingPlan!.summary}',
+                      style: const TextStyle(fontSize: 12, color: Colors.white80,
+                          fontWeight: FontWeight.w600),
+                    ),
+                    const SizedBox(height: 6),
+                    ..._pendingPlan!.steps.asMap().entries.map((e) {
+                      return Padding(
+                        padding: const EdgeInsets.only(top: 3),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text('${e.key + 1}. ',
+                                style: const TextStyle(fontSize: 11,
+                                    color: Colors.white38, fontWeight: FontWeight.bold)),
+                            Expanded(
+                              child: Text(
+                                e.value.description,
+                                style: const TextStyle(fontSize: 11, color: Colors.white60),
+                              ),
+                            ),
+                          ],
+                        ),
+                      );
+                    }),
+                  ],
+                ),
               ),
-              ..._pendingPlan!.steps.map((step) {
-                return Padding(
-                  padding: const EdgeInsets.only(top: 2),
-                  child: Text(
-                    '  • ${step.description}',
-                    style: const TextStyle(fontSize: 10, color: Colors.white60),
-                  ),
-                );
-              }),
             ],
             if (isThinking) ...[
               const SizedBox(height: 10),
