@@ -595,6 +595,13 @@ final List<BrainActionDefinition> brainActionDefinitions = [
     dependencies: ['audio_library'],
   ),
   const BrainActionDefinition(
+    id: 'auto_music',
+    description: 'Pick a licensed music pack track for the film mood.',
+    module: BrainModule.project,
+    requiredParameters: ['mood'],
+    dependencies: ['audio_library'],
+  ),
+  const BrainActionDefinition(
     id: 'fade',
     description: 'Set an audio or video fade.',
     module: BrainModule.project,

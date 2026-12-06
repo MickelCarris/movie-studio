@@ -24,11 +24,12 @@ from pydantic import BaseModel, Field
 from google import genai
 
 try:
-    from . import brain, cloud_render, kaggle_auto, studio
+    from . import brain, cloud_render, kaggle_auto, music_pack, studio
 except ImportError:  # Started as `uvicorn main:app` from inside backend/.
     import brain
     import cloud_render
     import kaggle_auto
+    import music_pack  # type: ignore[no-redef]
     import studio
 
 # Load optional settings (including the optional Gemini key) from .env.
@@ -2769,32 +2770,111 @@ def _load_audio_source(audio_id: str) -> tuple[studio.AudioAsset, Path]:
         asset = studio.AudioAsset.model_validate_json(
             (directory / "metadata.json").read_text("utf-8")
         )
+        source = directory / f"original{Path(asset.filename).suffix.lower()}"
+        if asset.id != audio_id or not source.is_file():
+            raise OSError("missing source")
+        return asset, source
     except (OSError, ValueError):
-        raise HTTPException(status_code=404, detail="The selected music was not found.") from None
-    source = directory / f"original{Path(asset.filename).suffix.lower()}"
-    if asset.id != audio_id or not source.is_file():
-        raise HTTPException(status_code=404, detail="The selected music was not found.")
-    return asset, source
+        pass
+    # Fall back to music pack tracks (identified by md5(filename)).
+    track = music_pack.track_by_id(audio_id, music_pack.pack_dir())
+    if track is not None and track.path.is_file():
+        d = music_pack.as_audio_asset_dict(track, probe=False)
+        asset = studio.AudioAsset.model_validate(d)
+        return asset, track.path
+    raise HTTPException(status_code=404, detail="The selected music was not found.")
 
 
 @app.get("/audio", response_model=list[studio.AudioAsset])
 def list_audio():
     root = _audio_root()
-    if not root.exists():
-        return []
     assets = []
-    for directory in root.iterdir():
-        if not directory.is_dir() or not re.fullmatch(r"[0-9a-f]{32}", directory.name):
-            continue
+    if root.exists():
+        for directory in root.iterdir():
+            if not directory.is_dir() or not re.fullmatch(r"[0-9a-f]{32}", directory.name):
+                continue
+            try:
+                assets.append(
+                    studio.AudioAsset.model_validate_json(
+                        (directory / "metadata.json").read_text("utf-8")
+                    )
+                )
+            except (OSError, ValueError):
+                logger.warning("Skipping unreadable audio item %s", directory.name)
+    # Also return licensed music pack tracks (probe=True for accurate duration).
+    for track in music_pack.licensed_tracks(music_pack.pack_dir()):
         try:
             assets.append(
-                studio.AudioAsset.model_validate_json(
-                    (directory / "metadata.json").read_text("utf-8")
+                studio.AudioAsset.model_validate(
+                    music_pack.as_audio_asset_dict(track, probe=True)
                 )
             )
-        except (OSError, ValueError):
-            logger.warning("Skipping unreadable audio item %s", directory.name)
+        except Exception:
+            logger.warning("Skipping pack track %s", track.filename)
     return sorted(assets, key=lambda a: a.created_at, reverse=True)
+
+
+class PackTrackInfo(BaseModel):
+    id: str
+    filename: str
+    mood: str
+    title: str
+    licensed: bool
+    licence: str | None = None
+    attribution_required: str | None = None
+
+
+@app.get("/music_pack", response_model=list[PackTrackInfo])
+def list_music_pack():
+    """All pack tracks with their mood and licence status.
+
+    Tracks without a licence row have licensed=False and must not be used.
+    """
+    directory = music_pack.pack_dir()
+    register = music_pack.load_register(directory)
+    result = []
+    for track in music_pack.scan_pack(directory):
+        row = register.get(track.filename)
+        result.append(
+            PackTrackInfo(
+                id=track.id,
+                filename=track.filename,
+                mood=track.mood,
+                title=track.title,
+                licensed=row is not None,
+                licence=row.get("licence") if row else None,
+                attribution_required=row.get("attribution_required") if row else None,
+            )
+        )
+    return result
+
+
+class RegisterRow(BaseModel):
+    file: str
+    source: str = ""
+    licence: str = ""
+    url: str = ""
+    date_added: str = ""
+    attribution_required: str = ""
+
+
+class MusicPackRegister(BaseModel):
+    rows: list[RegisterRow]
+    blocked_tracks: list[str]
+
+
+@app.get("/music_pack/register", response_model=MusicPackRegister)
+def get_music_pack_register():
+    """Licence register rows and filenames of tracks with no licence row."""
+    directory = music_pack.pack_dir()
+    register = music_pack.load_register(directory)
+    all_tracks = music_pack.scan_pack(directory)
+    blocked = [t.filename for t in all_tracks if t.filename not in register]
+    rows = [
+        RegisterRow(**{k: v for k, v in row.items() if k in RegisterRow.model_fields})
+        for row in register.values()
+    ]
+    return MusicPackRegister(rows=rows, blocked_tracks=blocked)
 
 
 @app.post("/audio", response_model=studio.AudioAsset, status_code=201)

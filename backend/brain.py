@@ -19,6 +19,11 @@ import os
 import re
 from typing import Annotated, Any, Callable, Literal
 
+try:
+    from . import music_pack
+except ImportError:
+    import music_pack  # type: ignore[no-redef]
+
 import httpx
 from pydantic import BaseModel, Field, ValidationError
 
@@ -65,6 +70,7 @@ ACTIONS: dict[str, str] = {
     "auto_edit": "target_seconds, style (cinematic, fast-paced, documentary, relaxed)",
     "generate_shotlist": "idea (leave out to use the current story), max_shots",
     "make_film": "no fields (open the step-by-step Make Film guide)",
+    "auto_music": "mood (calm, happy, funny, sad, tense, epic or mystery) — picks a licensed track from the music pack for the film; clarifies if none matches",
     "clarify": "question (when the request is unclear or refers to something missing)",
 }
 
@@ -93,6 +99,7 @@ ActionName = Literal[
     "auto_edit",
     "generate_shotlist",
     "make_film",
+    "auto_music",
     "clarify",
 ]
 
@@ -174,6 +181,7 @@ class BrainAction(BaseModel):
     reverse: bool | None = None
     question: str | None = None
     scene: str | None = None
+    mood: str | None = None
 
 
 class BrainActionList(BaseModel):
@@ -510,6 +518,10 @@ EXAMPLES = [
      [{"action": "make_film"}]),
     ("open the make film guide",
      [{"action": "make_film"}]),
+    ("add some peaceful background music",
+     [{"action": "auto_music", "mood": "calm"}]),
+    ("the scene needs something dramatic, pick music for me",
+     [{"action": "auto_music", "mood": "epic"}]),
 ]
 
 SYSTEM_PROMPT = (
@@ -729,6 +741,21 @@ def _wants_clip(action: BrainAction) -> bool:
     if action.action in {"set_volume", "fade"}:
         return (action.target or "").strip().lower() == "clip"
     return False
+
+
+_MOOD_MUSIC = re.compile(
+    r"\b(" + "|".join(music_pack.MOODS) + r")\b.{0,30}\bmusic\b"
+    r"|\bmusic\b.{0,30}\b(" + "|".join(music_pack.MOODS) + r")\b",
+    re.IGNORECASE,
+)
+
+
+def _detect_mood_music(text: str) -> str | None:
+    """Return the mood word if the text is a simple 'add X music' request."""
+    m = _MOOD_MUSIC.search(text)
+    if m:
+        return (m.group(1) or m.group(2)).lower()
+    return None
 
 
 _SLOW = re.compile(r"\b(slow[\s-]*mo(tion)?|slow(?:\s+\w+){0,3}\s+down|slowly|slower)\b", re.IGNORECASE)
@@ -1075,6 +1102,24 @@ def validate_action(action: BrainAction, context: BrainContext) -> BrainAction:
     if kind == "make_film":
         return action  # no fields to validate
 
+    if kind == "auto_music":
+        mood = (action.mood or "").strip().lower()
+        if mood not in music_pack.MOODS:
+            offered = ", ".join(music_pack.MOODS)
+            return _clarify(
+                f"I don't know that mood. Available moods: {offered}. "
+                "Which would suit the film?"
+            )
+        directory = music_pack.pack_dir()
+        track = music_pack.pick_for_mood(mood, directory)
+        if track is None:
+            return _clarify(
+                f"There are no licensed music pack tracks for the '{mood}' mood yet. "
+                "Add a track to the music pack folder and register its licence, "
+                "then try again."
+            )
+        return BrainAction(action="add_music", music=track.filename, volume_percent=40)
+
     return action  # export has no fields to check
 
 
@@ -1097,15 +1142,20 @@ def interpret(
     gemini_call: GeminiCall | None = None,
 ) -> dict[str, Any]:
     provider = request.provider or default_provider()
-    user = f"Project state: {_context_text(request.context)}\n\nRequest: {request.text.strip()}"
-    raw = _run_json(
-        provider,
-        SYSTEM_PROMPT,
-        user,
-        BrainActionList.model_json_schema(),
-        gemini_call,
-    )
-    actions = _parse_actions(raw)
+    # Keyword shortcut: mood music phrases skip the AI entirely.
+    mood = _detect_mood_music(request.text)
+    if mood:
+        actions = [BrainAction(action="auto_music", mood=mood)]
+    else:
+        user = f"Project state: {_context_text(request.context)}\n\nRequest: {request.text.strip()}"
+        raw = _run_json(
+            provider,
+            SYSTEM_PROMPT,
+            user,
+            BrainActionList.model_json_schema(),
+            gemini_call,
+        )
+        actions = _parse_actions(raw)
     if not actions:
         actions = [_clarify("I couldn't turn that into an editing action. Could you rephrase it?")]
     checked = []

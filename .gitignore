@@ -90,6 +90,8 @@ android/local.properties
 *.m4a
 *.flac
 *.ogg
+*.aac
+*.opus
 *.apk
 *.aab
 *.zip
