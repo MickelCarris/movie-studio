@@ -2644,22 +2644,22 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
               spacing: 6,
               runSpacing: 6,
               children: [
-                for (final chip in [
-                  'Make it stunning',
-                  'Add music',
-                  'Add subtitles',
-                  'Export movie',
-                  'Add fade',
-                  'Undo',
+                for (final entry in const [
+                  ('✨ Make it stunning', 'Make it stunning'),
+                  ('🎵 Add music',        'Add music'),
+                  ('💬 Add subtitles',    'Add subtitles'),
+                  ('🎬 Export movie',     'Export movie'),
+                  ('🌅 Add fade',         'Add fade'),
+                  ('↩ Undo',             'Undo'),
                 ])
                   ActionChip(
-                    label: Text(chip, style: const TextStyle(fontSize: 11)),
-                    padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 0),
+                    label: Text(entry.$1, style: const TextStyle(fontSize: 11)),
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 0),
                     visualDensity: VisualDensity.compact,
                     onPressed: (isExecuting || isThinking || pending)
                         ? null
                         : () {
-                            _movieBrainController.text = chip;
+                            _movieBrainController.text = entry.$2;
                             _runMovieBrain();
                           },
                   ),
@@ -4820,7 +4820,7 @@ class _TimelineClip {
   }
 }
 
-class _MediaAssetCard extends StatelessWidget {
+class _MediaAssetCard extends StatefulWidget {
   const _MediaAssetCard({
     required this.asset,
     required this.inTimeline,
@@ -4832,70 +4832,161 @@ class _MediaAssetCard extends StatelessWidget {
   final VoidCallback onAdd;
 
   @override
+  State<_MediaAssetCard> createState() => _MediaAssetCardState();
+}
+
+class _MediaAssetCardState extends State<_MediaAssetCard> {
+  bool _hovered = false;
+
+  @override
   Widget build(BuildContext context) {
+    final asset = widget.asset;
+    final inTimeline = widget.inTimeline;
     final thumbnailUri = Uri.parse(ApiConfig.baseUrl)
         .resolve(asset.thumbnailUrl);
+    final cs = Theme.of(context).colorScheme;
 
-    return Card(
-      clipBehavior: Clip.antiAlias,
-      child: Row(
-        children: [
-          SizedBox(
-            width: 150,
-            height: 100,
-            child: Image.network(
-              thumbnailUri.toString(),
-              fit: BoxFit.cover,
-              errorBuilder: (_, _, _) => const ColoredBox(
-                color: Color(0xFF25252C),
-                child: Icon(Icons.movie_outlined, size: 36),
-              ),
+    return MouseRegion(
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: GestureDetector(
+        onDoubleTap: inTimeline ? null : widget.onAdd,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 150),
+          margin: const EdgeInsets.only(bottom: 2),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(
+              color: inTimeline
+                  ? Colors.greenAccent.withValues(alpha: 0.5)
+                  : _hovered
+                      ? cs.primary.withValues(alpha: 0.6)
+                      : Colors.white.withValues(alpha: 0.08),
+              width: inTimeline ? 1.5 : 1.0,
+            ),
+            color: _hovered
+                ? Colors.white.withValues(alpha: 0.04)
+                : Colors.white.withValues(alpha: 0.02),
+          ),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(10),
+            child: Row(
+              children: [
+                // Thumbnail with hover overlay
+                Stack(
+                  children: [
+                    SizedBox(
+                      width: 120,
+                      height: 85,
+                      child: Image.network(
+                        thumbnailUri.toString(),
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, _, _) => const ColoredBox(
+                          color: Color(0xFF25252C),
+                          child: Icon(Icons.movie_outlined, size: 36),
+                        ),
+                      ),
+                    ),
+                    if (_hovered && !inTimeline)
+                      Positioned.fill(
+                        child: Container(
+                          color: Colors.black.withValues(alpha: 0.55),
+                          child: const Center(
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(Icons.add_circle, color: Colors.white, size: 26),
+                                SizedBox(height: 2),
+                                Text('Double-tap to add',
+                                    style: TextStyle(color: Colors.white70, fontSize: 10)),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    if (inTimeline)
+                      Positioned(
+                        top: 4, right: 4,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: Colors.greenAccent.withValues(alpha: 0.9),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: const Text('✓',
+                              style: TextStyle(color: Colors.black, fontSize: 10,
+                                  fontWeight: FontWeight.bold)),
+                        ),
+                      ),
+                  ],
+                ),
+                // Info + button
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          asset.filename,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: Colors.white,
+                          ),
+                        ),
+                        const SizedBox(height: 3),
+                        Text(
+                          '${_formatDuration(asset.durationSeconds)}  •  ${asset.width}×${asset.height}',
+                          style: const TextStyle(fontSize: 11, color: Colors.white54),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          _formatSize(asset.fileSizeBytes),
+                          style: const TextStyle(fontSize: 11, color: Colors.white38),
+                        ),
+                        const SizedBox(height: 8),
+                        SizedBox(
+                          width: double.infinity,
+                          child: inTimeline
+                              ? OutlinedButton.icon(
+                                  onPressed: null,
+                                  icon: const Icon(Icons.check, size: 13),
+                                  label: const Text('In Timeline',
+                                      style: TextStyle(fontSize: 11)),
+                                  style: OutlinedButton.styleFrom(
+                                    padding: const EdgeInsets.symmetric(vertical: 4),
+                                    side: BorderSide(
+                                        color: Colors.greenAccent.withValues(alpha: 0.4)),
+                                    foregroundColor: Colors.greenAccent,
+                                    minimumSize: const Size(0, 28),
+                                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                  ),
+                                )
+                              : FilledButton.icon(
+                                  onPressed: widget.onAdd,
+                                  icon: const Icon(Icons.add, size: 13),
+                                  label: const Text('Add to Timeline',
+                                      style: TextStyle(fontSize: 11)),
+                                  style: FilledButton.styleFrom(
+                                    padding: const EdgeInsets.symmetric(vertical: 4),
+                                    minimumSize: const Size(0, 28),
+                                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                    backgroundColor: cs.primary.withValues(alpha: 0.85),
+                                  ),
+                                ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
-          Expanded(
-            child: Padding(
-              padding: const EdgeInsets.all(14),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    asset.filename,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.titleMedium,
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    '${asset.width} × ${asset.height}  •  '
-                    '${_formatDuration(asset.durationSeconds)}  •  '
-                    '${asset.frameRate == null ? 'Unknown fps' : '${asset.frameRate} fps'}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    '${asset.videoCodec.toUpperCase()}'
-                    '${asset.audioCodec == null ? '' : ' / ${asset.audioCodec!.toUpperCase()}'}'
-                    '  •  ${_formatSize(asset.fileSizeBytes)}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-                ],
-              ),
-            ),
-          ),
-          IconButton(
-            tooltip: inTimeline ? 'Already in sequence' : 'Add to sequence',
-            onPressed: inTimeline ? null : onAdd,
-            icon: Icon(
-              inTimeline
-                  ? Icons.check_circle_outline
-                  : Icons.add_circle_outline,
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }

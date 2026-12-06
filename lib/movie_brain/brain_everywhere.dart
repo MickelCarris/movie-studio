@@ -425,22 +425,22 @@ class _MovieBrainPanelBodyState extends State<MovieBrainPanelBody> {
                           spacing: 6,
                           runSpacing: 6,
                           children: [
-                            for (final chip in [
-                              'Make it stunning',
-                              'Add music',
-                              'Add subtitles',
-                              'Export movie',
-                              'Add fade',
-                              'Undo',
+                            for (final entry in const [
+                              ('✨ Make it stunning', 'Make it stunning'),
+                              ('🎵 Add music',        'Add music'),
+                              ('💬 Add subtitles',    'Add subtitles'),
+                              ('🎬 Export movie',     'Export movie'),
+                              ('🌅 Add fade',         'Add fade'),
+                              ('↩ Undo',             'Undo'),
                             ])
                               ActionChip(
-                                label: Text(chip, style: const TextStyle(fontSize: 11)),
-                                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 0),
+                                label: Text(entry.$1, style: const TextStyle(fontSize: 11)),
+                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 0),
                                 visualDensity: VisualDensity.compact,
                                 onPressed: (hub.busy || plan != null)
                                     ? null
                                     : () {
-                                        _input.text = chip;
+                                        _input.text = entry.$2;
                                         _execute();
                                       },
                               ),
