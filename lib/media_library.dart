@@ -2255,6 +2255,9 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
           .toList(),
       'recent_instructions': List<String>.of(_hub.recentInstructions),
       'has_story': (_projectContext.currentStory ?? '').trim().isNotEmpty,
+      if (_projectContext.genre != null) 'story_genre': _projectContext.genre,
+      if (_projectContext.title != null && _projectContext.title!.isNotEmpty)
+        'story_title': _projectContext.title,
       'story': _projectContext.currentStory,
       'scenes': _projectContext.scenes.map((scene) => scene.toJson()).toList(),
       'music_files': _audioAssets

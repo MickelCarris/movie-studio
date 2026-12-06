@@ -41,7 +41,7 @@ api_key = os.getenv("GEMINI_API_KEY", "").strip()
 # except Gemini (media, editing, export, local Ollama AI) keeps working.
 client = genai.Client(api_key=api_key) if api_key else None
 
-DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
+DEFAULT_GEMINI_MODEL = "gemini-2.0-flash"
 MAX_TOTAL_ATTEMPTS = 3
 BACKOFF_BASE_SECONDS = 1
 MAX_MEDIA_FILE_BYTES = 250_000_000
