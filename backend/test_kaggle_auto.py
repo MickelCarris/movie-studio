@@ -620,5 +620,157 @@ class TestKaggleApiSignatures(unittest.TestCase):
             "kernels_list must accept 'page_size'; update check_auth() / _get_api() calls if this fails")
 
 
+class TestFindLocalOutput(unittest.TestCase):
+    """Unit tests for find_local_output()."""
+
+    def _make_downloads_dir(self, base_tmp: Path) -> Path:
+        dl = base_tmp / "Downloads"
+        dl.mkdir()
+        return dl
+
+    def _write_valid_zip(
+        self, path: Path, package_id: str = "pkg-abc"
+    ) -> Path:
+        manifest = json.dumps({"package_id": package_id, "shots": []}).encode()
+        with zipfile.ZipFile(path, "w") as zf:
+            zf.writestr("manifest.json", manifest)
+        return path
+
+    def test_finds_fresh_zip(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            dl = self._make_downloads_dir(Path(tmp))
+            zp = dl / "movie_studio_render_output.zip"
+            self._write_valid_zip(zp)
+            # mtime is now — well after pushed_at
+            pushed_at = "2026-01-01T00:00:00Z"
+            with patch.object(Path, "home", return_value=Path(tmp)):
+                result = kaggle_auto.find_local_output(pushed_at)
+            self.assertEqual(result, zp)
+
+    def test_raises_when_no_zip(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self._make_downloads_dir(Path(tmp))
+            pushed_at = "2026-01-01T00:00:00Z"
+            with patch.object(Path, "home", return_value=Path(tmp)):
+                with self.assertRaises(FileNotFoundError) as ctx:
+                    kaggle_auto.find_local_output(pushed_at)
+            self.assertIn("Downloads", str(ctx.exception))
+
+    def test_raises_when_zip_too_old(self):
+        import time
+        with tempfile.TemporaryDirectory() as tmp:
+            dl = self._make_downloads_dir(Path(tmp))
+            zp = dl / "movie_studio_render_output.zip"
+            self._write_valid_zip(zp)
+            # Set mtime to 1 Jan 2020
+            old_ts = 1577836800  # 2020-01-01T00:00:00Z
+            os.utime(zp, (old_ts, old_ts))
+            # pushed_at is now — zip is ancient
+            pushed_at = "2026-12-06T12:00:00Z"
+            with patch.object(Path, "home", return_value=Path(tmp)):
+                with self.assertRaises(FileNotFoundError):
+                    kaggle_auto.find_local_output(pushed_at)
+
+    def test_validates_package_id_match(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            dl = self._make_downloads_dir(Path(tmp))
+            zp = dl / "movie_studio_render_output.zip"
+            self._write_valid_zip(zp, package_id="pkg-abc")
+            pushed_at = "2026-01-01T00:00:00Z"
+            with patch.object(Path, "home", return_value=Path(tmp)):
+                result = kaggle_auto.find_local_output(pushed_at, package_id="pkg-abc")
+            self.assertEqual(result, zp)
+
+    def test_raises_on_package_id_mismatch(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            dl = self._make_downloads_dir(Path(tmp))
+            zp = dl / "movie_studio_render_output.zip"
+            self._write_valid_zip(zp, package_id="pkg-other")
+            pushed_at = "2026-01-01T00:00:00Z"
+            with patch.object(Path, "home", return_value=Path(tmp)):
+                with self.assertRaises(ValueError) as ctx:
+                    kaggle_auto.find_local_output(pushed_at, package_id="pkg-abc")
+            self.assertIn("blocked", str(ctx.exception).lower())
+
+    def test_extra_dirs_searched(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            # No zip in Downloads, but one in extra_dir
+            dl = self._make_downloads_dir(Path(tmp))
+            extra = Path(tmp) / "custom"
+            extra.mkdir()
+            zp = extra / "movie_studio_render_output.zip"
+            self._write_valid_zip(zp)
+            pushed_at = "2026-01-01T00:00:00Z"
+            with patch.object(Path, "home", return_value=Path(tmp)):
+                result = kaggle_auto.find_local_output(
+                    pushed_at, extra_dirs=[extra]
+                )
+            self.assertEqual(result, zp)
+
+
+def _make_valid_render_zip(shot_names: list[str] | None = None) -> bytes:
+    """Return bytes of a minimal valid render output zip for endpoint tests."""
+    shot_names = shot_names or ["shot_001"]
+    manifest = {
+        "package_id": "pkg-test",
+        "shots": [{"shot_id": s} for s in shot_names],
+    }
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr("manifest.json", json.dumps(manifest))
+        for shot in shot_names:
+            zf.writestr(f"shots/{shot}.mp4", b"\x00" * 16)
+    return buf.getvalue()
+
+
+class TestKaggleLocalImportEndpoint(unittest.TestCase):
+    """POST /render/kaggle/import-local."""
+
+    def _patch_engines(self):
+        # Patch via the module that imports it; works whether run as
+        # 'backend.test_kaggle_auto' or standalone 'test_kaggle_auto'.
+        try:
+            import backend.main as _m  # noqa: PLC0415
+            target = "backend.main._media_engine_path"
+        except ImportError:
+            target = "main._media_engine_path"
+        return patch(
+            target,
+            side_effect=lambda k: "/usr/bin/ffprobe" if "PROBE" in k else "/usr/bin/ffmpeg",
+        )
+
+    def test_returns_404_when_no_zip_found(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "Downloads").mkdir()
+            with patch.object(Path, "home", return_value=Path(tmp)):
+                with self._patch_engines():
+                    resp = client.post(
+                        "/render/kaggle/import-local",
+                        json={
+                            "pushed_at": "2026-12-06T12:00:00Z",
+                            "package_id": None,
+                        },
+                    )
+        self.assertEqual(resp.status_code, 404)
+        self.assertIn("Downloads", resp.json()["detail"])
+
+    def test_returns_409_on_package_id_mismatch(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            dl = Path(tmp) / "Downloads"
+            dl.mkdir()
+            zp = dl / "movie_studio_render_output.zip"
+            zp.write_bytes(_make_valid_render_zip())
+            with patch.object(Path, "home", return_value=Path(tmp)):
+                with self._patch_engines():
+                    resp = client.post(
+                        "/render/kaggle/import-local",
+                        json={
+                            "pushed_at": "2026-01-01T00:00:00Z",
+                            "package_id": "wrong-id",
+                        },
+                    )
+        self.assertEqual(resp.status_code, 409)
+
+
 if __name__ == "__main__":
     unittest.main()

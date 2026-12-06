@@ -82,6 +82,9 @@ abstract final class ApiConfig {
 
   static Uri get kaggleFetchUri => Uri.parse('$baseUrl/render/kaggle/fetch');
 
+  static Uri get kaggleLocalImportUri =>
+      Uri.parse('$baseUrl/render/kaggle/import-local');
+
   /// Resolve a backend-relative path such as `/render/.../download`.
   static Uri resolve(String path) => Uri.parse(baseUrl).resolve(path);
 

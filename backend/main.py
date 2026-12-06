@@ -1956,6 +1956,119 @@ async def kaggle_fetch(request: KaggleFetchRequest):
         shutil.rmtree(work, ignore_errors=True)
 
 
+class KaggleLocalImportRequest(BaseModel):
+    pushed_at: str = Field(description="UTC ISO-8601 timestamp of the last push.")
+    package_id: str | None = Field(default=None)
+    extra_path: str | None = Field(default=None, description="Extra folder to search besides Downloads.")
+
+
+def _run_render_import(zip_path: Path, work: Path, ffprobe_path: Path, ffmpeg_path: Path) -> dict[str, Any]:
+    """Extract *zip_path* into *work* and store each shot as a media asset.
+
+    Returns the same dict shape as /render/kaggle/fetch and /render/kaggle/import-local.
+    """
+    try:
+        manifest, shots = cloud_render.read_render_zip(zip_path, work / "shots")
+    except cloud_render.RenderImportError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+    zip_path.unlink(missing_ok=True)
+
+    slug = cloud_render.slugify(str(manifest.get("title") or "movie"))
+    imported: list[MediaAsset] = []
+    skipped: list[dict[str, Any]] = []
+    warnings: list[str] = []
+    for entry, video_file in shots:
+        number = int(SHOT_NUMBER.match(Path(video_file).name).group(1))
+        if entry.get("warning"):
+            warnings.append(f"Shot {number}: {entry['warning']}")
+        shot_dir = Path(tempfile.mkdtemp(prefix=".render-", dir=str(_temp_root())))
+        try:
+            video_path = shot_dir / "original.mp4"
+            os.replace(video_file, video_path)
+            imported.append(
+                _store_media_asset(
+                    shot_dir,
+                    video_path,
+                    f"{slug}_shot_{number:03d}.mp4",
+                    video_path.stat().st_size,
+                    ffprobe_path,
+                    ffmpeg_path,
+                )
+            )
+            shot_dir = None
+        except InvalidVideoFile:
+            skipped.append({"number": number, "reason": "not a readable video"})
+        except MediaProcessingTimeout:
+            skipped.append({"number": number, "reason": "inspection timed out"})
+        except MediaEngineUnavailable:
+            raise HTTPException(
+                status_code=503,
+                detail="Media tools could not start. Check their configuration.",
+            ) from None
+        finally:
+            if shot_dir is not None:
+                shutil.rmtree(shot_dir, ignore_errors=True)
+    if not imported:
+        raise HTTPException(
+            status_code=422,
+            detail="None of the rendered shots could be imported.",
+        )
+    return {
+        "title": manifest.get("title"),
+        "dry_run": bool(manifest.get("dry_run")),
+        "imported": [asset.model_dump(mode="json") for asset in imported],
+        "skipped": skipped,
+        "warnings": warnings,
+    }
+
+
+@app.post("/render/kaggle/import-local")
+async def kaggle_import_local(request: KaggleLocalImportRequest):
+    """Import a render output zip that the user downloaded manually from Kaggle.
+
+    Searches ~/Downloads (and optionally extra_path) for
+    movie_studio_render_output.zip. The file must be newer than pushed_at.
+    If package_id is provided, the zip's manifest must match it.
+    Returns the same shape as /render/kaggle/fetch.
+    """
+    try:
+        ffprobe_path = _media_engine_path("FFPROBE_PATH")
+        ffmpeg_path = _media_engine_path("FFMPEG_PATH")
+    except MediaEngineUnavailable:
+        raise HTTPException(
+            status_code=503,
+            detail="Media tools are unavailable. Configure FFPROBE_PATH and FFMPEG_PATH.",
+        ) from None
+
+    extra_dirs = [Path(request.extra_path)] if request.extra_path else None
+    try:
+        zip_src = kaggle_auto.find_local_output(
+            request.pushed_at, request.package_id, extra_dirs
+        )
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from None
+    except kaggle_auto.StaleOutputError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from None
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from None
+
+    work = Path(tempfile.mkdtemp(prefix=".render-local-", dir=str(_temp_root())))
+    try:
+        zip_copy = work / zip_src.name
+        shutil.copy2(zip_src, zip_copy)
+        return _run_render_import(zip_copy, work, ffprobe_path, ffmpeg_path)
+    except HTTPException:
+        raise
+    except OSError:
+        logger.exception("Could not import local render")
+        raise HTTPException(
+            status_code=500,
+            detail="Could not import the render. Check free disk space.",
+        ) from None
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
 @app.get("/media", response_model=list[MediaAsset])
 def list_media():
     return _read_media_assets()

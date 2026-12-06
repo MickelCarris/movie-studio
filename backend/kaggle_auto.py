@@ -476,3 +476,88 @@ def fetch_output(
         f"No .zip file found in Kaggle output for {kernel_ref!r}. "
         "Make sure the render finished and produced movie_studio_render_output.zip."
     )
+
+
+# ---------------------------------------------------------------------------
+# Local import (file already downloaded from Kaggle Output panel)
+# ---------------------------------------------------------------------------
+
+OUTPUT_ZIP_NAME = "movie_studio_render_output.zip"
+_CLOCK_GRACE = timedelta(minutes=2)
+
+
+def find_local_output(
+    pushed_at_iso: str,
+    package_id: str | None = None,
+    extra_dirs: list[Path] | None = None,
+) -> Path:
+    """Find the newest ``movie_studio_render_output.zip`` the user downloaded.
+
+    Search order: ``~/Downloads`` then every dir in *extra_dirs*.
+    Only files whose mtime is at or after *pushed_at* (minus clock-grace) are
+    considered — older files raise :class:`StaleOutputError`.
+    If *package_id* is supplied the zip's manifest is opened and its
+    ``package_id`` must match, otherwise :class:`ValueError` is raised.
+    Raises :class:`FileNotFoundError` when nothing matching is found.
+    """
+    pushed_at = datetime.fromisoformat(pushed_at_iso.replace("Z", "+00:00"))
+    cutoff = pushed_at - _CLOCK_GRACE
+
+    search_dirs: list[Path] = []
+    downloads = Path.home() / "Downloads"
+    if downloads.is_dir():
+        search_dirs.append(downloads)
+    if extra_dirs:
+        search_dirs.extend(d for d in extra_dirs if isinstance(d, Path) and d.is_dir())
+
+    candidates: list[tuple[datetime, Path]] = []
+    for d in search_dirs:
+        try:
+            entries = list(d.iterdir())
+        except OSError:
+            continue
+        for f in entries:
+            if f.name == OUTPUT_ZIP_NAME and f.is_file():
+                mtime = datetime.fromtimestamp(f.stat().st_mtime, tz=timezone.utc)
+                if mtime >= cutoff:
+                    candidates.append((mtime, f))
+
+    if not candidates:
+        raise FileNotFoundError(
+            f"No {OUTPUT_ZIP_NAME!r} found in the Downloads folder that was created after "
+            f"the render started ({pushed_at.strftime('%H:%M')} UTC). "
+            "Download it from the Kaggle Output panel first, then click Import again."
+        )
+
+    candidates.sort(key=lambda x: x[0], reverse=True)
+    zip_path = candidates[0][1]
+
+    if package_id:
+        try:
+            with zipfile.ZipFile(zip_path) as zf:
+                if "manifest.json" not in zf.namelist():
+                    raise ValueError(
+                        "blocked: cannot verify this zip belongs to the current run "
+                        "(no manifest.json inside). "
+                        "Download from the Kaggle Output panel after this run completes."
+                    )
+                manifest = json.loads(zf.read("manifest.json"))
+                zip_pkg = manifest.get("package_id")
+                if not zip_pkg:
+                    raise ValueError(
+                        "blocked: zip manifest has no package_id — "
+                        "cannot confirm it belongs to this run."
+                    )
+                if zip_pkg != package_id:
+                    raise ValueError(
+                        f"blocked: this zip belongs to a different run "
+                        f"(package …{zip_pkg[-8:]} vs expected …{package_id[-8:]}). "
+                        "Make sure you downloaded the right output file."
+                    )
+        except zipfile.BadZipFile:
+            raise ValueError(
+                "The zip file appears to be corrupt or incomplete. "
+                "Try downloading it from Kaggle again."
+            )
+
+    return zip_path

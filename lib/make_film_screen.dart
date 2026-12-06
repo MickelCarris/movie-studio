@@ -200,10 +200,20 @@ class MakeFilmScreen extends StatefulWidget {
     super.key,
     required this.nav,
     this.status = MakeFilmStatus.empty,
+    @visibleForTesting this.testKaggleQueuedSince,
+    @visibleForTesting this.testKagglePushedAt,
   });
 
   final MakeFilmNav nav;
   final MakeFilmStatus status;
+
+  /// Override the queued-since timestamp for widget tests (slow-queue banner).
+  @visibleForTesting
+  final DateTime? testKaggleQueuedSince;
+
+  /// Override pushed_at for widget tests (import-from-downloads button).
+  @visibleForTesting
+  final String? testKagglePushedAt;
 
   @override
   State<MakeFilmScreen> createState() => _MakeFilmScreenState();
@@ -276,6 +286,12 @@ class _MakeFilmScreenState extends State<MakeFilmScreen> {
   String _kaggleState = 'idle';
   String? _kaggleMessage;
 
+  /// When the kernel first entered 'queued' state; used to detect slow queues.
+  DateTime? _kaggleQueuedSince;
+
+  /// Package ID returned by /render/kaggle/start; used to validate local imports.
+  String? _kagglePackageId;
+
   Timer? _kagglePollTimer;
 
   /// Pre-filled with the saved kernel ref; used by the resume panel.
@@ -292,10 +308,19 @@ class _MakeFilmScreenState extends State<MakeFilmScreen> {
     if (ref != null && (st == 'queued' || st == 'running')) {
       _kaggleKernelRef = ref;
       _kaggleState = st!;
+      if (st == 'queued') _kaggleQueuedSince = DateTime.now().toUtc();
       _startPolling();
     } else if (ref != null && st != null) {
       _kaggleKernelRef = ref;
       _kaggleState = st;
+    }
+    // Test overrides: allow widget tests to inject pre-set state.
+    if (widget.testKaggleQueuedSince != null) {
+      _kaggleQueuedSince = widget.testKaggleQueuedSince;
+      _kaggleState = 'queued';
+    }
+    if (widget.testKagglePushedAt != null) {
+      _kagglePushedAt = widget.testKagglePushedAt;
     }
   }
 
@@ -309,6 +334,7 @@ class _MakeFilmScreenState extends State<MakeFilmScreen> {
       setState(() {
         _kaggleKernelRef = newRef;
         _kaggleState = st;
+        if (st == 'queued') _kaggleQueuedSince ??= DateTime.now().toUtc();
       });
       if (st == 'queued' || st == 'running') _startPolling();
     }
@@ -409,7 +435,9 @@ class _MakeFilmScreenState extends State<MakeFilmScreen> {
       setState(() {
         _kaggleKernelRef = ref;
         _kagglePushedAt = data['pushed_at'] as String?;
+        _kagglePackageId = data['package_id'] as String?;
         _kaggleState = 'queued';
+        _kaggleQueuedSince = DateTime.now().toUtc();
         _kaggleMessage = null;
       });
       widget.nav.onKaggleStateChange?.call(ref, 'queued');
@@ -445,6 +473,7 @@ class _MakeFilmScreenState extends State<MakeFilmScreen> {
       setState(() {
         _kaggleState = newStatus;
         _kaggleMessage = message.isNotEmpty ? message : null;
+        if (newStatus != 'queued') _kaggleQueuedSince = null;
       });
       widget.nav.onKaggleStateChange?.call(ref, newStatus);
       MovieBrainHub.instance.kaggleStateCallback?.call(ref, newStatus);
@@ -517,6 +546,78 @@ class _MakeFilmScreenState extends State<MakeFilmScreen> {
     }
   }
 
+  Future<void> _importFromDownloads() async {
+    final pushedAt = _kagglePushedAt;
+    if (pushedAt == null) {
+      setState(() {
+        _kaggleMessage = 'No render start time recorded — cannot verify the file belongs to this run.';
+      });
+      return;
+    }
+    setState(() {
+      _kaggleState = 'fetching';
+      _kaggleMessage = 'Looking for movie_studio_render_output.zip in Downloads…';
+    });
+    try {
+      final body = <String, dynamic>{'pushed_at': pushedAt};
+      if (_kagglePackageId != null) body['package_id'] = _kagglePackageId;
+      final resp = await http
+          .post(
+            ApiConfig.kaggleLocalImportUri,
+            headers: const {'Content-Type': 'application/json'},
+            body: jsonEncode(body),
+          )
+          .timeout(const Duration(minutes: 5));
+      if (!mounted) return;
+      if (resp.statusCode == 404) {
+        final detail = _extractDetail(resp.body);
+        setState(() {
+          _kaggleState = 'error';
+          _kaggleMessage = detail ?? 'No render output zip found in Downloads.';
+        });
+        return;
+      }
+      if (resp.statusCode == 409) {
+        final detail = _extractDetail(resp.body);
+        setState(() {
+          _kaggleState = 'error';
+          _kaggleMessage = detail ?? 'blocked: zip does not belong to this run.';
+        });
+        return;
+      }
+      if (resp.statusCode != 200) {
+        final detail = _extractDetail(resp.body);
+        setState(() {
+          _kaggleState = 'error';
+          _kaggleMessage = detail ?? 'Import failed (${resp.statusCode})';
+        });
+        return;
+      }
+      final data = jsonDecode(resp.body) as Map<String, dynamic>;
+      final count = (data['imported'] as List?)?.length ?? 0;
+      setState(() {
+        _kaggleState = 'imported';
+        _kaggleMessage = '$count clip${count == 1 ? '' : 's'} imported from Downloads.';
+      });
+      if (_kaggleKernelRef != null) {
+        widget.nav.onKaggleStateChange?.call(_kaggleKernelRef!, 'imported');
+        MovieBrainHub.instance.kaggleStateCallback?.call(_kaggleKernelRef!, 'imported');
+      }
+    } on TimeoutException {
+      if (!mounted) return;
+      setState(() {
+        _kaggleState = 'error';
+        _kaggleMessage = 'Import timed out. Try again.';
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _kaggleState = 'error';
+        _kaggleMessage = e.toString().replaceFirst('Exception: ', '');
+      });
+    }
+  }
+
   void _resumeExistingRender() {
     final ref = _resumeRefController.text.trim();
     if (!ref.contains('/')) {
@@ -530,6 +631,7 @@ class _MakeFilmScreenState extends State<MakeFilmScreen> {
     setState(() {
       _kaggleKernelRef = ref;
       _kaggleState = 'queued';
+      _kaggleQueuedSince = DateTime.now().toUtc();
       _kaggleMessage = null;
     });
     widget.nav.onKaggleStateChange?.call(ref, 'queued');
@@ -1246,6 +1348,16 @@ class _MakeFilmScreenState extends State<MakeFilmScreen> {
     );
   }
 
+  static const _kaggleEditUrl =
+      'https://www.kaggle.com/code/realpersonrp/movie-studio-render/edit';
+
+  bool get _kaggleQueueSlow {
+    final since = _kaggleQueuedSince;
+    return _kaggleState == 'queued' &&
+        since != null &&
+        DateTime.now().toUtc().difference(since) > const Duration(minutes: 10);
+  }
+
   Widget _kaggleProgressView(String label) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1262,8 +1374,62 @@ class _MakeFilmScreenState extends State<MakeFilmScreen> {
           const SizedBox(height: 2),
           Text(_kaggleMessage!, style: const TextStyle(fontSize: 10, color: _muted)),
         ],
+        // Slow-queue banner: shown after 10 min without leaving 'queued'.
+        if (_kaggleQueueSlow) ...[
+          const SizedBox(height: 10),
+          Container(
+            key: const Key('slowQueueBanner'),
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: const Color(0xFF2A2200),
+              border: Border.all(color: const Color(0xFF7A5C00)),
+              borderRadius: BorderRadius.circular(6),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Kaggle is slow. Run it yourself in 3 clicks',
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.bold,
+                    color: Color(0xFFFFCC44),
+                  ),
+                ),
+                const SizedBox(height: 6),
+                TextButton.icon(
+                  key: const Key('openKaggleEditBtn'),
+                  icon: const Icon(Icons.open_in_new, size: 12),
+                  label: const Text(
+                    'Open notebook on Kaggle',
+                    style: TextStyle(fontSize: 10),
+                  ),
+                  onPressed: () => launchUrl(
+                    Uri.parse(_kaggleEditUrl),
+                    mode: LaunchMode.externalApplication,
+                  ),
+                  style: TextButton.styleFrom(
+                    foregroundColor: const Color(0xFFFFCC44),
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                    minimumSize: Size.zero,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                const Text(
+                  '1. Check Accelerator = GPU T4 × 1 and Internet = On\n'
+                  '2. Press Run All\n'
+                  '3. Wait for "done: N of N shots" in the output',
+                  style: TextStyle(fontSize: 10, color: Color(0xFFCCAA33)),
+                ),
+              ],
+            ),
+          ),
+        ],
         const SizedBox(height: 8),
-        Row(
+        Wrap(
+          spacing: 6,
+          runSpacing: 4,
           children: [
             OutlinedButton.icon(
               icon: const Icon(Icons.refresh, size: 12),
@@ -1277,8 +1443,24 @@ class _MakeFilmScreenState extends State<MakeFilmScreen> {
                 tapTargetSize: MaterialTapTargetSize.shrinkWrap,
               ),
             ),
-            const SizedBox(width: 6),
             const Text('Auto-polls every 30 s', style: TextStyle(fontSize: 10, color: _muted)),
+            if (_kagglePushedAt != null)
+              OutlinedButton.icon(
+                key: const Key('importFromDownloadsBtn'),
+                icon: const Icon(Icons.folder_open_outlined, size: 12),
+                label: const Text(
+                  'Import finished render',
+                  style: TextStyle(fontSize: 10),
+                ),
+                onPressed: _importFromDownloads,
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: Colors.white54,
+                  side: const BorderSide(color: Color(0xFF2A2A34)),
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  minimumSize: Size.zero,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+              ),
           ],
         ),
       ],
@@ -1345,6 +1527,25 @@ class _MakeFilmScreenState extends State<MakeFilmScreen> {
                 icon: const Icon(Icons.download_outlined, size: 12),
                 label: const Text('Retry fetch', style: TextStyle(fontSize: 10)),
                 onPressed: _fetchKaggleShots,
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: Colors.white54,
+                  side: const BorderSide(color: Color(0xFF2A2A34)),
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  minimumSize: Size.zero,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+              ),
+            ],
+            if (_kagglePushedAt != null) ...[
+              const SizedBox(width: 6),
+              OutlinedButton.icon(
+                key: const Key('importFromDownloadsBtnError'),
+                icon: const Icon(Icons.folder_open_outlined, size: 12),
+                label: const Text(
+                  'Import finished render',
+                  style: TextStyle(fontSize: 10),
+                ),
+                onPressed: _importFromDownloads,
                 style: OutlinedButton.styleFrom(
                   foregroundColor: Colors.white54,
                   side: const BorderSide(color: Color(0xFF2A2A34)),
