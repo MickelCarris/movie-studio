@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/foundation.dart';
 import '../movie_brain_core.dart';
 
@@ -8,7 +9,7 @@ import '../movie_brain_core.dart';
 ///   auto_music + optional title + optional voiceover + fade + export.
 class SmartVlogAdapter extends BrainCapabilityAdapter {
   /// Called with (op, args) — same as ProjectEditAdapter.
-  final Future<String?> Function(String op, Map<String, dynamic> args) applyEdit;
+  final FutureOr<String?> Function(String op, Map<String, dynamic> args) applyEdit;
 
   /// Called to push a generated voiceover text into the queue.
   final Future<String?> Function(String text, String voiceId)? requestVoiceover;
@@ -30,9 +31,7 @@ class SmartVlogAdapter extends BrainCapabilityAdapter {
     if (step is BrainSmartVlogStep) {
       return _applySmartVlog(step, context);
     }
-    return BrainStepResult.failed(
-      stepId: step.id,
-      error: 'SmartVlogAdapter: unexpected step type ${step.runtimeType}',
+    return BrainStepResult(stepId: step.id, status: ExecutionStatus.failed, message: 'SmartVlogAdapter: unexpected step type ${step.runtimeType}',
     );
   }
 
@@ -49,14 +48,14 @@ class SmartVlogAdapter extends BrainCapabilityAdapter {
       };
       final err = await applyEdit('set_cinematic', args);
       if (err != null) {
-        return BrainStepResult.failed(stepId: step.id, error: err);
+        return BrainStepResult(stepId: step.id, status: ExecutionStatus.failed, message: err);
       }
-      return BrainStepResult.completed(
+      return BrainStepResult(status: ExecutionStatus.completed, 
         stepId: step.id,
         message: 'Cinematic finish applied: ${step.colorGrade} colour grade.',
       );
     } catch (e) {
-      return BrainStepResult.failed(stepId: step.id, error: e.toString());
+      return BrainStepResult(stepId: step.id, status: ExecutionStatus.failed, message: e.toString());
     }
   }
 
@@ -92,9 +91,7 @@ class SmartVlogAdapter extends BrainCapabilityAdapter {
       'target_seconds': step.durationSeconds,
     });
     if (err != null) {
-      return BrainStepResult.failed(
-          stepId: step.id,
-          error: 'Smart vlog auto_edit failed: $err');
+      return BrainStepResult(stepId: step.id, status: ExecutionStatus.failed, message: 'Smart vlog auto_edit failed: $err');
     }
 
     // 2. set_cinematic
@@ -141,7 +138,7 @@ class SmartVlogAdapter extends BrainCapabilityAdapter {
       await requestVoiceover!(voText, 'en-US-AriaNeural');
     }
 
-    return BrainStepResult.completed(
+    return BrainStepResult(status: ExecutionStatus.completed, 
       stepId: step.id,
       message:
           'Smart vlog ready: ${step.style} style, ${step.mood} mood, '

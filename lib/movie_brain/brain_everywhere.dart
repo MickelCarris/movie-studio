@@ -521,7 +521,7 @@ class _MovieBrainPanelBodyState extends State<MovieBrainPanelBody> {
                                 Text(
                                   '📋  ${plan.summary}',
                                   style: const TextStyle(fontSize: 12,
-                                      color: Colors.white80,
+                                      color: Colors.white.withValues(alpha: 0.8),
                                       fontWeight: FontWeight.w600),
                                 ),
                                 const SizedBox(height: 6),

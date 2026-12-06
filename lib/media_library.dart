@@ -2063,8 +2063,8 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
             voiceId: voiceId,
           );
           final adapter = VoiceoverAdapter(import: _brainImportVoiceover);
-          final result = await adapter.execute(step, _brainProjectContext());
-          return result.error;
+          final result = await adapter.execute(step, _buildProjectContext());
+          return result.status == ExecutionStatus.failed ? result.message : null;
         },
       ));
   }
@@ -2288,8 +2288,8 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
       'recent_instructions': List<String>.of(_hub.recentInstructions),
       'has_story': (_projectContext.currentStory ?? '').trim().isNotEmpty,
       if (_projectContext.genre != null) 'story_genre': _projectContext.genre,
-      if (_projectContext.title != null && _projectContext.title!.isNotEmpty)
-        'story_title': _projectContext.title,
+      if (_projectContext.projectName != null && _projectContext.projectName!.isNotEmpty)
+        'story_title': _projectContext.projectName,
       'story': _projectContext.currentStory,
       'scenes': _projectContext.scenes.map((scene) => scene.toJson()).toList(),
       'music_files': _audioAssets
@@ -2771,7 +2771,7 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
                   children: [
                     Text(
                       '📋  ${_pendingPlan!.summary}',
-                      style: const TextStyle(fontSize: 12, color: Colors.white80,
+                      style: const TextStyle(fontSize: 12, color: Colors.white.withValues(alpha: 0.8),
                           fontWeight: FontWeight.w600),
                     ),
                     const SizedBox(height: 6),
