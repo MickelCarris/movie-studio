@@ -2771,7 +2771,7 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
                   children: [
                     Text(
                       '📋  ${_pendingPlan!.summary}',
-                      style: const TextStyle(fontSize: 12, color: Colors.white.withValues(alpha: 0.8),
+                      style: TextStyle(fontSize: 12, color: Colors.white.withValues(alpha: 0.8),
                           fontWeight: FontWeight.w600),
                     ),
                     const SizedBox(height: 6),

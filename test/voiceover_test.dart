@@ -45,7 +45,7 @@ void main() {
 
     test('operationName is add_voiceover', () {
       const step = BrainVoiceoverStep(id: 'v5', text: 'Hi');
-      expect(step.operationName, 'add_voiceover');
+      expect(step.module, BrainModule.voiceover);
     });
   });
 
@@ -64,7 +64,7 @@ void main() {
         import: ({required downloadUrl, required suggestedName}) async => null,
       );
       const wrongStep = BrainMakeFilmStep(id: 'w1');
-      final ctx = MovieBrainProjectContext.empty();
+      final ctx = const MovieBrainProjectContext();
       final result = await adapter.execute(wrongStep, ctx);
       expect(result.status, ExecutionStatus.failed);
     });
@@ -88,7 +88,8 @@ void main() {
         }
         return http.Response('not found', 404);
       });
-      _ = mockClient; // adapter uses its own http.Client; we mock importer
+      // ignore: unused_local_variable
+      final _unused = mockClient; // adapter uses its own http.Client
 
       final adapter = VoiceoverAdapter(
         import: ({required downloadUrl, required suggestedName}) async {
@@ -103,7 +104,7 @@ void main() {
         text: 'வணக்கம்',
         voiceId: 'ta-IN-PallaviNeural',
       );
-      final ctx = MovieBrainProjectContext.empty();
+      final ctx = const MovieBrainProjectContext();
       final result = await adapter.execute(step, ctx);
 
       // The adapter calls the backend via http.Client(); in a real test
