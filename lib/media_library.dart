@@ -2586,13 +2586,48 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
           children: [
             Row(
               children: [
-                Icon(Icons.auto_awesome, color: colorScheme.primary),
+                // Animated status dot
+                AnimatedContainer(
+                  duration: const Duration(milliseconds: 400),
+                  width: 10,
+                  height: 10,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: isExecuting
+                        ? Colors.orangeAccent
+                        : isThinking
+                            ? Colors.amber
+                            : pending
+                                ? Colors.blueAccent
+                                : colorScheme.primary.withValues(alpha: 0.6),
+                    boxShadow: (isThinking || isExecuting) ? [
+                      BoxShadow(
+                        color: (isExecuting ? Colors.orangeAccent : Colors.amber)
+                            .withValues(alpha: 0.6),
+                        blurRadius: 8,
+                        spreadRadius: 2,
+                      ),
+                    ] : null,
+                  ),
+                ),
                 const SizedBox(width: 8),
+                Icon(Icons.auto_awesome, color: colorScheme.primary, size: 18),
+                const SizedBox(width: 6),
                 Expanded(
                   child: Text(
-                    'MOVIE BRAIN',
+                    isExecuting
+                        ? 'MOVIE BRAIN — Executing...'
+                        : isThinking
+                            ? 'MOVIE BRAIN — Thinking...'
+                            : pending
+                                ? 'MOVIE BRAIN — Plan ready!'
+                                : 'MOVIE BRAIN',
                     style: TextStyle(
-                      color: colorScheme.primary,
+                      color: isExecuting
+                          ? Colors.orangeAccent
+                          : isThinking
+                              ? Colors.amber
+                              : colorScheme.primary,
                       fontSize: 13,
                       fontWeight: FontWeight.bold,
                       letterSpacing: 1.1,
@@ -2603,8 +2638,9 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
             ),
             const SizedBox(height: 6),
             Text(
-              'Tell Movie Brain what to do in your own words. You approve '
-              'every change before it happens.',
+              pending
+                  ? 'Review and approve the plan below.'
+                  : 'Tell Movie Brain what to do. You approve every change before it runs.',
               style: TextStyle(color: Colors.white60, fontSize: 12),
             ),
             const SizedBox(height: 8),
@@ -4621,10 +4657,26 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
               Text(job!.errorMessage!),
             ],
             const SizedBox(height: 14),
-            FilledButton.icon(
-              onPressed: canExport ? _startExport : null,
-              icon: const Icon(Icons.movie_creation_outlined),
-              label: Text(isRunning ? 'Exporting...' : 'Export MP4'),
+            const SizedBox(height: 4),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                onPressed: canExport ? _startExport : null,
+                icon: isRunning
+                    ? const SizedBox(width: 18, height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                    : const Icon(Icons.movie_creation_outlined, size: 20),
+                label: Text(
+                  isRunning ? 'Exporting...' : '🎬  Export Movie',
+                  style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+                ),
+                style: FilledButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                ),
+              ),
             ),
           ],
         ),
