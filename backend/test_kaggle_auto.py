@@ -772,5 +772,119 @@ class TestKaggleLocalImportEndpoint(unittest.TestCase):
         self.assertEqual(resp.status_code, 409)
 
 
+class TestFetchOutputCopiesLog(unittest.TestCase):
+    """fetch_output() should copy render_log.txt to dest_dir when present."""
+
+    def _make_kernel_output_dir(self, tmp: Path, include_log: bool) -> Path:
+        """Return a dir that simulates what kernels_output downloads."""
+        out = tmp / "kernel_output"
+        out.mkdir()
+        # Always write a zip (required by fetch_output)
+        with zipfile.ZipFile(out / "movie_studio_render_output.zip", "w") as zf:
+            zf.writestr("manifest.json", json.dumps({"package_id": "p1", "shots": []}))
+        if include_log:
+            (out / "render_log.txt").write_text("line1\nline2\nline3", encoding="utf-8")
+        return out
+
+    def _run_fetch_output(self, kernel_output_dir: Path, dest: Path):
+        """Patch kernels_output to copy files from kernel_output_dir to path."""
+        def fake_kernels_output(kernel, path, quiet=False, force=False):
+            for f in kernel_output_dir.iterdir():
+                shutil.copy2(f, Path(path) / f.name)
+
+        api_mock = MagicMock()
+        api_mock.kernels_output.side_effect = fake_kernels_output
+        with patch.object(kaggle_auto, "_get_api", return_value=(api_mock, "user/kernel")):
+            return kaggle_auto.fetch_output("user/kernel", dest)
+
+    def test_copies_render_log_when_present(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            kernel_out = self._make_kernel_output_dir(tmp_path, include_log=True)
+            dest = tmp_path / "dest"
+            dest.mkdir()
+            self._run_fetch_output(kernel_out, dest)
+            self.assertTrue((dest / "render_log.txt").exists())
+            self.assertIn("line1", (dest / "render_log.txt").read_text())
+
+    def test_no_error_when_log_absent(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            kernel_out = self._make_kernel_output_dir(tmp_path, include_log=False)
+            dest = tmp_path / "dest"
+            dest.mkdir()
+            zip_path = self._run_fetch_output(kernel_out, dest)
+            self.assertTrue(zip_path.exists())
+            self.assertFalse((dest / "render_log.txt").exists())
+
+
+class TestFetchLog(unittest.TestCase):
+    """fetch_log() returns last 30 lines from render_log.txt."""
+
+    def _fake_kernels_output(self, log_lines: list[str] | None):
+        """Return a side-effect for api.kernels_output that writes the log."""
+        def _side_effect(kernel, path, quiet=False, force=False):
+            if log_lines is not None:
+                (Path(path) / "render_log.txt").write_text(
+                    "\n".join(log_lines), encoding="utf-8"
+                )
+        return _side_effect
+
+    def test_returns_last_30_lines(self):
+        lines = [f"line {i}" for i in range(50)]
+        api_mock = MagicMock()
+        api_mock.kernels_output.side_effect = self._fake_kernels_output(lines)
+        with patch.object(kaggle_auto, "_get_api", return_value=(api_mock, "u/k")):
+            result = kaggle_auto.fetch_log("u/k")
+        self.assertEqual(result, lines[-30:])
+        self.assertEqual(len(result), 30)
+
+    def test_returns_empty_when_no_log_file(self):
+        api_mock = MagicMock()
+        api_mock.kernels_output.side_effect = self._fake_kernels_output(None)
+        with patch.object(kaggle_auto, "_get_api", return_value=(api_mock, "u/k")):
+            result = kaggle_auto.fetch_log("u/k")
+        self.assertEqual(result, [])
+
+    def test_returns_empty_on_api_error(self):
+        api_mock = MagicMock()
+        api_mock.kernels_output.side_effect = RuntimeError("network error")
+        with patch.object(kaggle_auto, "_get_api", return_value=(api_mock, "u/k")):
+            result = kaggle_auto.fetch_log("u/k")
+        self.assertEqual(result, [])
+
+    def test_returns_empty_when_get_api_fails(self):
+        with patch.object(kaggle_auto, "_get_api", side_effect=RuntimeError("no creds")):
+            result = kaggle_auto.fetch_log("u/k")
+        self.assertEqual(result, [])
+
+    def test_returns_fewer_than_30_when_log_is_short(self):
+        lines = ["only one line"]
+        api_mock = MagicMock()
+        api_mock.kernels_output.side_effect = self._fake_kernels_output(lines)
+        with patch.object(kaggle_auto, "_get_api", return_value=(api_mock, "u/k")):
+            result = kaggle_auto.fetch_log("u/k")
+        self.assertEqual(result, lines)
+
+
+class TestKaggleGetLogEndpoint(unittest.TestCase):
+    """GET /render/kaggle/log?kernel_ref=..."""
+
+    def test_returns_lines_from_fetch_log(self):
+        expected = ["[10:00:00] loading model", "[10:04:12] done: 1 of 1 shots"]
+        with patch.object(kaggle_auto, "fetch_log", return_value=expected):
+            resp = client.get("/render/kaggle/log?kernel_ref=user%2Fkernel")
+        self.assertEqual(resp.status_code, 200)
+        body = resp.json()
+        self.assertIn("lines", body)
+        self.assertEqual(body["lines"], expected)
+
+    def test_returns_empty_list_when_unavailable(self):
+        with patch.object(kaggle_auto, "fetch_log", return_value=[]):
+            resp = client.get("/render/kaggle/log?kernel_ref=user%2Fkernel")
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.json()["lines"], [])
+
+
 if __name__ == "__main__":
     unittest.main()
