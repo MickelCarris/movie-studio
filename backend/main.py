@@ -2013,12 +2013,21 @@ def _run_render_import(zip_path: Path, work: Path, ffprobe_path: Path, ffmpeg_pa
             status_code=422,
             detail="None of the rendered shots could be imported.",
         )
+    log_file = zip_path.parent / "render_log.txt"
+    run_log_lines: list[str] = []
+    if log_file.exists():
+        try:
+            raw = log_file.read_text(encoding="utf-8", errors="replace").splitlines()
+            run_log_lines = raw[-30:]
+        except OSError:
+            pass
     return {
         "title": manifest.get("title"),
         "dry_run": bool(manifest.get("dry_run")),
         "imported": [asset.model_dump(mode="json") for asset in imported],
         "skipped": skipped,
         "warnings": warnings,
+        "run_log_lines": run_log_lines,
     }
 
 
@@ -2067,6 +2076,13 @@ async def kaggle_import_local(request: KaggleLocalImportRequest):
         ) from None
     finally:
         shutil.rmtree(work, ignore_errors=True)
+
+
+@app.get("/render/kaggle/log")
+async def kaggle_get_log(kernel_ref: str):
+    """Return last 30 lines of render_log.txt from kernel output. Best-effort."""
+    lines = kaggle_auto.fetch_log(kernel_ref)
+    return {"lines": lines}
 
 
 @app.get("/media", response_model=list[MediaAsset])

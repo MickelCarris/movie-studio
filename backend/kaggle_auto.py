@@ -463,7 +463,13 @@ def fetch_output(
             raise ValueError(f"Could not download Kaggle output: {exc}") from None
 
         # The output directory contains the downloaded files.
-        for candidate in sorted(Path(tmp).iterdir()):
+        tmp_path = Path(tmp)
+        # Copy render_log.txt alongside the zip for the caller to surface.
+        log_src = tmp_path / "render_log.txt"
+        if log_src.exists():
+            shutil.copy2(log_src, dest_dir / "render_log.txt")
+
+        for candidate in sorted(tmp_path.iterdir()):
             if candidate.suffix.lower() == ".zip":
                 dest = dest_dir / candidate.name
                 dest.parent.mkdir(parents=True, exist_ok=True)
@@ -476,6 +482,28 @@ def fetch_output(
         f"No .zip file found in Kaggle output for {kernel_ref!r}. "
         "Make sure the render finished and produced movie_studio_render_output.zip."
     )
+
+
+def fetch_log(kernel_ref: str) -> list[str]:
+    """Download kernel output and return last 30 lines of render_log.txt.
+
+    Returns an empty list if the log file is unavailable or any error occurs.
+    Used for best-effort log display after a render completes or errors.
+    """
+    try:
+        api, _ = _get_api()
+    except Exception:
+        return []
+    with tempfile.TemporaryDirectory() as tmp:
+        try:
+            api.kernels_output(kernel=kernel_ref, path=tmp, quiet=True, force=True)
+        except Exception:
+            return []
+        log_file = Path(tmp) / "render_log.txt"
+        if not log_file.exists():
+            return []
+        lines = log_file.read_text(encoding="utf-8", errors="replace").splitlines()
+        return lines[-30:]
 
 
 # ---------------------------------------------------------------------------

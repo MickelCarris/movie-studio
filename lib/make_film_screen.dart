@@ -202,6 +202,9 @@ class MakeFilmScreen extends StatefulWidget {
     this.status = MakeFilmStatus.empty,
     @visibleForTesting this.testKaggleQueuedSince,
     @visibleForTesting this.testKagglePushedAt,
+    @visibleForTesting this.testKaggleRunningSince,
+    @visibleForTesting this.testKaggleState,
+    @visibleForTesting this.testKaggleRunLog,
   });
 
   final MakeFilmNav nav;
@@ -214,6 +217,18 @@ class MakeFilmScreen extends StatefulWidget {
   /// Override pushed_at for widget tests (import-from-downloads button).
   @visibleForTesting
   final String? testKagglePushedAt;
+
+  /// Override _kaggleRunningSince for widget tests (running notice / stage row).
+  @visibleForTesting
+  final DateTime? testKaggleRunningSince;
+
+  /// Override _kaggleState for widget tests.
+  @visibleForTesting
+  final String? testKaggleState;
+
+  /// Override _kaggleRunLog for widget tests (run log box).
+  @visibleForTesting
+  final List<String>? testKaggleRunLog;
 
   @override
   State<MakeFilmScreen> createState() => _MakeFilmScreenState();
@@ -294,6 +309,21 @@ class _MakeFilmScreenState extends State<MakeFilmScreen> {
 
   Timer? _kagglePollTimer;
 
+  /// When the kernel first entered 'running' state (confirmed by API).
+  DateTime? _kaggleRunningSince;
+
+  /// When the kernel reached 'complete' or 'error' state.
+  DateTime? _kaggleFinishedAt;
+
+  /// UTC time of the most recent successful poll.
+  DateTime? _lastPolled;
+
+  /// Last 30 lines of render_log.txt from Kaggle output.
+  List<String>? _kaggleRunLog;
+
+  /// Fires every second to refresh elapsed/countdown display.
+  Timer? _secondTimer;
+
   /// Pre-filled with the saved kernel ref; used by the resume panel.
   late final TextEditingController _resumeRefController = TextEditingController(
     text: widget.status.kaggleKernelRef ?? 'realpersonrp/movie-studio-render',
@@ -322,6 +352,16 @@ class _MakeFilmScreenState extends State<MakeFilmScreen> {
     if (widget.testKagglePushedAt != null) {
       _kagglePushedAt = widget.testKagglePushedAt;
     }
+    if (widget.testKaggleRunningSince != null) {
+      _kaggleRunningSince = widget.testKaggleRunningSince;
+      _kaggleState = 'running';
+    }
+    if (widget.testKaggleState != null) {
+      _kaggleState = widget.testKaggleState!;
+    }
+    if (widget.testKaggleRunLog != null) {
+      _kaggleRunLog = widget.testKaggleRunLog;
+    }
   }
 
   @override
@@ -343,6 +383,7 @@ class _MakeFilmScreenState extends State<MakeFilmScreen> {
   @override
   void dispose() {
     _kagglePollTimer?.cancel();
+    _secondTimer?.cancel();
     _pasteShotsController.dispose();
     _resumeRefController.dispose();
     super.dispose();
@@ -353,11 +394,16 @@ class _MakeFilmScreenState extends State<MakeFilmScreen> {
     _kagglePollTimer = Timer.periodic(const Duration(seconds: 30), (_) {
       _pollKaggleStatus();
     });
+    _secondTimer ??= Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted) setState(() {});
+    });
   }
 
   void _stopPolling() {
     _kagglePollTimer?.cancel();
     _kagglePollTimer = null;
+    _secondTimer?.cancel();
+    _secondTimer = null;
   }
 
   Future<void> _checkKaggleAuth() async {
@@ -470,10 +516,16 @@ class _MakeFilmScreenState extends State<MakeFilmScreen> {
       final data = jsonDecode(resp.body) as Map<String, dynamic>;
       final newStatus = data['status'] as String? ?? 'queued';
       final message = data['message'] as String? ?? '';
+      final now = DateTime.now().toUtc();
       setState(() {
         _kaggleState = newStatus;
         _kaggleMessage = message.isNotEmpty ? message : null;
         if (newStatus != 'queued') _kaggleQueuedSince = null;
+        if (newStatus == 'running') _kaggleRunningSince ??= now;
+        if (newStatus == 'complete' || newStatus == 'error') {
+          _kaggleFinishedAt = now;
+        }
+        _lastPolled = now;
       });
       widget.nav.onKaggleStateChange?.call(ref, newStatus);
       MovieBrainHub.instance.kaggleStateCallback?.call(ref, newStatus);
@@ -482,9 +534,30 @@ class _MakeFilmScreenState extends State<MakeFilmScreen> {
         await _fetchKaggleShots();
       } else if (newStatus == 'error') {
         _stopPolling();
+        _fetchRunLog();
       }
     } catch (_) {
       // Network errors during polling are silently ignored; next poll will retry.
+    }
+  }
+
+  Future<void> _fetchRunLog() async {
+    final ref = _kaggleKernelRef;
+    if (ref == null) return;
+    try {
+      final resp = await http
+          .get(ApiConfig.kaggleLogUri(ref))
+          .timeout(const Duration(seconds: 60));
+      if (!mounted || resp.statusCode != 200) return;
+      final data = jsonDecode(resp.body) as Map<String, dynamic>;
+      final lines = (data['lines'] as List?)?.cast<String>();
+      if (lines != null && lines.isNotEmpty) {
+        setState(() {
+          _kaggleRunLog = lines;
+        });
+      }
+    } catch (_) {
+      // Best-effort; ignore failures.
     }
   }
 
@@ -525,9 +598,11 @@ class _MakeFilmScreenState extends State<MakeFilmScreen> {
       }
       final data = jsonDecode(resp.body) as Map<String, dynamic>;
       final count = (data['imported'] as List?)?.length ?? 0;
+      final logLines = (data['run_log_lines'] as List?)?.cast<String>();
       setState(() {
         _kaggleState = 'imported';
         _kaggleMessage = '$count clip${count == 1 ? '' : 's'} imported into media library.';
+        if (logLines != null && logLines.isNotEmpty) _kaggleRunLog = logLines;
       });
       widget.nav.onKaggleStateChange?.call(ref, 'imported');
       MovieBrainHub.instance.kaggleStateCallback?.call(ref, 'imported');
@@ -1358,7 +1433,129 @@ class _MakeFilmScreenState extends State<MakeFilmScreen> {
         DateTime.now().toUtc().difference(since) > const Duration(minutes: 10);
   }
 
+  Widget _buildKaggleStageRow({
+    required String label,
+    String? time,
+    required bool confirmed,
+    bool isError = false,
+  }) {
+    final color = !confirmed
+        ? const Color(0xFF44444A)
+        : isError
+            ? Colors.redAccent
+            : const Color(0xFF66BB6A);
+    final icon = !confirmed
+        ? Icons.radio_button_unchecked
+        : isError
+            ? Icons.error_outline
+            : Icons.check_circle_outline;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Row(
+        children: [
+          Icon(icon, size: 12, color: color),
+          const SizedBox(width: 6),
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: 10,
+              color: color,
+              fontWeight: FontWeight.w500,
+            ),
+          ),
+          if (time != null) ...[
+            const SizedBox(width: 6),
+            Text(time, style: TextStyle(fontSize: 10, color: color)),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildRunLogView() {
+    final lines = _kaggleRunLog;
+    if (lines == null || lines.isEmpty) return const SizedBox.shrink();
+    final text = lines.join('\n');
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            const Text(
+              'Run log (last 30 lines)',
+              style: TextStyle(fontSize: 10, color: _muted),
+            ),
+            const SizedBox(width: 8),
+            _CopyButton(text: text),
+          ],
+        ),
+        const SizedBox(height: 4),
+        Container(
+          key: const Key('runLogBox'),
+          width: double.infinity,
+          constraints: const BoxConstraints(maxHeight: 160),
+          padding: const EdgeInsets.all(6),
+          decoration: BoxDecoration(
+            color: const Color(0xFF0A0A10),
+            border: Border.all(color: _border),
+            borderRadius: BorderRadius.circular(4),
+          ),
+          child: SingleChildScrollView(
+            child: Text(
+              text,
+              style: const TextStyle(
+                fontSize: 9,
+                color: Color(0xFF999AAA),
+                fontFamily: 'monospace',
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
   Widget _kaggleProgressView(String label) {
+    final now = DateTime.now().toUtc();
+    final pushedAt = _kagglePushedAt != null
+        ? DateTime.tryParse(_kagglePushedAt!)
+        : null;
+    final runningSince = _kaggleRunningSince;
+    final finishedAt = _kaggleFinishedAt;
+    final isRunning = _kaggleState == 'running';
+    final isError = _kaggleState == 'error';
+
+    String fmtT(DateTime? dt) {
+      if (dt == null) return '—';
+      final local = dt.toLocal();
+      return '${local.hour.toString().padLeft(2, '0')}:${local.minute.toString().padLeft(2, '0')}';
+    }
+
+    final shotCount = _effectiveShotList.length;
+    final totalEstMin = 4 + 13 * (shotCount > 0 ? shotCount : 1);
+
+    String elapsedStr = '';
+    if (pushedAt != null) {
+      final elapsed = now.difference(pushedAt);
+      elapsedStr = '${elapsed.inMinutes}m ${elapsed.inSeconds % 60}s elapsed';
+    }
+
+    String remainingStr = '';
+    if (runningSince != null) {
+      final runningFor = now.difference(runningSince);
+      final rem = Duration(minutes: totalEstMin) - runningFor;
+      remainingStr = rem.isNegative
+          ? 'any moment now'
+          : '~${rem.inMinutes + 1} min remaining';
+    }
+
+    String countdownStr = '';
+    if (_lastPolled != null) {
+      final secAgo = now.difference(_lastPolled!).inSeconds.clamp(0, 999);
+      final secToNext = (30 - secAgo).clamp(0, 30);
+      countdownStr = 'Last checked ${secAgo}s ago · next in ${secToNext}s';
+    }
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -1370,11 +1567,96 @@ class _MakeFilmScreenState extends State<MakeFilmScreen> {
             style: const TextStyle(fontSize: 10, color: Color(0xFF5A4FCF)),
           ),
         ],
-        if (_kaggleMessage != null && _kaggleMessage!.isNotEmpty) ...[
+        const SizedBox(height: 8),
+        // ── Stage timeline ──────────────────────────────────────────────────
+        _buildKaggleStageRow(
+          label: 'Pushed',
+          time: pushedAt != null ? fmtT(pushedAt.toLocal()) : null,
+          confirmed: pushedAt != null,
+        ),
+        _buildKaggleStageRow(
+          label: 'Queued',
+          time: _kaggleQueuedSince != null ? fmtT(_kaggleQueuedSince) : null,
+          confirmed: _kaggleQueuedSince != null,
+        ),
+        _buildKaggleStageRow(
+          label: 'Running',
+          time: runningSince != null ? fmtT(runningSince) : null,
+          confirmed: runningSince != null,
+        ),
+        _buildKaggleStageRow(
+          label: isError ? 'Error' : 'Finished',
+          time: finishedAt != null ? fmtT(finishedAt) : null,
+          confirmed: finishedAt != null,
+          isError: isError,
+        ),
+        const SizedBox(height: 8),
+        // ── Elapsed + estimate ───────────────────────────────────────────────
+        if (elapsedStr.isNotEmpty)
+          Text(elapsedStr, style: const TextStyle(fontSize: 10, color: _muted)),
+        if (runningSince != null) ...[
           const SizedBox(height: 2),
-          Text(_kaggleMessage!, style: const TextStyle(fontSize: 10, color: _muted)),
+          Text(
+            'estimate: $totalEstMin min total · $remainingStr',
+            style: const TextStyle(fontSize: 10, color: _muted),
+          ),
+        ] else if (pushedAt != null) ...[
+          const SizedBox(height: 2),
+          Text(
+            'estimate: ~$totalEstMin min total ($shotCount shot${shotCount == 1 ? '' : 's'})',
+            style: const TextStyle(fontSize: 10, color: _muted),
+          ),
         ],
-        // Slow-queue banner: shown after 10 min without leaving 'queued'.
+        if (countdownStr.isNotEmpty) ...[
+          const SizedBox(height: 2),
+          Text(
+            countdownStr,
+            key: const Key('countdownText'),
+            style: const TextStyle(fontSize: 10, color: Color(0xFF44446A)),
+          ),
+        ],
+        // ── Running notice ───────────────────────────────────────────────────
+        if (isRunning) ...[
+          const SizedBox(height: 8),
+          Container(
+            key: const Key('runningNoticeBox'),
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              color: const Color(0xFF0A1A0A),
+              border: Border.all(color: const Color(0xFF1A4A1A)),
+              borderRadius: BorderRadius.circular(6),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Kaggle gives no live progress to apps.',
+                  style: TextStyle(fontSize: 10, color: Color(0xFF66BB6A)),
+                ),
+                const SizedBox(height: 4),
+                TextButton.icon(
+                  key: const Key('watchLiveLogBtn'),
+                  icon: const Icon(Icons.open_in_new, size: 12),
+                  label: const Text(
+                    'Watch live log on Kaggle',
+                    style: TextStyle(fontSize: 10),
+                  ),
+                  onPressed: () => launchUrl(
+                    Uri.parse(_kaggleEditUrl),
+                    mode: LaunchMode.externalApplication,
+                  ),
+                  style: TextButton.styleFrom(
+                    foregroundColor: const Color(0xFF66BB6A),
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                    minimumSize: Size.zero,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+        // ── Slow-queue banner (Stage B — keep) ──────────────────────────────
         if (_kaggleQueueSlow) ...[
           const SizedBox(height: 10),
           Container(
@@ -1486,6 +1768,10 @@ class _MakeFilmScreenState extends State<MakeFilmScreen> {
         const SizedBox(height: 4),
         const Text('Open the Media Library to see them.',
             style: TextStyle(fontSize: 10, color: _muted)),
+        if (_kaggleRunLog != null && _kaggleRunLog!.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          _buildRunLogView(),
+        ],
       ],
     );
   }
@@ -1557,6 +1843,10 @@ class _MakeFilmScreenState extends State<MakeFilmScreen> {
             ],
           ],
         ),
+        if (_kaggleRunLog != null && _kaggleRunLog!.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          _buildRunLogView(),
+        ],
       ],
     );
   }
