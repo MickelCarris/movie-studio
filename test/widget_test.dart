@@ -6,14 +6,15 @@ void main() {
     await tester.pumpWidget(const MovieStudioApp());
     await tester.pumpAndSettle();
 
-    // The workspace toolbar always shows all modules; Blender and VFX are new screens.
-    expect(find.text('Blender'), findsOneWidget);
-    expect(find.text('VFX'), findsOneWidget);
-    expect(find.text('Characters'), findsWidgets);
+    // The workspace icon rail always shows Blender, VFX and Characters as tooltips.
+    expect(find.byTooltip('Blender'), findsOneWidget);
+    expect(find.byTooltip('VFX'), findsOneWidget);
+    expect(find.byTooltip('Characters'), findsOneWidget);
 
-    // Navigate to the Dashboard workspace.
-    // index 0 = top menu-bar button; index 1 = toolbar tab.
-    await tester.tap(find.text('Dashboard').at(1));
+    // Navigate to the Dashboard workspace via the menu bar button.
+    await tester.tap(find.text('Dashboard'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Project Overview'));
     // pump() rather than pumpAndSettle(): DashboardWorkspace shows an
     // indeterminate LinearProgressIndicator while loading projects, which
     // would cause pumpAndSettle to time out.
@@ -33,9 +34,8 @@ void main() {
     await tester.pumpWidget(const MovieStudioApp());
     await tester.pumpAndSettle();
 
-    // Navigate to the Story workspace via the toolbar tab.
-    // index 0 = top menu-bar button; index 1 = toolbar tab.
-    await tester.tap(find.text('Story').at(1));
+    // Navigate to the Story workspace via the icon rail tooltip.
+    await tester.tap(find.byTooltip('Story'));
     await tester.pumpAndSettle();
     expect(find.text('STORY SETUP'), findsOneWidget);
     expect(tester.takeException(), isNull);

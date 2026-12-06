@@ -5056,16 +5056,19 @@ class _MediaAssetCardState extends State<_MediaAssetCard> {
                                     tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                                   ),
                                 )
-                              : FilledButton.icon(
-                                  onPressed: widget.onAdd,
-                                  icon: const Icon(Icons.add, size: 13),
-                                  label: const Text('Add to Timeline',
-                                      style: TextStyle(fontSize: 11)),
-                                  style: FilledButton.styleFrom(
-                                    padding: const EdgeInsets.symmetric(vertical: 4),
-                                    minimumSize: const Size(0, 28),
-                                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                                    backgroundColor: cs.primary.withValues(alpha: 0.85),
+                              : Tooltip(
+                                  message: 'Add to sequence',
+                                  child: FilledButton.icon(
+                                    onPressed: widget.onAdd,
+                                    icon: const Icon(Icons.add, size: 13),
+                                    label: const Text('Add to Timeline',
+                                        style: TextStyle(fontSize: 11)),
+                                    style: FilledButton.styleFrom(
+                                      padding: const EdgeInsets.symmetric(vertical: 4),
+                                      minimumSize: const Size(0, 28),
+                                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                      backgroundColor: cs.primary.withValues(alpha: 0.85),
+                                    ),
                                   ),
                                 ),
                         ),
@@ -5109,7 +5112,7 @@ class _EmptyLibrary extends StatelessWidget {
                 color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.6)),
             const SizedBox(height: 16),
             Text(
-              'No videos yet',
+              'No videos imported yet',
               style: TextStyle(
                 fontSize: 18,
                 fontWeight: FontWeight.bold,
