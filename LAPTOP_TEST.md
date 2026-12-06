@@ -634,3 +634,51 @@ With Ollama running (`ollama serve`), type the same instruction. The AI should r
 - Whether the exported video showed the zoom / pan correctly (step 4).
 - Whether the keyword fallback fired (step 5).
 - Whether Ollama returned add_still (step 6).
+
+---
+
+# Laptop test: voice synthesis, Kaggle banner, file menu fixes (integration branch, 2026-12-06)
+
+Branch: `integration`. All built in the cloud. Laptop has real Edge-TTS (needs internet for first synthesis).
+
+## 1. Install edge-tts (1 min)
+
+```powershell
+cd D:\movie_studio\backend
+pip install "edge-tts>=6.1,<7"
+```
+
+## 2. Backend tests (3 min)
+
+```powershell
+cd D:\movie_studio
+python -m unittest discover -s backend -p "test*.py"
+```
+
+**Expect: 15 more tests than before (test_voice.py), all pass.** Voice tests are fully mocked — no network.
+
+## 3. Voice Synthesis UI (2 min)
+
+1. Start backend: `cd D:\movie_studio\backend && python -m uvicorn main:app`
+2. Open app: `flutter run -d chrome`
+3. Click **Audio** tab → **Voice Synthesis** sub-tab
+4. Check: orange TEST/unofficial warning banner visible
+5. Select "Tamil — Female (Pallavi)", type "வணக்கம்", click Generate
+6. Expect: MP3 download link appears (takes ~2–5s, needs internet)
+
+## 4. File menu (1 min)
+
+- File → Import Media → Media screen opens + file picker fires
+- File → Import Audio → Audio screen opens + file picker fires
+- File → Export Movie → Editor screen opens
+- Help → Keyboard Shortcuts → shortcuts dialog opens
+- Help → About → about dialog opens
+
+## 5. Kaggle status banner (requires active render)
+
+If a Kaggle render is running (kernel pushed from Make Film step 4):
+- A slim coloured banner should appear below the tab bar on every screen
+- Tap it → navigates to Make Film screen
+- × button dismisses it
+- Status updates every 30s poll (queued=grey, running=green spinner, error=red)
+

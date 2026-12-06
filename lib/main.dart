@@ -1071,7 +1071,7 @@ class _StudioShellState extends State<StudioShell> {
   void _openScriptEditor() { _switchModule(WorkspaceModule.story); }
   void _openShotList() { _switchModule(WorkspaceModule.makeFilm); }
   void _openCastList() { _switchModule(WorkspaceModule.characters); }
-  void _openStoryboard() {}
+  void _openStoryboard() { _switchModule(WorkspaceModule.makeFilm); }
   void _focusTimeline() {}
   void _focusPreview() {}
   void _trimMode() {}
@@ -1079,9 +1079,9 @@ class _StudioShellState extends State<StudioShell> {
   void _selectionTool() {}
   void _openMixer() { _switchModule(WorkspaceModule.audio); }
   void _openVoiceover() { _switchModule(WorkspaceModule.audio); }
-  void _openTransitions() {}
-  void _openColorGrading() {}
-  void _openTitles() {}
+  void _openTransitions() { _switchModule(WorkspaceModule.editor); }
+  void _openColorGrading() { _switchModule(WorkspaceModule.editor); }
+  void _openTitles() { _switchModule(WorkspaceModule.editor); }
   void _toggleMovieBrain() => _switchModule(WorkspaceModule.movieBrain);
   void _autoEdit() {}
   void _analyzeMedia() {}
@@ -1093,9 +1093,44 @@ class _StudioShellState extends State<StudioShell> {
   void _zoomOut() {}
   void _fitToWindow() {}
   void _toggleFullscreen() {}
-  void _openDocs() {}
-  void _openShortcuts() {}
-  void _showAbout() {}
+  void _openDocs() {
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+      const SnackBar(content: Text('Docs coming soon — check the GitHub README.'), duration: Duration(seconds: 3)),
+    );
+  }
+  void _openShortcuts() {
+    showDialog<void>(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: const Text('Keyboard shortcuts'),
+        content: const SingleChildScrollView(
+          child: SelectableText(
+            'Ctrl+Z  — Undo\n'
+            'Ctrl+Y  — Redo\n'
+            'Ctrl+S  — Save project\n'
+            'Space   — Play/pause preview\n'
+            'Delete  — Remove selected clip\n'
+            'Ctrl+N  — New project\n'
+            'Ctrl+O  — Open project',
+          ),
+        ),
+        actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Close'))],
+      ),
+    );
+  }
+  void _showAbout() {
+    showAboutDialog(
+      context: context,
+      applicationName: 'AI Movie Studio',
+      applicationVersion: '1.0.0-beta',
+      applicationLegalese: '© 2026 Karthik\nPowered by Flutter, FFmpeg, Ollama, whisper.cpp\nEdge TTS — TEST only, unofficial API',
+      children: const [
+        SizedBox(height: 8),
+        Text('Free AI-powered movie making. No paid services required (except optional Kaggle GPU for video generation).',
+          style: TextStyle(fontSize: 12)),
+      ],
+    );
+  }
   void _undo() {}
   void _redo() {}
   void _cut() {}
