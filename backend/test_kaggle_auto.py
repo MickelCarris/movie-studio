@@ -20,9 +20,11 @@ from unittest.mock import MagicMock, patch
 try:
     from . import kaggle_auto
     from .main import app
+    _MPFX = "backend.main"
 except ImportError:
     import kaggle_auto
     from main import app
+    _MPFX = "main"
 
 from fastapi.testclient import TestClient
 
@@ -274,7 +276,7 @@ class TestKaggleAuthEndpoint(unittest.TestCase):
             "found": True, "method": "KAGGLE_API_TOKEN env var",
             "username": "alice", "kaggle_version": "1.6.0",
         }
-        with patch("main.kaggle_auto.check_auth", return_value=result):
+        with patch(f"{_MPFX}.kaggle_auto.check_auth", return_value=result):
             resp = client.get("/render/kaggle/auth")
         self.assertEqual(resp.status_code, 200)
         data = resp.json()
@@ -287,7 +289,7 @@ class TestKaggleAuthEndpoint(unittest.TestCase):
             "instructions": "Set KAGGLE_API_TOKEN.",
             "kaggle_version": "1.6.0",
         }
-        with patch("main.kaggle_auto.check_auth", return_value=result):
+        with patch(f"{_MPFX}.kaggle_auto.check_auth", return_value=result):
             resp = client.get("/render/kaggle/auth")
         self.assertEqual(resp.status_code, 200)
         data = resp.json()
@@ -312,7 +314,7 @@ class TestKaggleStartEndpoint(unittest.TestCase):
     }
 
     def test_start_success(self):
-        with patch("main.kaggle_auto.push_kernel",
+        with patch(f"{_MPFX}.kaggle_auto.push_kernel",
                    return_value=("alice/movie-studio-render", "2026-12-06T10:00:00Z")):
             resp = client.post("/render/kaggle/start", json=self._start_body)
         self.assertEqual(resp.status_code, 201)
@@ -323,7 +325,7 @@ class TestKaggleStartEndpoint(unittest.TestCase):
 
     def test_start_returns_pushed_at(self):
         """POST /render/kaggle/start must return pushed_at so the client can detect stale output."""
-        with patch("main.kaggle_auto.push_kernel",
+        with patch(f"{_MPFX}.kaggle_auto.push_kernel",
                    return_value=("alice/movie-studio-render", "2026-12-06T10:00:00Z")):
             resp = client.post("/render/kaggle/start", json=self._start_body)
         self.assertEqual(resp.status_code, 201)
@@ -332,7 +334,7 @@ class TestKaggleStartEndpoint(unittest.TestCase):
         self.assertEqual(data["pushed_at"], "2026-12-06T10:00:00Z")
 
     def test_start_kaggle_error_surfaced(self):
-        with patch("main.kaggle_auto.push_kernel", side_effect=ValueError("phone verification required")):
+        with patch(f"{_MPFX}.kaggle_auto.push_kernel", side_effect=ValueError("phone verification required")):
             resp = client.post("/render/kaggle/start", json=self._start_body)
         self.assertEqual(resp.status_code, 422)
         self.assertIn("phone", resp.json()["detail"].lower())
@@ -346,7 +348,7 @@ class TestKaggleStartEndpoint(unittest.TestCase):
 class TestKaggleStatusEndpoint(unittest.TestCase):
 
     def test_status_running(self):
-        with patch("main.kaggle_auto.get_status", return_value={
+        with patch(f"{_MPFX}.kaggle_auto.get_status", return_value={
             "status": "running", "message": "", "shots_done": None, "shots_total": None,
         }):
             resp = client.get("/render/kaggle/status?kernel_ref=alice/movie-studio-render")
@@ -354,7 +356,7 @@ class TestKaggleStatusEndpoint(unittest.TestCase):
         self.assertEqual(resp.json()["status"], "running")
 
     def test_status_complete(self):
-        with patch("main.kaggle_auto.get_status", return_value={
+        with patch(f"{_MPFX}.kaggle_auto.get_status", return_value={
             "status": "complete", "message": "", "shots_done": None, "shots_total": None,
         }):
             resp = client.get("/render/kaggle/status?kernel_ref=alice/movie-studio-render")
@@ -366,7 +368,7 @@ class TestKaggleStatusEndpoint(unittest.TestCase):
         self.assertEqual(resp.status_code, 400)
 
     def test_status_error_message(self):
-        with patch("main.kaggle_auto.get_status", return_value={
+        with patch(f"{_MPFX}.kaggle_auto.get_status", return_value={
             "status": "error",
             "message": "No GPU available.",
             "shots_done": None,
@@ -393,7 +395,7 @@ class TestKaggleFetchEndpoint(unittest.TestCase):
         old = os.environ.pop("FFPROBE_PATH", None)
         old_ff = os.environ.pop("FFMPEG_PATH", None)
         try:
-            with patch("main.kaggle_auto.fetch_output", return_value=MagicMock()):
+            with patch(f"{_MPFX}.kaggle_auto.fetch_output", return_value=MagicMock()):
                 resp = client.post("/render/kaggle/fetch", json={"kernel_ref": "alice/movie-studio-render"})
             self.assertEqual(resp.status_code, 503)
         finally:
@@ -405,8 +407,8 @@ class TestKaggleFetchEndpoint(unittest.TestCase):
     def test_fetch_kaggle_error_surfaced(self):
         """ValueError from fetch_output becomes 422."""
         with (
-            patch("main._media_engine_path", return_value=Path("/usr/bin/ffprobe")),
-            patch("main.kaggle_auto.fetch_output", side_effect=ValueError("No .zip in output")),
+            patch(f"{_MPFX}._media_engine_path", return_value=Path("/usr/bin/ffprobe")),
+            patch(f"{_MPFX}.kaggle_auto.fetch_output", side_effect=ValueError("No .zip in output")),
         ):
             resp = client.post("/render/kaggle/fetch", json={"kernel_ref": "alice/movie-studio-render"})
         self.assertEqual(resp.status_code, 422)
@@ -556,8 +558,8 @@ class TestKaggleFetchStaleEndpoint(unittest.TestCase):
             return dest
 
         with (
-            patch("main._media_engine_path", return_value=Path("/usr/bin/ffprobe")),
-            patch("main.kaggle_auto.fetch_output", side_effect=_side_effect),
+            patch(f"{_MPFX}._media_engine_path", return_value=Path("/usr/bin/ffprobe")),
+            patch(f"{_MPFX}.kaggle_auto.fetch_output", side_effect=_side_effect),
         ):
             resp = client.post(
                 "/render/kaggle/fetch",
@@ -572,8 +574,8 @@ class TestKaggleFetchStaleEndpoint(unittest.TestCase):
     def test_fetch_without_pushed_at_accepts_any_zip(self):
         """When pushed_at is omitted, no staleness check runs and import succeeds."""
         with (
-            patch("main._media_engine_path", return_value=Path("/usr/bin/ffprobe")),
-            patch("main.kaggle_auto.fetch_output",
+            patch(f"{_MPFX}._media_engine_path", return_value=Path("/usr/bin/ffprobe")),
+            patch(f"{_MPFX}.kaggle_auto.fetch_output",
                   side_effect=ValueError("No .zip in output")),
         ):
             resp = client.post(
@@ -727,15 +729,8 @@ class TestKaggleLocalImportEndpoint(unittest.TestCase):
     """POST /render/kaggle/import-local."""
 
     def _patch_engines(self):
-        # Patch via the module that imports it; works whether run as
-        # 'backend.test_kaggle_auto' or standalone 'test_kaggle_auto'.
-        try:
-            import backend.main as _m  # noqa: PLC0415
-            target = "backend.main._media_engine_path"
-        except ImportError:
-            target = "main._media_engine_path"
         return patch(
-            target,
+            f"{_MPFX}._media_engine_path",
             side_effect=lambda k: "/usr/bin/ffprobe" if "PROBE" in k else "/usr/bin/ffmpeg",
         )
 

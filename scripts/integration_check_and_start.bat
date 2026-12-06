@@ -1,5 +1,7 @@
 @echo off
 REM Integration branch: run only the merged features' tests, then start backend + app.
+REM Tests MUST run via discover -s backend: the Kaggle mocks patch top-level module names;
+REM "backend.test_x" style bypasses them and calls the REAL Kaggle API.
 REM Output goes to reports\integration_check.log so Claude can read it.
 cd /d D:\movie_studio
 set LOG=D:\movie_studio\reports\integration_check.log
@@ -9,7 +11,11 @@ git log --oneline -1 >> "%LOG%" 2>&1
 
 echo [1/4] Backend tests (brain, music pack, still motion, kaggle auto, main)...
 echo === BACKEND TESTS >> "%LOG%"
-python -m unittest backend.test_brain backend.test_music_pack backend.test_still_motion backend.test_kaggle_auto backend.test_main >> "%LOG%" 2>&1
+python -m unittest discover -s backend -p "test_brain.py" >> "%LOG%" 2>&1
+python -m unittest discover -s backend -p "test_music_pack.py" >> "%LOG%" 2>&1
+python -m unittest discover -s backend -p "test_still_motion.py" >> "%LOG%" 2>&1
+python -m unittest discover -s backend -p "test_kaggle_auto.py" >> "%LOG%" 2>&1
+python -m unittest discover -s backend -p "test_main.py" >> "%LOG%" 2>&1
 echo backend exit code %ERRORLEVEL% >> "%LOG%"
 
 echo [2/4] Flutter tests (still motion, make film stage A + slow queue, movie brain)...
