@@ -4,7 +4,7 @@ on:
   push:
     branches: [feature/storyforge-pipeline, master]
     paths: ['storyforge/mobile/**']
-  workflow_dispatch:   # manual trigger button in Actions tab
+  workflow_dispatch:
 
 jobs:
   build:
@@ -19,9 +19,17 @@ jobs:
 
       - uses: subosito/flutter-action@v2
         with:
-          flutter-version: '3.50.1'
+          flutter-version: '3.24.0'
           channel: stable
           cache: true
+
+      - name: Create Flutter project scaffold
+        working-directory: storyforge/mobile
+        run: |
+          flutter create --platforms=android --org com.storyforge . --project-name storyforge_ai
+          # Overwrite generated lib/main.dart with our version
+          # (flutter create overwrites lib/main.dart — restore ours)
+          git checkout -- lib/main.dart lib/ pubspec.yaml 2>/dev/null || true
 
       - name: Flutter pub get
         working-directory: storyforge/mobile
