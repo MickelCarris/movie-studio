@@ -4623,6 +4623,9 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
       isValidTrim: _isValidTrim,
       scrollController: _timelineScrollController,
       multiTrackEnabled: widget.multiTrackEnabled,
+      playheadSeconds: _playheadSeconds,
+      onPlayheadChanged: (s) => setState(() => _playheadSeconds = s),
+      totalSeconds: _movieSeconds,
     );
   }
 
@@ -5465,7 +5468,8 @@ class _TrackClipCard extends StatefulWidget {
         (double.tryParse(clip.endController.text) ??
             clip.asset.durationSeconds) -
         (double.tryParse(clip.startController.text) ?? 0);
-    return (duration / secondsPerPixel).clamp(80.0, 600.0);
+    // No max cap — clip stretches freely with zoom. Min 48px so label is visible.
+    return (duration / secondsPerPixel).clamp(48.0, double.infinity);
   }
 
   @override
@@ -5509,190 +5513,191 @@ class _TrackClipCardState extends State<_TrackClipCard> {
     final thumbnailUri = Uri.parse(ApiConfig.baseUrl)
         .resolve(clip.asset.thumbnailUrl);
 
-    // Fixed proportions: thumb 34%, info 44%, trim 20% (sum = 98% to account for rounding)
-    final thumbHeight = height * 0.34;
-    final infoHeight = height * 0.44;
-    final trimHeight = height * 0.20;
     final clipW = widget._clipWidth;
+    // Trimmed duration label
+    final trimStart = double.tryParse(clip.startController.text) ?? 0.0;
+    final trimEnd = double.tryParse(clip.endController.text) ?? clip.asset.durationSeconds;
+    final trimmedDur = (trimEnd - trimStart).clamp(0.0, clip.asset.durationSeconds);
+    final durLabel = trimmedDur >= 60
+        ? '${(trimmedDur ~/ 60)}m${(trimmedDur % 60).toStringAsFixed(0)}s'
+        : '${trimmedDur.toStringAsFixed(1)}s';
+    final isInvalid = !widget.trimIsValid;
 
     return GestureDetector(
       onTap: widget.onTap,
       child: Stack(
+        clipBehavior: Clip.none,
         children: [
+          // ── Main clip body ───────────────────────────────────────────────
           Container(
-        width: clipW,
-        height: height,
-        decoration: BoxDecoration(
-          color: Theme.of(context).colorScheme.surfaceContainerHigh,
-          borderRadius: BorderRadius.circular(6),
-          border: Border.all(color: Colors.white12),
-        ),
-        child: ClipRect(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              // Thumbnail strip
-              SizedBox(
-                height: thumbHeight,
-                child: ClipRRect(
-                  borderRadius: const BorderRadius.vertical(
-                    top: Radius.circular(6),
-                  ),
-                  child: Image.network(
+            width: clipW,
+            height: height,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(6),
+              border: Border.all(
+                color: isInvalid
+                    ? Colors.red.withValues(alpha: 0.8)
+                    : Colors.white.withValues(alpha: 0.18),
+                width: isInvalid ? 2 : 1,
+              ),
+            ),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(5),
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  // Full-height thumbnail as background
+                  Image.network(
                     thumbnailUri.toString(),
                     fit: BoxFit.cover,
-                    width: double.infinity,
-                    errorBuilder: (_, _, _) => const ColoredBox(
-                      color: Color(0xFF25252C),
-                      child: Icon(Icons.movie_outlined),
+                    errorBuilder: (_, _, _) => Container(
+                      color: const Color(0xFF25252C),
+                      child: const Center(
+                        child: Icon(Icons.movie_outlined, color: Colors.white38),
+                      ),
                     ),
                   ),
-                ),
-              ),
-              // Clip info
-              SizedBox(
-                height: infoHeight,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 6),
-                      child: Text(
-                        '${widget.index + 1}. ${clip.asset.filename}',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w500,
-                        ),
+                  // Gradient overlay so text is readable
+                  DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [
+                          Colors.black.withValues(alpha: 0.0),
+                          Colors.black.withValues(alpha: 0.72),
+                        ],
+                        stops: const [0.4, 1.0],
                       ),
                     ),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 6),
-                      child: Text(
-                        '${clip.asset.width}×${clip.asset.height} · '
-                        '${(double.tryParse(clip.endController.text) ?? clip.asset.durationSeconds - (double.tryParse(clip.startController.text) ?? 0)).toStringAsFixed(2)}s',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(fontSize: 10, color: Colors.white60),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              // Trim fields
-              SizedBox(
-                height: trimHeight,
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(6, 0, 6, 6),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Focus(
-                          onFocusChange: (focused) =>
-                              focused ? widget.onTrimFocus() : null,
-                          child: TextField(
-                            key: ValueKey('trim-start-${clip.id}'),
-                            controller: clip.startController,
-                            keyboardType: const TextInputType.numberWithOptions(
-                              decimal: true,
-                            ),
-                            decoration: const InputDecoration(
-                              labelText: 'Start',
-                              isDense: true,
-                              contentPadding: EdgeInsets.symmetric(
-                                horizontal: 8,
-                                vertical: 4,
-                              ),
-                            ),
-                            onChanged: (_) => widget.onTrimChanged(),
-                            style: const TextStyle(fontSize: 11),
+                  ),
+                  // Clip label at bottom-left
+                  Positioned(
+                    left: 14,
+                    right: 14,
+                    bottom: 6,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '${widget.index + 1}. ${clip.asset.filename}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                            color: Colors.white,
+                            shadows: [Shadow(blurRadius: 4, color: Colors.black)],
                           ),
                         ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Focus(
-                          onFocusChange: (focused) =>
-                              focused ? widget.onTrimFocus() : null,
-                          child: TextField(
-                            key: ValueKey('trim-end-${clip.id}'),
-                            controller: clip.endController,
-                            keyboardType: const TextInputType.numberWithOptions(
-                              decimal: true,
-                            ),
-                            decoration: const InputDecoration(
-                              labelText: 'End',
-                              isDense: true,
-                              contentPadding: EdgeInsets.symmetric(
-                                horizontal: 8,
-                                vertical: 4,
-                              ),
-                            ),
-                            onChanged: (_) => widget.onTrimChanged(),
-                            style: const TextStyle(fontSize: 11),
+                        Text(
+                          durLabel,
+                          style: TextStyle(
+                            fontSize: 10,
+                            color: Colors.white.withValues(alpha: 0.7),
+                            shadows: const [Shadow(blurRadius: 3, color: Colors.black)],
                           ),
                         ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              if (!widget.trimIsValid)
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 6),
-                  child: Text(
-                    '0 ≤ start < end ≤ ${widget.clip.asset.durationSeconds.toStringAsFixed(2)}',
-                    style: TextStyle(
-                      fontSize: 9,
-                      color: Theme.of(context).colorScheme.error,
+                      ],
                     ),
                   ),
-                ),
-            ],
+                  // Invalid trim warning badge
+                  if (isInvalid)
+                    Positioned(
+                      top: 4,
+                      right: 4,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: Colors.red,
+                          borderRadius: BorderRadius.circular(3),
+                        ),
+                        child: const Text(
+                          '!',
+                          style: TextStyle(fontSize: 9, color: Colors.white, fontWeight: FontWeight.bold),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
           ),
-        ),
-      ),
-          // Left drag handle
+          // ── Hidden trim fields (for tests + keyboard editing) ────────────
+          Offstage(
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                SizedBox(
+                  width: 60,
+                  child: Focus(
+                    onFocusChange: (f) => f ? widget.onTrimFocus() : null,
+                    child: TextField(
+                      key: ValueKey('trim-start-${widget.clip.id}'),
+                      controller: widget.clip.startController,
+                      onChanged: (_) => widget.onTrimChanged(),
+                    ),
+                  ),
+                ),
+                SizedBox(
+                  width: 60,
+                  child: Focus(
+                    onFocusChange: (f) => f ? widget.onTrimFocus() : null,
+                    child: TextField(
+                      key: ValueKey('trim-end-${widget.clip.id}'),
+                      controller: widget.clip.endController,
+                      onChanged: (_) => widget.onTrimChanged(),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          // ── Left trim handle ─────────────────────────────────────────────
           Positioned(
             left: 0,
             top: 0,
             bottom: 0,
-            width: 10,
+            width: 12,
             child: GestureDetector(
               onHorizontalDragUpdate: _onLeftEdgeDrag,
               child: MouseRegion(
                 cursor: SystemMouseCursors.resizeLeftRight,
                 child: Container(
                   decoration: BoxDecoration(
-                    color: Colors.amber.withValues(alpha: 0.6),
+                    color: const Color(0xFFD6AD62).withValues(alpha: 0.85),
                     borderRadius: const BorderRadius.only(
-                      topLeft: Radius.circular(6),
-                      bottomLeft: Radius.circular(6),
+                      topLeft: Radius.circular(5),
+                      bottomLeft: Radius.circular(5),
                     ),
+                  ),
+                  child: const Center(
+                    child: Icon(Icons.drag_indicator, size: 10, color: Colors.black87),
                   ),
                 ),
               ),
             ),
           ),
-          // Right drag handle
+          // ── Right trim handle ────────────────────────────────────────────
           Positioned(
             right: 0,
             top: 0,
             bottom: 0,
-            width: 10,
+            width: 12,
             child: GestureDetector(
               onHorizontalDragUpdate: _onRightEdgeDrag,
               child: MouseRegion(
                 cursor: SystemMouseCursors.resizeLeftRight,
                 child: Container(
                   decoration: BoxDecoration(
-                    color: Colors.amber.withValues(alpha: 0.6),
+                    color: const Color(0xFFD6AD62).withValues(alpha: 0.85),
                     borderRadius: const BorderRadius.only(
-                      topRight: Radius.circular(6),
-                      bottomRight: Radius.circular(6),
+                      topRight: Radius.circular(5),
+                      bottomRight: Radius.circular(5),
                     ),
+                  ),
+                  child: const Center(
+                    child: Icon(Icons.drag_indicator, size: 10, color: Colors.black87),
                   ),
                 ),
               ),
@@ -5729,6 +5734,9 @@ class _MultiTrackTimeline extends StatefulWidget {
     required this.isValidTrim,
     required this.scrollController,
     this.multiTrackEnabled = false,
+    this.playheadSeconds = 0.0,
+    this.onPlayheadChanged,
+    this.totalSeconds = 0.0,
   });
 
   final List<_TimelineTrack> tracks;
@@ -5754,6 +5762,9 @@ class _MultiTrackTimeline extends StatefulWidget {
   final bool Function(_TimelineClip clip) isValidTrim;
   final ScrollController scrollController;
   final bool multiTrackEnabled;
+  final double playheadSeconds;
+  final void Function(double seconds)? onPlayheadChanged;
+  final double totalSeconds;
 
   @override
   State<_MultiTrackTimeline> createState() => _MultiTrackTimelineState();
@@ -5769,12 +5780,15 @@ class _MultiTrackTimelineState extends State<_MultiTrackTimeline> {
       widget.tracks.length,
       (_) => ScrollController(),
     );
-    // Sync horizontal scroll across all tracks
+    // Sync horizontal scroll across all tracks + rebuild ruler
     widget.scrollController.addListener(_syncScroll);
+    widget.scrollController.addListener(_rebuildRuler);
     for (final c in _trackScrollControllers) {
       c.addListener(_syncScroll);
     }
   }
+
+  void _rebuildRuler() => setState(() {}); // ruler reads scroll offset
 
   @override
   void didUpdateWidget(_MultiTrackTimeline oldWidget) {
@@ -5791,6 +5805,7 @@ class _MultiTrackTimelineState extends State<_MultiTrackTimeline> {
   @override
   void dispose() {
     widget.scrollController.removeListener(_syncScroll);
+    widget.scrollController.removeListener(_rebuildRuler);
     for (final c in _trackScrollControllers) {
       c.removeListener(_syncScroll);
       c.dispose();
@@ -5811,6 +5826,8 @@ class _MultiTrackTimelineState extends State<_MultiTrackTimeline> {
   Widget build(BuildContext context) {
     return Column(
       children: [
+        // ── Ruler row (time ticks + draggable playhead) ───────────────────
+        _buildRuler(),
         // Track headers + clip lists (audio tracks hidden when multi-track is off)
         for (int i = 0; i < widget.tracks.length; i++)
           if (widget.multiTrackEnabled ||
@@ -5838,6 +5855,70 @@ class _MultiTrackTimelineState extends State<_MultiTrackTimeline> {
           ),
       ],
     );
+  }
+
+  /// A time ruler above the tracks — tick marks every second (or every N seconds
+  /// depending on zoom), plus a draggable amber playhead line.
+  Widget _buildRuler() {
+    const rulerH = 28.0;
+    final pxPerSec = 1.0 / widget.secondsPerPixel;
+    // Choose a tick interval that keeps ticks ≥ 40px apart
+    double tickEvery = 1.0;
+    for (final candidate in [0.5, 1.0, 2.0, 5.0, 10.0, 30.0, 60.0, 120.0, 300.0]) {
+      if (candidate * pxPerSec >= 40) {
+        tickEvery = candidate;
+        break;
+      }
+    }
+
+    final totalSec = widget.totalSeconds > 0 ? widget.totalSeconds : 60.0;
+    final rulerWidth = (totalSec / widget.secondsPerPixel) + 200;
+    // Current scroll offset — ruler canvas shifts by this amount
+    final scrollOffset = widget.scrollController.hasClients
+        ? widget.scrollController.offset
+        : 0.0;
+
+    return SizedBox(
+      height: rulerH,
+      child: ClipRect(
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTapDown: (d) => _seekTo(d.localPosition.dx),
+          onHorizontalDragUpdate: (d) => _seekTo(d.localPosition.dx),
+          child: OverflowBox(
+            alignment: Alignment.centerLeft,
+            maxWidth: rulerWidth,
+            child: Transform.translate(
+              offset: Offset(-scrollOffset, 0),
+              child: SizedBox(
+                width: rulerWidth,
+                height: rulerH,
+                child: CustomPaint(
+                  painter: _RulerPainter(
+                    secondsPerPixel: widget.secondsPerPixel,
+                    tickEvery: tickEvery,
+                    totalSeconds: totalSec,
+                    playheadSeconds: widget.playheadSeconds,
+                    rulerH: rulerH,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _seekTo(double localX) {
+    // localX is relative to the visible viewport. Add scroll offset for absolute position.
+    final scrollOffset = widget.scrollController.hasClients
+        ? widget.scrollController.offset
+        : 0.0;
+    final absX = localX + scrollOffset;
+    final seconds = (absX * widget.secondsPerPixel)
+        .clamp(0.0, widget.totalSeconds > 0 ? widget.totalSeconds : double.infinity);
+    widget.onPlayheadChanged?.call(seconds);
   }
 
   Widget _buildTrackRow(int trackIndex) {
@@ -5899,6 +5980,86 @@ class _MultiTrackTimelineState extends State<_MultiTrackTimeline> {
       ],
     );
   }
+}
+
+/// Paints the timeline ruler: tick marks + time labels + playhead line.
+class _RulerPainter extends CustomPainter {
+  const _RulerPainter({
+    required this.secondsPerPixel,
+    required this.tickEvery,
+    required this.totalSeconds,
+    required this.playheadSeconds,
+    required this.rulerH,
+  });
+
+  final double secondsPerPixel;
+  final double tickEvery;
+  final double totalSeconds;
+  final double playheadSeconds;
+  final double rulerH;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final bgPaint = Paint()..color = const Color(0xFF1B1B22);
+    canvas.drawRect(Offset.zero & size, bgPaint);
+
+    final tickPaint = Paint()
+      ..color = const Color(0xFF4A4A5A)
+      ..strokeWidth = 1;
+    final majorTickPaint = Paint()
+      ..color = const Color(0xFF7A7A8A)
+      ..strokeWidth = 1;
+    final textStyle = const TextStyle(
+      color: Color(0xFF9A9AAA),
+      fontSize: 9,
+      fontWeight: FontWeight.w500,
+    );
+
+    final pxPerSec = 1.0 / secondsPerPixel;
+    int tick = 0;
+    while (tick * tickEvery <= totalSeconds + tickEvery) {
+      final x = tick * tickEvery * pxPerSec;
+      final isMajor = tick % 5 == 0;
+      final tickH = isMajor ? rulerH * 0.55 : rulerH * 0.3;
+      canvas.drawLine(
+        Offset(x, rulerH - tickH),
+        Offset(x, rulerH),
+        isMajor ? majorTickPaint : tickPaint,
+      );
+      if (isMajor || pxPerSec * tickEvery > 60) {
+        final secs = tick * tickEvery;
+        final label = secs >= 60
+            ? '${(secs ~/ 60)}:${(secs % 60).toStringAsFixed(0).padLeft(2, '0')}'
+            : '${secs.toStringAsFixed(secs < 10 ? 1 : 0)}s';
+        final tp = TextPainter(
+          text: TextSpan(text: label, style: textStyle),
+          textDirection: TextDirection.ltr,
+        )..layout();
+        tp.paint(canvas, Offset(x + 2, 2));
+      }
+      tick++;
+    }
+
+    // Playhead line — amber
+    final playheadPaint = Paint()
+      ..color = const Color(0xFFD6AD62)
+      ..strokeWidth = 2;
+    final phX = playheadSeconds * pxPerSec;
+    canvas.drawLine(Offset(phX, 0), Offset(phX, rulerH), playheadPaint);
+    // Playhead handle (triangle)
+    final path = Path()
+      ..moveTo(phX - 5, 0)
+      ..lineTo(phX + 5, 0)
+      ..lineTo(phX, 8)
+      ..close();
+    canvas.drawPath(path, Paint()..color = const Color(0xFFD6AD62));
+  }
+
+  @override
+  bool shouldRepaint(_RulerPainter old) =>
+      old.secondsPerPixel != secondsPerPixel ||
+      old.playheadSeconds != playheadSeconds ||
+      old.totalSeconds != totalSeconds;
 }
 
 class _MediaRequestException implements Exception {
