@@ -34,6 +34,7 @@ enum BrainModule {
   voiceover,
   cinematic,
   smartVlog,
+  vfx,
 }
 
 extension BrainModuleName on BrainModule {
@@ -63,6 +64,8 @@ extension BrainModuleName on BrainModule {
         return 'cinematic';
       case BrainModule.smartVlog:
         return 'smartVlog';
+      case BrainModule.vfx:
+        return 'vfx';
     }
   }
 }
@@ -432,6 +435,7 @@ class BrainStep {
     BrainVoiceoverStep() => 'add_voiceover',
     BrainSetCinematicStep() => 'set_cinematic',
     BrainSmartVlogStep() => 'smart_vlog',
+    BrainApplyEffectStep() => 'apply_effect',
     _ => null,
   };
 
@@ -510,6 +514,17 @@ class BrainStep {
       'target_seconds': durationSeconds,
       'voiceover': voiceover,
       if (title != null) 'title': title,
+    },
+    BrainApplyEffectStep(
+      :final clipPosition,
+      :final effect,
+      :final amount,
+      :final preset,
+    ) => {
+      'clip': clipPosition,
+      'effect': effect,
+      'amount': amount,
+      if (preset.isNotEmpty) 'preset': preset,
     },
     _ => const {},
   };
@@ -1293,6 +1308,38 @@ class BrainSmartVlogStep extends BrainStep {
         durationSeconds: durationSeconds,
         voiceover: voiceover,
         title: title,
+        requiresApproval: requiresApproval,
+        status: status ?? this.status,
+      );
+}
+
+/// Apply a VFX effect to a single clip via the backend /vfx/apply-effect endpoint.
+class BrainApplyEffectStep extends BrainStep {
+  final int clipPosition;
+  final String effect;
+  final double amount;
+  final String preset;  // only for color_grade
+
+  const BrainApplyEffectStep({
+    required super.id,
+    required this.clipPosition,
+    required this.effect,
+    this.amount = 1.0,
+    this.preset = '',
+    super.requiresApproval = true,
+    super.status,
+  }) : super(
+         module: BrainModule.vfx,
+         description: 'Apply $effect to clip $clipPosition',
+       );
+
+  @override
+  BrainApplyEffectStep copyWith({ExecutionStatus? status}) => BrainApplyEffectStep(
+        id: id,
+        clipPosition: clipPosition,
+        effect: effect,
+        amount: amount,
+        preset: preset,
         requiresApproval: requiresApproval,
         status: status ?? this.status,
       );

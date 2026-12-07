@@ -2362,6 +2362,140 @@ def create_chroma_key(request: ChromaKeyRequest):
 
 
 # ---------------------------------------------------------------------------
+# VFX / Apply-effect endpoint — real FFmpeg video filters
+# ---------------------------------------------------------------------------
+
+class ApplyEffectRequest(BaseModel):
+    asset_id: str = Field(min_length=32, max_length=32)
+    # Effect type: color_grade | blur | sharpen | vignette | zoom_pan |
+    #              brightness | contrast | saturation | hue | denoise
+    effect: str = Field(min_length=1, max_length=40)
+    # Generic float param (strength / amount / degrees depending on effect)
+    amount: float = Field(default=1.0)
+    # Extra string param (e.g. "warm", "cold", "bw" for color_grade)
+    preset: str = Field(default="")
+
+
+def _vfx_filter(effect: str, amount: float, preset: str) -> str | None:
+    """Return an FFmpeg -vf filter string for the requested effect, or None."""
+    e = effect.lower().strip()
+    if e == "blur":
+        radius = max(1, min(20, int(amount * 5)))
+        return f"gblur=sigma={radius}"
+    if e == "sharpen":
+        a = max(0.1, min(5.0, amount))
+        return f"unsharp=luma_msize_x=5:luma_msize_y=5:luma_amount={a:.2f}"
+    if e == "brightness":
+        b = max(-1.0, min(1.0, amount))
+        return f"eq=brightness={b:.3f}"
+    if e == "contrast":
+        c = max(0.1, min(3.0, amount))
+        return f"eq=contrast={c:.3f}"
+    if e == "saturation":
+        s = max(0.0, min(3.0, amount))
+        return f"eq=saturation={s:.3f}"
+    if e == "hue":
+        h = max(-180, min(180, amount))
+        return f"hue=h={h:.1f}"
+    if e == "vignette":
+        a2 = max(0.1, min(2.0, amount))
+        return f"vignette=PI/{a2:.2f}"
+    if e == "denoise":
+        return "hqdn3d=4:3:6:4.5"
+    if e in ("color_grade", "grade"):
+        p = preset.lower()
+        if p == "warm":
+            return "curves=r='0/0 0.5/0.6 1/1':g='0/0 0.5/0.5 1/0.95':b='0/0 0.5/0.4 1/0.85'"
+        if p == "cold":
+            return "curves=r='0/0 0.5/0.4 1/0.85':g='0/0 0.5/0.5 1/0.95':b='0/0 0.5/0.6 1/1'"
+        if p in ("bw", "grayscale"):
+            return "colorchannelmixer=.3:.4:.3:0:.3:.4:.3:0:.3:.4:.3"
+        if p == "fade":
+            return "curves=all='0/0.08 1/0.92'"
+        if p == "vintage":
+            return "curves=r='0/0.1 0.5/0.6 1/0.9':g='0/0 0.5/0.5 1/0.85':b='0/0.05 0.5/0.4 1/0.7'"
+        # Default neutral-film
+        return "curves=all='0/0.05 1/0.95'"
+    if e == "zoom_pan":
+        # Ken Burns: slow zoom from 1× to 1+amount× over the duration
+        z = max(0.01, min(0.5, amount))
+        return f"zoompan=z='min(zoom+0.0015,{1.0+z:.3f})':d=125:s=1280x720"
+    return None
+
+
+@app.post("/vfx/apply-effect")
+def apply_vfx_effect(request: ApplyEffectRequest):
+    """Apply a single FFmpeg video filter to a media asset."""
+    try:
+        asset, source_path = _load_export_source(request.asset_id)
+    except FileNotFoundError:
+        raise HTTPException(status_code=404, detail="Media item not found.") from None
+    except (OSError, ValueError):
+        raise HTTPException(status_code=422, detail="The media item is damaged.") from None
+
+    vf = _vfx_filter(request.effect, request.amount, request.preset)
+    if vf is None:
+        raise HTTPException(status_code=422, detail=f"Unknown effect '{request.effect}'.") from None
+
+    try:
+        ffmpeg_path = _media_engine_path("FFMPEG_PATH")
+        encoder = _verify_export_encoders(ffmpeg_path)
+    except MediaEngineUnavailable:
+        raise HTTPException(status_code=503, detail="FFmpeg is unavailable.") from None
+
+    work = None
+    try:
+        work = Path(tempfile.mkdtemp(prefix=".vfx-", dir=str(_temp_root())))
+        output = work / "effect.mp4"
+        args = _ffmpeg_base(ffmpeg_path) + [
+            "-i", str(source_path),
+            "-vf", vf,
+            "-c:v", encoder,
+            "-c:a", "copy",
+            "-pix_fmt", "yuv420p",
+            "-movflags", "+faststart",
+            str(output),
+        ]
+        result = subprocess.run(
+            args, capture_output=True, text=True,
+            timeout=max(FFMPEG_TIMEOUT_SECONDS * 2, asset.duration_seconds * 4),
+            check=False,
+        )
+        if result.returncode != 0 or not output.is_file() or output.stat().st_size == 0:
+            logger.error("apply_effect failed: %s", result.stderr[-2000:])
+            raise HTTPException(status_code=422, detail="FFmpeg could not apply the effect.") from None
+        job_id = uuid.uuid4().hex
+        output_dir = _media_root() / "exports" / job_id
+        output_dir.mkdir(parents=True, exist_ok=True)
+        final_output = output_dir / "effect.mp4"
+        _move_into_place(output, final_output)
+        return {
+            "completed": True,
+            "download_url": f"/vfx/effect/{job_id}/download",
+            "job_id": job_id,
+            "effect": request.effect,
+        }
+    except subprocess.TimeoutExpired:
+        raise HTTPException(status_code=504, detail="Effect processing took too long.") from None
+    except OSError:
+        logger.exception("apply_effect failed")
+        raise HTTPException(status_code=503, detail="FFmpeg could not start.") from None
+    finally:
+        if work is not None:
+            shutil.rmtree(work, ignore_errors=True)
+
+
+@app.get("/vfx/effect/{job_id}/download")
+def download_vfx_effect(job_id: str):
+    if not re.fullmatch(r"[0-9a-f]{32}", job_id):
+        raise HTTPException(status_code=404, detail="VFX result not found.")
+    path = _media_root() / "exports" / job_id / "effect.mp4"
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="VFX result not found.")
+    return FileResponse(path, media_type="video/mp4", filename="effect.mp4")
+
+
+# ---------------------------------------------------------------------------
 # Automatic cinematic editing — lightweight local frame analysis
 # ---------------------------------------------------------------------------
 

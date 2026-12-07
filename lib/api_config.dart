@@ -67,6 +67,7 @@ abstract final class ApiConfig {
       Uri.parse('$baseUrl/tools/blender/render/$jobId');
 
   static Uri get chromaKeyUri => Uri.parse('$baseUrl/vfx/chroma-key');
+  static Uri get applyEffectUri => Uri.parse('$baseUrl/vfx/apply-effect');
 
   static Uri get renderPackagesUri =>
       Uri.parse('$baseUrl/render/kaggle/packages');

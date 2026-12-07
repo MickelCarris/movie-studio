@@ -76,6 +76,7 @@ ACTIONS: dict[str, str] = {
     "add_voiceover": "text (the words to speak), voice_id (optional: ta-IN-PallaviNeural, ta-IN-ValluvarNeural, en-US-AriaNeural, en-US-GuyNeural; default en-US-AriaNeural), clip (optional: add after this clip, 1 = first)",
     "set_cinematic": "color_grade (warm, cold, neutral_film or none), letterbox (true/false), grain (true/false), loudness_normalize (true/false), fade_in_seconds (0–5), fade_out_seconds (0–5)",
     "smart_vlog": "style (vlog, travel, food, review, documentary — default vlog), duration_seconds (target length, default 90), mood (epic, calm, happy, funny, sad — default epic), voiceover (true/false — add AI narration, default true), title (optional: title text to show at start)",
+    "apply_effect": "clip (position 1-based, leave out for selected/first clip), effect (blur, sharpen, brightness, contrast, saturation, hue, vignette, denoise, zoom_pan, color_grade, chroma_key), amount (default 1.0), preset (for color_grade: warm, cold, bw, fade, vintage, neutral_film)",
 }
 
 ActionName = Literal[
@@ -109,6 +110,7 @@ ActionName = Literal[
     "add_voiceover",
     "set_cinematic",
     "smart_vlog",
+    "apply_effect",
 ]
 
 # Languages Whisper's multilingual "base" model is offered for (same list as
@@ -203,6 +205,10 @@ class BrainAction(BaseModel):
     voiceover: bool | None = None
     # duration_seconds alias (smart_vlog uses it, target_seconds for auto_edit)
     # smart_vlog reads target_seconds for duration
+    # apply_effect fields
+    effect: str | None = None
+    amount: float | None = None
+    preset: str | None = None
 
 
 class BrainActionList(BaseModel):
@@ -570,6 +576,25 @@ EXAMPLES = [
      [{"action": "smart_vlog", "style": "vlog", "duration_seconds": 90, "mood": "epic", "voiceover": True}]),
     ("make it awesome",
      [{"action": "smart_vlog", "style": "vlog", "duration_seconds": 90, "mood": "epic", "voiceover": True}]),
+    ("blur clip 2",
+     [{"action": "apply_effect", "clip": 2, "effect": "blur", "amount": 1.0}]),
+    ("add a warm color grade to clip 1",
+     [{"action": "apply_effect", "clip": 1, "effect": "color_grade", "amount": 1.0, "preset": "warm"}]),
+    ("make clip 3 black and white",
+     [{"action": "apply_effect", "clip": 3, "effect": "color_grade", "amount": 1.0, "preset": "bw"}]),
+    ("add vignette to the first clip",
+     [{"action": "apply_effect", "clip": 1, "effect": "vignette", "amount": 1.0}]),
+    ("sharpen clip 2 and add a cold grade to clip 3",
+     [{"action": "apply_effect", "clip": 2, "effect": "sharpen", "amount": 1.5},
+      {"action": "apply_effect", "clip": 3, "effect": "color_grade", "amount": 1.0, "preset": "cold"}]),
+    ("add ken burns zoom to clip 1",
+     [{"action": "apply_effect", "clip": 1, "effect": "zoom_pan", "amount": 0.1}]),
+    ("remove green screen from clip 2",
+     [{"action": "apply_effect", "clip": 2, "effect": "chroma_key", "amount": 0.15}]),
+    ("denoise clip 1",
+     [{"action": "apply_effect", "clip": 1, "effect": "denoise", "amount": 1.0}]),
+    ("add vintage look to clip 2",
+     [{"action": "apply_effect", "clip": 2, "effect": "color_grade", "amount": 1.0, "preset": "vintage"}]),
 ]
 
 SYSTEM_PROMPT = (
@@ -607,6 +632,14 @@ SYSTEM_PROMPT = (
     "- 'travel/food/review video' → smart_vlog with matching style + voiceover true\n"
     "- 'cinematic finish' → set_cinematic warm grade + letterbox + grain\n"
     "- 'warm look' → set_cinematic color_grade warm; 'moody/dark' → cold + grain\n"
+    "- 'blur clip X' → apply_effect blur; 'sharpen' → apply_effect sharpen\n"
+    "- 'black and white/B&W/greyscale' → apply_effect color_grade preset bw\n"
+    "- 'vintage look/retro' → apply_effect color_grade preset vintage\n"
+    "- 'fade look/washed out' → apply_effect color_grade preset fade\n"
+    "- 'green screen/chroma key/remove background' → apply_effect chroma_key\n"
+    "- 'ken burns/slow zoom/bring to life' → apply_effect zoom_pan on still images\n"
+    "- 'denoise/reduce noise/clean up' → apply_effect denoise\n"
+    "- 'dark vignette/cinematic frame' → apply_effect vignette\n"
     "- smart_vlog: return ONE smart_vlog action — the app builds the full pipeline\n"
     "\n"
     "Use current workspace, selected assets, and recent instructions only to resolve references. "
@@ -1258,6 +1291,44 @@ def validate_action(action: BrainAction, context: BrainContext) -> BrainAction:
                 "build a cinematic vlog from your footage."
             )
         return action.model_copy(update={"style": style, "mood": mood, "target_seconds": dur})
+
+    if kind == "apply_effect":
+        _VALID_EFFECTS = {
+            "blur", "sharpen", "brightness", "contrast", "saturation",
+            "hue", "vignette", "denoise", "zoom_pan", "color_grade", "chroma_key",
+        }
+        _GRADE_PRESETS = {"warm", "cold", "bw", "fade", "vintage", "neutral_film"}
+        effect = (action.effect or "").strip().lower()
+        if effect not in _VALID_EFFECTS:
+            return _clarify(
+                f"I don't know that effect. Available: {', '.join(sorted(_VALID_EFFECTS))}."
+            )
+        preset = (action.preset or "").strip().lower()
+        if effect == "color_grade" and preset not in _GRADE_PRESETS:
+            preset = "neutral_film"
+        # Resolve clip position
+        clip_pos = action.clip
+        if clip_pos is None:
+            # Use first selected or first clip in sequence
+            if context.timeline:
+                clip_pos = context.timeline[0].position
+            elif context.library:
+                return _clarify("Which clip should I apply the effect to?")
+            else:
+                return _clarify("Add some clips first, then tell me which one to apply the effect to.")
+        else:
+            positions = {c.position for c in context.timeline}
+            if clip_pos not in positions:
+                return _clarify(
+                    f"There's no clip at position {clip_pos}. "
+                    f"Clips are at positions: {sorted(positions)}."
+                )
+        # Clamp amount
+        amount = action.amount if action.amount is not None else 1.0
+        amount = max(0.0, min(amount, 10.0))
+        return action.model_copy(update={
+            "clip": clip_pos, "effect": effect, "amount": amount, "preset": preset
+        })
 
     return action  # export has no fields to check
 

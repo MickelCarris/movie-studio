@@ -2100,6 +2100,91 @@ class _BlenderWorkspaceState extends State<BlenderWorkspace> {
   }
 }
 
+// ── VFX effect descriptor ───────────────────────────────────────────────────
+class _VfxEffect {
+  const _VfxEffect({
+    required this.id,
+    required this.label,
+    required this.icon,
+    required this.description,
+    this.hasPresets = false,
+    this.presets = const [],
+    this.amountLabel = 'Strength',
+    this.amountMin = 0.0,
+    this.amountMax = 1.0,
+    this.amountDefault = 0.5,
+  });
+  final String id;
+  final String label;
+  final IconData icon;
+  final String description;
+  final bool hasPresets;
+  final List<String> presets;
+  final String amountLabel;
+  final double amountMin;
+  final double amountMax;
+  final double amountDefault;
+}
+
+const _kVfxEffects = [
+  _VfxEffect(
+    id: 'color_grade', label: 'Color Grade', icon: Icons.palette_outlined,
+    description: 'Cinematic color look.',
+    hasPresets: true, presets: ['neutral_film', 'warm', 'cold', 'vintage', 'fade', 'bw'],
+    amountLabel: 'Intensity', amountDefault: 1.0,
+  ),
+  _VfxEffect(
+    id: 'brightness', label: 'Brightness', icon: Icons.wb_sunny_outlined,
+    description: 'Increase or decrease overall brightness.',
+    amountLabel: 'Amount', amountMin: -1.0, amountMax: 1.0, amountDefault: 0.1,
+  ),
+  _VfxEffect(
+    id: 'contrast', label: 'Contrast', icon: Icons.contrast,
+    description: 'Punch up or flatten contrast.',
+    amountLabel: 'Contrast', amountMin: 0.5, amountMax: 2.5, amountDefault: 1.3,
+  ),
+  _VfxEffect(
+    id: 'saturation', label: 'Saturation', icon: Icons.color_lens_outlined,
+    description: 'Boost or drain color saturation.',
+    amountLabel: 'Saturation', amountMin: 0.0, amountMax: 2.5, amountDefault: 1.4,
+  ),
+  _VfxEffect(
+    id: 'hue', label: 'Hue Shift', icon: Icons.invert_colors,
+    description: 'Rotate the color wheel.',
+    amountLabel: 'Degrees', amountMin: -180, amountMax: 180, amountDefault: 15,
+  ),
+  _VfxEffect(
+    id: 'blur', label: 'Blur', icon: Icons.blur_on,
+    description: 'Gaussian blur — great for backgrounds.',
+    amountLabel: 'Radius', amountMin: 0.1, amountMax: 4.0, amountDefault: 1.0,
+  ),
+  _VfxEffect(
+    id: 'sharpen', label: 'Sharpen', icon: Icons.auto_fix_high,
+    description: 'Enhance edges and detail.',
+    amountLabel: 'Amount', amountMin: 0.5, amountMax: 3.0, amountDefault: 1.5,
+  ),
+  _VfxEffect(
+    id: 'vignette', label: 'Vignette', icon: Icons.vignette,
+    description: 'Dark corners for a cinematic frame.',
+    amountLabel: 'Strength', amountMin: 0.5, amountMax: 2.0, amountDefault: 1.0,
+  ),
+  _VfxEffect(
+    id: 'denoise', label: 'Denoise', icon: Icons.grain,
+    description: 'Reduce noise from low-light footage.',
+    amountLabel: 'Strength', amountDefault: 1.0,
+  ),
+  _VfxEffect(
+    id: 'zoom_pan', label: 'Ken Burns', icon: Icons.zoom_in_map,
+    description: 'Slow animated zoom — brings stills to life.',
+    amountLabel: 'Zoom amount', amountMin: 0.02, amountMax: 0.4, amountDefault: 0.1,
+  ),
+  _VfxEffect(
+    id: 'chroma_key', label: 'Chroma Key', icon: Icons.layers_outlined,
+    description: 'Remove a green/blue background.',
+    amountLabel: 'Similarity', amountMin: 0.01, amountMax: 1.0, amountDefault: 0.15,
+  ),
+];
+
 class VfxWorkspace extends StatefulWidget {
   const VfxWorkspace({super.key});
 
@@ -2110,8 +2195,12 @@ class VfxWorkspace extends StatefulWidget {
 class _VfxWorkspaceState extends State<VfxWorkspace> {
   final TextEditingController _assetId = TextEditingController();
   final TextEditingController _keyColor = TextEditingController(text: '00FF00');
-  double _similarity = 0.15;
-  double _blend = 0.08;
+
+  _VfxEffect _selectedEffect = _kVfxEffects.first;
+  String _selectedPreset = 'neutral_film';
+  double _amount = 1.0;
+  double _chromaBlend = 0.08;
+
   bool _working = false;
   String _status = '';
   String? _downloadUrl;
@@ -2123,48 +2212,53 @@ class _VfxWorkspaceState extends State<VfxWorkspace> {
     super.dispose();
   }
 
-  Future<void> _runChromaKey() async {
+  Future<void> _applyEffect() async {
     final id = _assetId.text.trim();
     if (!RegExp(r'^[0-9a-f]{32}$').hasMatch(id)) {
-      setState(() => _status = 'Enter the 32-character media asset ID.');
+      setState(() => _status = 'Enter the 32-character media asset ID from the library.');
       return;
     }
     setState(() {
       _working = true;
-      _status = 'Running FFmpeg chroma key...';
+      _status = 'Applying ${_selectedEffect.label} with FFmpeg…';
       _downloadUrl = null;
     });
     try {
-      final response = await http
-          .post(
-            ApiConfig.chromaKeyUri,
-            headers: const {'Content-Type': 'application/json'},
-            body: jsonEncode({
+      final uri = _selectedEffect.id == 'chroma_key'
+          ? ApiConfig.chromaKeyUri
+          : ApiConfig.applyEffectUri;
+      final body = _selectedEffect.id == 'chroma_key'
+          ? {
               'asset_id': id,
               'key_color': _keyColor.text.trim(),
-              'similarity': _similarity,
-              'blend': _blend,
-            }),
-          )
-          .timeout(const Duration(minutes: 10));
-      final body = jsonDecode(response.body);
+              'similarity': _amount,
+              'blend': _chromaBlend,
+            }
+          : {
+              'asset_id': id,
+              'effect': _selectedEffect.id,
+              'amount': _amount,
+              'preset': _selectedPreset,
+            };
+      final response = await http
+          .post(uri,
+              headers: const {'Content-Type': 'application/json'},
+              body: jsonEncode(body))
+          .timeout(const Duration(minutes: 15));
+      final decoded = jsonDecode(response.body);
       if (!mounted) return;
-      if (response.statusCode == 200 && body is Map) {
+      if (response.statusCode == 200 && decoded is Map) {
         setState(() {
-          _downloadUrl = body['download_url'] as String?;
-          _status = 'Chroma-key result completed by FFmpeg.';
+          _downloadUrl = decoded['download_url'] as String?;
+          _status = '✅ ${_selectedEffect.label} complete. Download the result below.';
         });
       } else {
-        setState(
-          () => _status = body is Map
-              ? (body['detail'] as String? ?? 'Chroma key failed.')
-              : 'Chroma key failed.',
-        );
+        setState(() => _status = decoded is Map
+            ? '❌ ${decoded['detail'] ?? 'Effect failed.'}'
+            : '❌ Effect failed.');
       }
-    } catch (_) {
-      if (mounted) {
-        setState(() => _status = 'The VFX request failed or timed out.');
-      }
+    } catch (e) {
+      if (mounted) setState(() => _status = '❌ Request failed or timed out.');
     } finally {
       if (mounted) setState(() => _working = false);
     }
@@ -2173,109 +2267,201 @@ class _VfxWorkspaceState extends State<VfxWorkspace> {
   @override
   Widget build(BuildContext context) {
     return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        SizedBox(
-          width: 280,
-          child: ColoredBox(
-            color: panelColor,
-            child: ListView(
-              padding: const EdgeInsets.all(12),
-              children: [
-                const Text(
-                  'VFX / COMPOSITING',
+        // ── Effect list (left panel) ───────────────────────────────────────
+        Container(
+          width: 200,
+          color: panelColor,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 14, 12, 8),
+                child: const Text(
+                  'VFX & EFFECTS',
                   style: TextStyle(
-                    color: goldColor,
-                    fontSize: 10,
-                    fontWeight: FontWeight.bold,
-                    letterSpacing: 1.2,
+                    color: goldColor, fontSize: 10,
+                    fontWeight: FontWeight.bold, letterSpacing: 1.2,
                   ),
                 ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: _assetId,
-                  enabled: !_working,
-                  decoration: const InputDecoration(
-                    labelText: 'Source media asset ID',
-                    hintText: '32-character ID',
-                  ),
+              ),
+              Expanded(
+                child: ListView.builder(
+                  itemCount: _kVfxEffects.length,
+                  itemBuilder: (_, i) {
+                    final fx = _kVfxEffects[i];
+                    final selected = fx.id == _selectedEffect.id;
+                    return ListTile(
+                      dense: true,
+                      selected: selected,
+                      selectedTileColor: goldColor.withValues(alpha: 0.12),
+                      leading: Icon(fx.icon, size: 18,
+                          color: selected ? goldColor : mutedColor),
+                      title: Text(fx.label,
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: selected ? goldColor : Colors.white70,
+                            fontWeight: selected
+                                ? FontWeight.w600
+                                : FontWeight.normal,
+                          )),
+                      onTap: () => setState(() {
+                        _selectedEffect = fx;
+                        _amount = fx.amountDefault;
+                        if (fx.presets.isNotEmpty) _selectedPreset = fx.presets.first;
+                        _status = '';
+                        _downloadUrl = null;
+                      }),
+                    );
+                  },
                 ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: _keyColor,
-                  enabled: !_working,
-                  decoration: const InputDecoration(
-                    labelText: 'Key color',
-                    hintText: '00FF00',
-                  ),
-                ),
-                const SizedBox(height: 12),
-                const Text('Similarity', style: TextStyle(fontSize: 11)),
-                Slider(
-                  value: _similarity,
-                  min: 0.01,
-                  max: 1,
-                  divisions: 99,
-                  label: _similarity.toStringAsFixed(2),
-                  onChanged: _working
-                      ? null
-                      : (value) => setState(() => _similarity = value),
-                ),
-                const Text('Blend', style: TextStyle(fontSize: 11)),
-                Slider(
-                  value: _blend,
-                  min: 0,
-                  max: 1,
-                  divisions: 100,
-                  label: _blend.toStringAsFixed(2),
-                  onChanged: _working
-                      ? null
-                      : (value) => setState(() => _blend = value),
-                ),
-                const SizedBox(height: 8),
-                FilledButton.icon(
-                  onPressed: _working ? null : _runChromaKey,
-                  icon: _working
-                      ? const SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(Icons.auto_fix_high, size: 16),
-                  label: Text(_working ? 'Processing...' : 'Create chroma key'),
-                ),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
         const VerticalDivider(width: 1),
+        // ── Effect controls (center) ───────────────────────────────────────
         Expanded(
           child: ListView(
             padding: const EdgeInsets.all(20),
             children: [
-              const Text(
-                'Chroma-key foundation',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+              Row(
+                children: [
+                  Icon(_selectedEffect.icon, color: goldColor, size: 22),
+                  const SizedBox(width: 8),
+                  Text(_selectedEffect.label,
+                      style: const TextStyle(
+                          fontSize: 18, fontWeight: FontWeight.w700)),
+                ],
               ),
-              const SizedBox(height: 6),
-              const Text(
-                'Uses the real FFmpeg chroma filter and saves a downloadable MP4 result.',
-                style: TextStyle(fontSize: 11, color: mutedColor),
-              ),
-              const SizedBox(height: 16),
-              Container(
-                height: 180,
-                decoration: BoxDecoration(
-                  color: Colors.black,
-                  borderRadius: BorderRadius.circular(6),
-                  border: Border.all(color: panelBorderColor),
-                ),
-                child: Center(
-                  child: Text(
-                    _status.isEmpty ? 'No VFX operation in progress' : _status,
-                    style: const TextStyle(fontSize: 11, color: mutedColor),
+              const SizedBox(height: 4),
+              Text(_selectedEffect.description,
+                  style: const TextStyle(fontSize: 12, color: mutedColor)),
+              const SizedBox(height: 20),
+              // Asset ID
+              TextField(
+                controller: _assetId,
+                enabled: !_working,
+                decoration: InputDecoration(
+                  labelText: 'Source media asset ID',
+                  hintText: 'Paste the 32-character ID from the Media Library',
+                  border: const OutlineInputBorder(),
+                  suffixIcon: Tooltip(
+                    message: 'Find the ID in Media Library → clip details',
+                    child: const Icon(Icons.info_outline, size: 16),
                   ),
                 ),
               ),
+              const SizedBox(height: 16),
+              // Amount slider
+              Row(
+                children: [
+                  SizedBox(
+                    width: 90,
+                    child: Text(_selectedEffect.amountLabel,
+                        style: const TextStyle(fontSize: 12)),
+                  ),
+                  Expanded(
+                    child: Slider(
+                      value: _amount,
+                      min: _selectedEffect.amountMin,
+                      max: _selectedEffect.amountMax,
+                      onChanged: _working ? null : (v) => setState(() => _amount = v),
+                    ),
+                  ),
+                  SizedBox(
+                    width: 48,
+                    child: Text(_amount.toStringAsFixed(2),
+                        style: const TextStyle(
+                            fontSize: 11, fontFeatures: [FontFeature.tabularFigures()])),
+                  ),
+                ],
+              ),
+              // Presets (color grade only)
+              if (_selectedEffect.hasPresets) ...[
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 6,
+                  children: [
+                    for (final p in _selectedEffect.presets)
+                      ChoiceChip(
+                        label: Text(p, style: const TextStyle(fontSize: 11)),
+                        selected: _selectedPreset == p,
+                        onSelected: _working
+                            ? null
+                            : (_) => setState(() => _selectedPreset = p),
+                      ),
+                  ],
+                ),
+              ],
+              // Chroma key extras
+              if (_selectedEffect.id == 'chroma_key') ...[
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _keyColor,
+                  enabled: !_working,
+                  decoration: const InputDecoration(
+                    labelText: 'Key color (hex)',
+                    hintText: '00FF00',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    const SizedBox(width: 90, child: Text('Blend', style: TextStyle(fontSize: 12))),
+                    Expanded(
+                      child: Slider(
+                        value: _chromaBlend,
+                        min: 0,
+                        max: 1,
+                        onChanged: _working ? null : (v) => setState(() => _chromaBlend = v),
+                      ),
+                    ),
+                    SizedBox(
+                      width: 48,
+                      child: Text(_chromaBlend.toStringAsFixed(2),
+                          style: const TextStyle(fontSize: 11)),
+                    ),
+                  ],
+                ),
+              ],
+              const SizedBox(height: 20),
+              // Apply button
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton.icon(
+                  onPressed: _working ? null : _applyEffect,
+                  icon: _working
+                      ? const SizedBox(
+                          width: 18, height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                      : Icon(_selectedEffect.icon, size: 18),
+                  label: Text(
+                    _working ? 'Processing…' : 'Apply ${_selectedEffect.label}',
+                    style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+                  ),
+                  style: FilledButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    backgroundColor: goldColor,
+                    foregroundColor: Colors.black,
+                  ),
+                ),
+              ),
+              // Status
+              if (_status.isNotEmpty) ...[
+                const SizedBox(height: 14),
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: panelColor,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: panelBorderColor),
+                  ),
+                  child: Text(_status, style: const TextStyle(fontSize: 12)),
+                ),
+              ],
               if (_downloadUrl != null) ...[
                 const SizedBox(height: 10),
                 OutlinedButton.icon(
@@ -2284,11 +2470,14 @@ class _VfxWorkspaceState extends State<VfxWorkspace> {
                     await launchUrl(uri, mode: LaunchMode.externalApplication);
                   },
                   icon: const Icon(Icons.download, size: 16),
-                  label: const Text('Download VFX result'),
+                  label: const Text('Download result'),
                 ),
               ],
-              const SizedBox(height: 16),
+              const SizedBox(height: 24),
+              const Divider(),
+              const SizedBox(height: 8),
               const Text(
+                'All effects run with your local FFmpeg — no internet needed.\n'
                 'Tracking, stabilization, masking and CGI compositing are not yet implemented.',
                 style: TextStyle(fontSize: 11, color: mutedColor),
               ),

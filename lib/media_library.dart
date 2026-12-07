@@ -26,6 +26,7 @@ import 'make_film_screen.dart' show MakeFilmStatus;
 import 'movie_brain/make_film_adapter.dart';
 import 'movie_brain/voiceover_adapter.dart';
 import 'movie_brain/smart_vlog_adapter.dart';
+import 'movie_brain/vfx_adapter.dart';
 import 'movie_brain/shotlist_adapter.dart';
 import 'movie_brain/timeline_adapter.dart';
 import 'movie_brain_session.dart';
@@ -2054,6 +2055,13 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
       )
       ..registerAdapter(MakeFilmAdapter())
       ..registerAdapter(VoiceoverAdapter(import: _brainImportVoiceover))
+      ..registerAdapter(VfxAdapter(
+        resolveClipAssetId: (pos) {
+          final clips = _allClips;
+          if (pos < 1 || pos > clips.length) return null;
+          return clips[pos - 1].asset.id;
+        },
+      ))
       ..registerAdapter(SmartVlogAdapter(
         applyEdit: _applyProjectEdit,
         requestVoiceover: (text, voiceId) async {

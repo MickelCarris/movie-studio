@@ -626,6 +626,14 @@ List<BrainStep> stepsFromAiActions(
           voiceover: (a['voiceover'] as bool?) ?? true,
           title: _str(a, 'title'),
         ));
+      case 'apply_effect':
+        steps.add(BrainApplyEffectStep(
+          id: id,
+          clipPosition: (_num(a, 'clip') ?? 1).toInt(),
+          effect: _str(a, 'effect') ?? 'blur',
+          amount: (_num(a, 'amount') ?? 1.0).toDouble(),
+          preset: _str(a, 'preset') ?? '',
+        ));
       case 'clarify':
       default:
         steps.add(
