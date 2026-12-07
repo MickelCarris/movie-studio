@@ -26,10 +26,14 @@ jobs:
       - name: Bootstrap Android project
         working-directory: storyforge/mobile
         run: |
-          # Create full Flutter Android scaffold in a temp dir, copy android/ folder
           flutter create --platforms=android --org com.storyforge /tmp/sf_scaffold --project-name storyforge_ai
           cp -r /tmp/sf_scaffold/android ./android
-          # Restore our pubspec and lib from checkout
+          # Fix Kotlin version and compileSdk
+          sed -i "s/ext.kotlin_version = .*/ext.kotlin_version = '1.9.24'/" android/build.gradle || true
+          sed -i "s/compileSdk = 34/compileSdk = 35/" android/app/build.gradle || true
+          sed -i "s/compileSdkVersion 34/compileSdkVersion 35/" android/app/build.gradle || true
+          # Fix Kotlin plugin in settings.gradle
+          sed -i "s/org.jetbrains.kotlin.android.*$/org.jetbrains.kotlin.android\" version \"1.9.24\" apply false/" android/settings.gradle || true
           flutter pub get
 
       - name: Build APK (debug)
