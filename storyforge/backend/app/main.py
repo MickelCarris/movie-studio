@@ -1,0 +1,340 @@
+"""StoryForge AI — FastAPI backend.
+
+Endpoints
+---------
+POST /api/projects                  Create project
+POST /api/projects/{pid}/scenes     AI scene plan
+POST /api/projects/{pid}/voice      Generate per-shot voices (Edge TTS)
+GET  /api/projects/{pid}/render-request   Download render_request.json for Kaggle
+POST /api/projects/{pid}/clips/import     Import rendered MP4 clip (scene N)
+POST /api/projects/{pid}/music      Upload background music
+POST /api/projects/{pid}/lipsync    Wav2Lip lipsync (optional)
+POST /api/projects/{pid}/finalize   FFmpeg assemble → final MP4
+GET  /api/projects/{pid}/download   Download final MP4
+GET  /api/projects/{pid}/subtitles  Download SRT
+GET  /api/projects/{pid}/status     Project status (how many clips imported)
+GET  /api/projects/{pid}/youtube-check   YT safety check
+GET  /api/projects               List all projects
+"""
+import shutil
+from pathlib import Path
+from fastapi import FastAPI, HTTPException, UploadFile, File, Form
+from fastapi.responses import FileResponse
+from fastapi.middleware.cors import CORSMiddleware
+from .config import settings
+from .models import ProjectCreate, VoiceRequest, FinalizeRequest, VOICE_MAP
+from .storage import new_project, project_dir, load_project, save_project, save_json
+from .planner import make_scenes
+from .media import create_all_voices, assemble, build_srt, run_cmd
+
+app = FastAPI(title=settings.app_name, version="1.0.0")
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+# ---------------------------------------------------------------------------
+# Project
+# ---------------------------------------------------------------------------
+
+@app.get("/")
+def root():
+    return {"app": settings.app_name, "status": "ready", "docs": "/docs"}
+
+@app.get("/api/projects")
+def list_projects():
+    from .storage import _root
+    root = _root()
+    projects = []
+    for pid_dir in sorted(root.iterdir(), key=lambda p: p.stat().st_mtime, reverse=True):
+        pf = pid_dir / "project.json"
+        if pf.exists():
+            import json
+            d = json.loads(pf.read_text("utf-8"))
+            clips = len(list((pid_dir / "clips").glob("scene_*.mp4")))
+            projects.append({
+                "id": d["id"], "title": d["title"],
+                "language": d.get("language", "en"),
+                "scenes_total": len(d.get("scenes", [])),
+                "clips_imported": clips,
+                "has_final": (pid_dir / "final_video.mp4").exists(),
+            })
+    return projects
+
+@app.post("/api/projects", status_code=201)
+def create_project(req: ProjectCreate):
+    return new_project(req.title, req.story, req.language, req.voice_gender)
+
+# ---------------------------------------------------------------------------
+# Scenes
+# ---------------------------------------------------------------------------
+
+@app.post("/api/projects/{pid}/scenes")
+async def split_scenes(pid: str):
+    data = load_project(pid)
+    scenes, engine = await make_scenes(data["story"], data["language"])
+    data["scenes"] = scenes
+    data["scene_engine"] = engine
+    save_project(pid, data)
+    return {"project_id": pid, "engine": engine, "scenes": scenes}
+
+# ---------------------------------------------------------------------------
+# Voice — per shot
+# ---------------------------------------------------------------------------
+
+@app.post("/api/projects/{pid}/voice")
+async def voice(pid: str, req: VoiceRequest):
+    data = load_project(pid)
+    if not data.get("scenes"):
+        raise HTTPException(400, "Split story into scenes first")
+
+    # Auto-pick voice from language + gender if not specified
+    lang = data.get("language", "en")
+    gender = data.get("voice_gender", "female")
+    voice_id = req.voice if req.voice != "en-US-AriaNeural" else \
+        VOICE_MAP.get(lang, VOICE_MAP["en"]).get(gender, "en-US-AriaNeural")
+
+    folder = project_dir(pid)
+    try:
+        updated_scenes = await create_all_voices(
+            data["scenes"], folder, voice_id, req.rate, req.pitch
+        )
+    except Exception as e:
+        raise HTTPException(500, f"Voice generation failed: {e}")
+
+    data["scenes"] = updated_scenes
+    data["voice_id"] = voice_id
+    save_project(pid, data)
+    done = sum(1 for s in updated_scenes if s.get("voice_path"))
+    return {
+        "status": "done",
+        "voice": voice_id,
+        "scenes_voiced": done,
+        "total": len(updated_scenes),
+    }
+
+# ---------------------------------------------------------------------------
+# Render request for Kaggle
+# ---------------------------------------------------------------------------
+
+@app.get("/api/projects/{pid}/render-request")
+def render_request(pid: str):
+    data = load_project(pid)
+    if not data.get("scenes"):
+        raise HTTPException(400, "Create scenes first")
+    folder = project_dir(pid)
+    path = folder / "render_request.json"
+    save_json(path, {
+        "project_id": pid,
+        "title": data["title"],
+        "language": data["language"],
+        "models": {
+            "primary": "THUDM/CogVideoX-5b",
+            "fallback": "Wan-AI/Wan2.1-T2V-1.3B-Diffusers",
+        },
+        "scenes": data["scenes"],
+    })
+    return FileResponse(path, filename="render_request.json", media_type="application/json")
+
+# ---------------------------------------------------------------------------
+# Clip import (after Kaggle renders)
+# ---------------------------------------------------------------------------
+
+@app.post("/api/projects/{pid}/clips/import")
+async def import_clip(pid: str,
+                      scene_number: int = Form(...),
+                      file: UploadFile = File(...)):
+    if Path(file.filename or "").suffix.lower() != ".mp4":
+        raise HTTPException(400, "Upload an MP4 file")
+    folder = project_dir(pid)
+    target = folder / "clips" / f"scene_{scene_number:03d}.mp4"
+    with target.open("wb") as f:
+        shutil.copyfileobj(file.file, f)
+
+    # Update scene record
+    data = load_project(pid)
+    for s in data.get("scenes", []):
+        if s["scene_number"] == scene_number:
+            s["video_path"] = str(target)
+    save_project(pid, data)
+
+    total = len(data.get("scenes", []))
+    imported = len(list((folder / "clips").glob("scene_*.mp4")))
+    return {
+        "imported": target.name,
+        "clips_imported": imported,
+        "clips_total": total,
+        "ready_to_finalize": imported >= total,
+    }
+
+# ---------------------------------------------------------------------------
+# Project status
+# ---------------------------------------------------------------------------
+
+@app.get("/api/projects/{pid}/status")
+def project_status(pid: str):
+    data = load_project(pid)
+    folder = project_dir(pid)
+    total = len(data.get("scenes", []))
+    imported = len(list((folder / "clips").glob("scene_*.mp4")))
+    voiced = sum(1 for s in data.get("scenes", []) if s.get("voice_path"))
+    return {
+        "project_id": pid,
+        "title": data["title"],
+        "language": data.get("language", "en"),
+        "total_scenes": total,
+        "scenes_voiced": voiced,
+        "clips_imported": imported,
+        "has_final": (folder / "final_video.mp4").exists(),
+        "ready_to_finalize": imported >= total and total > 0,
+        "scene_engine": data.get("scene_engine"),
+    }
+
+# ---------------------------------------------------------------------------
+# Background music upload
+# ---------------------------------------------------------------------------
+
+@app.post("/api/projects/{pid}/music")
+async def upload_music(pid: str, file: UploadFile = File(...)):
+    suffix = Path(file.filename or "").suffix.lower()
+    if suffix not in {".mp3", ".wav", ".m4a", ".aac", ".ogg"}:
+        raise HTTPException(400, "Unsupported audio format")
+    folder = project_dir(pid)
+    target = folder / "assets" / f"background{suffix}"
+    with target.open("wb") as f:
+        shutil.copyfileobj(file.file, f)
+    data = load_project(pid)
+    data["music_path"] = str(target.relative_to(folder))
+    save_project(pid, data)
+    return {"music": str(target.relative_to(folder))}
+
+# ---------------------------------------------------------------------------
+# Wav2Lip lipsync (optional — needs Wav2Lip installed)
+# ---------------------------------------------------------------------------
+
+@app.post("/api/projects/{pid}/lipsync")
+async def lipsync(pid: str,
+                  face_video: UploadFile = File(...),
+                  audio_file: UploadFile = File(...)):
+    if not settings.wav2lip_dir or not settings.wav2lip_checkpoint:
+        raise HTTPException(
+            501,
+            "Wav2Lip not configured. Set WAV2LIP_DIR and WAV2LIP_CHECKPOINT in .env. "
+            "Review Wav2Lip licence before use."
+        )
+    folder = project_dir(pid)
+    face = folder / "assets" / "face_input.mp4"
+    audio = folder / "audio" / "lipsync_input.wav"
+    out = folder / "assets" / "lipsync_output.mp4"
+    with face.open("wb") as f:
+        shutil.copyfileobj(face_video.file, f)
+    with audio.open("wb") as f:
+        shutil.copyfileobj(audio_file.file, f)
+    try:
+        run_cmd([
+            "python",
+            str(Path(settings.wav2lip_dir) / "inference.py"),
+            "--checkpoint_path", settings.wav2lip_checkpoint,
+            "--face", str(face),
+            "--audio", str(audio),
+            "--outfile", str(out),
+        ])
+    except Exception as e:
+        raise HTTPException(500, f"Wav2Lip failed: {e}")
+    return {
+        "output": str(out.relative_to(folder)),
+        "note": "Lip sync applied. Review output for quality.",
+    }
+
+# ---------------------------------------------------------------------------
+# Finalize
+# ---------------------------------------------------------------------------
+
+@app.post("/api/projects/{pid}/finalize")
+async def finalize(pid: str, req: FinalizeRequest = FinalizeRequest()):
+    folder = project_dir(pid)
+    data = load_project(pid)
+
+    # Find background music
+    music = None
+    mp = data.get("music_path")
+    if mp:
+        candidate = (folder / mp).resolve()
+        if folder in candidate.parents and candidate.exists():
+            music = candidate
+
+    out = folder / "final_video.mp4"
+    try:
+        assemble(folder, out, music)
+    except RuntimeError as e:
+        raise HTTPException(400, str(e))
+    except Exception as e:
+        raise HTTPException(500, str(e))
+
+    # Build SRT
+    if req.add_subtitles and data.get("scenes"):
+        try:
+            build_srt(data["scenes"], folder)
+        except Exception:
+            pass   # subtitles optional
+
+    return {
+        "status": "complete",
+        "download": f"/api/projects/{pid}/download",
+        "subtitles": f"/api/projects/{pid}/subtitles",
+        "file_size_mb": round(out.stat().st_size / 1_048_576, 1),
+    }
+
+# ---------------------------------------------------------------------------
+# Download
+# ---------------------------------------------------------------------------
+
+@app.get("/api/projects/{pid}/download")
+def download(pid: str):
+    out = project_dir(pid) / "final_video.mp4"
+    if not out.exists():
+        raise HTTPException(404, "Final video not ready. Run /finalize first.")
+    title = load_project(pid).get("title", "storyforge")
+    safe = "".join(c for c in title if c.isalnum() or c in " _-")[:40].strip()
+    return FileResponse(out, filename=f"{safe or 'film'}.mp4", media_type="video/mp4")
+
+@app.get("/api/projects/{pid}/subtitles")
+def download_srt(pid: str):
+    srt = project_dir(pid) / "subtitles" / "subtitles.srt"
+    if not srt.exists():
+        raise HTTPException(404, "Subtitles not generated yet. Run /finalize first.")
+    return FileResponse(srt, filename="subtitles.srt", media_type="text/plain")
+
+# ---------------------------------------------------------------------------
+# YouTube check
+# ---------------------------------------------------------------------------
+
+@app.get("/api/projects/{pid}/youtube-check")
+def youtube_check(pid: str):
+    data = load_project(pid)
+    folder = project_dir(pid)
+    warnings = []
+    if not data.get("scenes"):
+        warnings.append("No scene plan found — run /scenes first.")
+    total = len(data.get("scenes", []))
+    imported = len(list((folder / "clips").glob("scene_*.mp4")))
+    if imported < total:
+        warnings.append(f"Only {imported}/{total} clips imported — film is incomplete.")
+    if not (folder / "final_video.mp4").exists():
+        warnings.append("Final MP4 not yet assembled — run /finalize first.")
+    warnings += [
+        "✅ Confirm you own or have permission for all music, images, footage, and face footage.",
+        "✅ Add YouTube disclosure for AI-generated / synthetic content where required.",
+        "✅ Manually review: violence, dangerous acts, hate, harassment, sexual content, child safety.",
+        "✅ Check advertiser-suitability guidelines before monetising.",
+        "⚠️  This is NOT an official YouTube review and cannot guarantee approval or monetisation.",
+    ]
+    return {
+        "status": "review_required",
+        "ready": imported >= total and total > 0,
+        "warnings": warnings,
+        "is_official_youtube_review": False,
+    }
