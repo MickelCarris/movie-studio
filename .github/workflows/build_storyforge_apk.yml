@@ -1,0 +1,41 @@
+name: Build StoryForge APK
+
+on:
+  push:
+    branches: [feature/storyforge-pipeline, master]
+    paths: ['storyforge/mobile/**']
+  workflow_dispatch:   # manual trigger button in Actions tab
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.1'
+          channel: stable
+          cache: true
+
+      - name: Flutter pub get
+        working-directory: storyforge/mobile
+        run: flutter pub get
+
+      - name: Build APK (debug)
+        working-directory: storyforge/mobile
+        run: |
+          flutter build apk --debug \
+            --dart-define=API_BASE_URL=http://192.168.1.1:8000
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: storyforge-debug
+          path: storyforge/mobile/build/app/outputs/flutter-apk/app-debug.apk
+          retention-days: 30
