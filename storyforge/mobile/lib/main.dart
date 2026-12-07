@@ -316,6 +316,75 @@ class _ProjectPageState extends State<ProjectPage> {
     await _refresh();
   }
 
+  Future<void> _kaggleStart() async {
+    if (_busy) return;
+    _setLog('Starting Kaggle render (uploading data + notebook)…', busy: true);
+    try {
+      final r = await http.post(
+        Uri.parse('${AppConfig.apiBaseUrl}/api/projects/${widget.pid}/kaggle/start'),
+      );
+      if (r.statusCode == 200) {
+        final d = jsonDecode(r.body);
+        _setLog('✅ Kaggle kernel started: ${d['kernel_ref']}\nPolling status…', busy: false);
+        // Start polling
+        _pollKaggleStatus();
+      } else {
+        _setLog('Kaggle start error: ${r.body}', busy: false);
+      }
+    } catch (e) {
+      _setLog('Kaggle start error: $e', busy: false);
+    }
+  }
+
+  Future<void> _pollKaggleStatus() async {
+    // Poll every 30s until complete or error
+    for (int i = 0; i < 60; i++) {
+      await Future.delayed(const Duration(seconds: 30));
+      try {
+        final r = await http.get(
+          Uri.parse('${AppConfig.apiBaseUrl}/api/projects/${widget.pid}/kaggle/status'),
+        );
+        if (r.statusCode == 200) {
+          final d = jsonDecode(r.body);
+          final status = d['status'] as String? ?? 'unknown';
+          if (status == 'complete') {
+            _setLog('✅ Kaggle render complete! Fetching clips…', busy: true);
+            await _kaggleFetch();
+            return;
+          } else if (status == 'error') {
+            _setLog('❌ Kaggle kernel failed. Check Kaggle.com for details.', busy: false);
+            return;
+          } else {
+            setState(() => _log = '⏳ Kaggle: $status (${(i + 1) * 30}s elapsed)…');
+          }
+        }
+      } catch (_) {
+        // Keep polling on network glitch
+      }
+    }
+    _setLog('Kaggle polling timed out. Tap "Check & Fetch" to retry.', busy: false);
+  }
+
+  Future<void> _kaggleFetch() async {
+    _setLog('Fetching rendered clips from Kaggle…', busy: true);
+    try {
+      final r = await http.post(
+        Uri.parse('${AppConfig.apiBaseUrl}/api/projects/${widget.pid}/kaggle/fetch'),
+      );
+      if (r.statusCode == 200) {
+        final d = jsonDecode(r.body);
+        final cnt = d['clips_imported'];
+        final tot = d['clips_total'];
+        _setLog('✅ $cnt/$tot clips imported!', busy: false);
+      } else {
+        _setLog('Fetch error: ${r.body}', busy: false);
+      }
+    } catch (e) {
+      _setLog('Fetch error: $e', busy: false);
+    }
+    await _refresh();
+  }
+
   Future<void> _downloadRenderRequest() async {
     _setLog('Downloading render_request.json…');
     final url =
@@ -530,38 +599,27 @@ class _ProjectPageState extends State<ProjectPage> {
           title: 'Render video on Kaggle (free GPU)',
           subtitle: imported > 0
               ? '✅ $imported/$total clips imported'
-              : 'CogVideoX-5B for best quality, Wan2.1 fallback',
+              : 'CogVideoX-5B → auto-render, no manual steps needed',
           done: imported >= total && total > 0,
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            OutlinedButton.icon(
-              onPressed: (total == 0 || _busy) ? null : _downloadRenderRequest,
-              icon: const Icon(Icons.download),
-              label: const Text('Download render_request.json'),
+            FilledButton.icon(
+              onPressed: (total == 0 || voiced == 0 || _busy) ? null : _kaggleStart,
+              icon: const Icon(Icons.rocket_launch),
+              label: const Text('Start Render on Kaggle'),
             ),
             const SizedBox(height: 6),
-            const Text(
-              '→ Upload to Kaggle, run storyforge_render notebook\n'
-              '→ Download each scene_NNN.mp4\n'
-              '→ Import clips below',
-              style: TextStyle(fontSize: 12, color: Colors.grey),
-            ),
-            const SizedBox(height: 8),
-            if (total > 0)
-              Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                children: List.generate(total, (i) {
-                  final n = i + 1;
-                  final done = n <= imported;
-                  return ActionChip(
-                    avatar: Icon(done ? Icons.check_circle : Icons.upload_file,
-                        size: 16,
-                        color: done ? Colors.green : null),
-                    label: Text('Scene $n'),
-                    onPressed: _busy ? null : () => _importClip(n),
-                  );
-                }),
+            if (imported < total && total > 0)
+              OutlinedButton.icon(
+                onPressed: _busy ? null : _kaggleFetch,
+                icon: const Icon(Icons.download_done),
+                label: const Text('Check & Fetch completed clips'),
               ),
+            const SizedBox(height: 4),
+            const Text(
+              'Needs ~/.kaggle/kaggle.json on phone.\n'
+              'App auto-starts render + polls every 30s + imports clips.',
+              style: TextStyle(fontSize: 11, color: Colors.grey),
+            ),
           ]),
         ),
 

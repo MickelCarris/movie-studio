@@ -312,6 +312,104 @@ def download_srt(pid: str):
     return FileResponse(srt, filename="subtitles.srt", media_type="text/plain")
 
 # ---------------------------------------------------------------------------
+# Kaggle auto-render
+# ---------------------------------------------------------------------------
+
+@app.get("/api/kaggle/check")
+def kaggle_check():
+    """Check if Kaggle credentials exist on this device."""
+    from pathlib import Path
+    creds = Path.home() / ".kaggle" / "kaggle.json"
+    if creds.exists():
+        import json
+        try:
+            d = json.loads(creds.read_text())
+            return {"configured": True, "username": d.get("username", "?")}
+        except Exception:
+            return {"configured": False, "error": "kaggle.json unreadable"}
+    return {"configured": False, "error": "~/.kaggle/kaggle.json not found"}
+
+
+@app.post("/api/projects/{pid}/kaggle/start")
+async def kaggle_start(pid: str):
+    """Push render_request + notebook to Kaggle and start GPU kernel."""
+    from .kaggle_auto import kaggle_start as _start
+    data = load_project(pid)
+    if not data.get("scenes"):
+        raise HTTPException(400, "Create scenes first")
+    folder = project_dir(pid)
+    try:
+        result = _start(pid, data, folder)
+    except RuntimeError as e:
+        raise HTTPException(400, str(e))
+    # Save kernel_ref in project
+    data["kaggle_kernel_ref"] = result["kernel_ref"]
+    data["kaggle_dataset_id"] = result["dataset_id"]
+    save_project(pid, data)
+    return {
+        "status": "started",
+        "kernel_ref": result["kernel_ref"],
+        "dataset_id": result["dataset_id"],
+        "message": "Kaggle kernel started. Poll /kaggle/status to track progress.",
+    }
+
+
+@app.get("/api/projects/{pid}/kaggle/status")
+def kaggle_status(pid: str):
+    """Poll Kaggle kernel run status."""
+    from .kaggle_auto import kaggle_status as _status
+    data = load_project(pid)
+    kernel_ref = data.get("kaggle_kernel_ref")
+    if not kernel_ref:
+        raise HTTPException(400, "No Kaggle kernel started for this project. Run /kaggle/start first.")
+    try:
+        result = _status(kernel_ref)
+    except RuntimeError as e:
+        raise HTTPException(400, str(e))
+    return result
+
+
+@app.post("/api/projects/{pid}/kaggle/fetch")
+async def kaggle_fetch(pid: str):
+    """Download rendered clips from completed Kaggle kernel output."""
+    from .kaggle_auto import kaggle_fetch as _fetch, kaggle_status as _status
+    data = load_project(pid)
+    kernel_ref = data.get("kaggle_kernel_ref")
+    if not kernel_ref:
+        raise HTTPException(400, "No Kaggle kernel started for this project.")
+    # Verify complete
+    try:
+        st = _status(kernel_ref)
+    except RuntimeError as e:
+        raise HTTPException(400, str(e))
+    if st["status"] != "complete":
+        raise HTTPException(400, f"Kernel not complete yet: {st['status']}")
+    folder = project_dir(pid)
+    try:
+        imported_names = _fetch(kernel_ref, folder)
+    except RuntimeError as e:
+        raise HTTPException(400, str(e))
+    # Update project scenes with video_path
+    clips_dir = folder / "clips"
+    for name in imported_names:
+        try:
+            n = int(name.replace("scene_", "").replace(".mp4", ""))
+        except ValueError:
+            continue
+        for s in data.get("scenes", []):
+            if s["scene_number"] == n:
+                s["video_path"] = str(clips_dir / name)
+    save_project(pid, data)
+    total = len(data.get("scenes", []))
+    return {
+        "imported": imported_names,
+        "clips_imported": len(imported_names),
+        "clips_total": total,
+        "ready_to_finalize": len(imported_names) >= total,
+    }
+
+
+# ---------------------------------------------------------------------------
 # YouTube check
 # ---------------------------------------------------------------------------
 
