@@ -182,6 +182,7 @@ class TimelinePreview extends StatefulWidget {
     this.videoFactory,
     this.onTimeChanged,
     this.tick = const Duration(milliseconds: 50),
+    this.scrubSeconds,
   });
 
   final List<PreviewClip> clips;
@@ -196,6 +197,12 @@ class TimelinePreview extends StatefulWidget {
 
   /// How often the player checks for the end of a clip.
   final Duration tick;
+
+  /// When non-null and changed, the player seeks to this position (in
+  /// movie-seconds) and pauses. Set this while the user drags the playhead
+  /// to sync the preview frame to the scrub position. Set to null when the
+  /// drag ends (the preview stays paused at the last scrubbed frame).
+  final double? scrubSeconds;
 
   @override
   State<TimelinePreview> createState() => _TimelinePreviewState();
@@ -245,6 +252,13 @@ class _TimelinePreviewState extends State<TimelinePreview> {
         _status = 'The sequence changed. Press play to watch it again.';
         _statusIsError = false;
       }
+    }
+    // Scrubbing: seek when scrubSeconds changes to a new non-null value.
+    final newScrub = widget.scrubSeconds;
+    final oldScrub = oldWidget.scrubSeconds;
+    if (newScrub != null && newScrub != oldScrub) {
+      if (_playing) _stop();
+      unawaited(_seek(newScrub.clamp(0.0, _timeline.totalSeconds)));
     }
   }
 

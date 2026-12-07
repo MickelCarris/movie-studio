@@ -264,6 +264,72 @@ void main() {
       expect(videos['a']!.playing, isFalse);
       expect(find.textContaining('The sequence changed'), findsOneWidget);
     });
+
+    testWidgets('scrubSeconds seeks preview and stops playback', (tester) async {
+      // Build with no scrub
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: TimelinePreview(
+                clips: clips,
+                loadProxy: loadProxy,
+                videoFactory: factory,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      // Start playback
+      await tester.tap(find.byKey(const Key('previewPlay')));
+      await tester.pump();
+      await tester.pump();
+      expect(videos['a']!.playing, isTrue);
+
+      // Begin scrub: set scrubSeconds = 1.0 (into first clip)
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: TimelinePreview(
+                clips: clips,
+                loadProxy: loadProxy,
+                videoFactory: factory,
+                scrubSeconds: 1.0,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+      // Playback should have stopped
+      expect(videos['a']?.playing ?? false, isFalse);
+      // Seek should have been issued to clip a at the right offset
+      expect(log, contains('a seek 2.0')); // clip a: startSeconds=1, so offset=1+1=2
+
+      // Scrub further
+      log.clear();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: TimelinePreview(
+                clips: clips,
+                loadProxy: loadProxy,
+                videoFactory: factory,
+                scrubSeconds: 1.5,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+      expect(log, contains('a seek 2.5')); // 1 + 1.5
+    });
   });
 
   testWidgets('the editor asks the backend for proxies and plays the sequence',

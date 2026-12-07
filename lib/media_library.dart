@@ -182,6 +182,9 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
 
   /// Current playhead position in movie seconds (driven by preview player).
   double _playheadSeconds = 0.0;
+  /// True while the user is actively dragging the playhead in the timeline ruler.
+  /// Used to sync the preview to the scrub position.
+  bool _isScrubbing = false;
 
   /// Flattened view of all clips across all tracks (for backward compat & orchestration).
   List<_TimelineClip> get _allClips => _tracks.expand((t) => t.clips).toList();
@@ -3838,7 +3841,10 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
                     preset: _exportPreset,
                     loadProxy: _loadPreviewProxy,
                     videoFactory: widget.previewVideoFactory,
-                    onTimeChanged: (t) => setState(() => _playheadSeconds = t),
+                    onTimeChanged: (t) {
+                      if (!_isScrubbing) setState(() => _playheadSeconds = t);
+                    },
+                    scrubSeconds: _isScrubbing ? _playheadSeconds : null,
                   ),
                   const SizedBox(height: 8),
                   MusicPanel(
@@ -4694,6 +4700,8 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
       multiTrackEnabled: widget.multiTrackEnabled,
       playheadSeconds: _playheadSeconds,
       onPlayheadChanged: (s) => setState(() => _playheadSeconds = s),
+      onPlayheadDragStart: () => setState(() => _isScrubbing = true),
+      onPlayheadDragEnd: () => setState(() => _isScrubbing = false),
       totalSeconds: _movieSeconds,
       onZoomChanged: (newSpp, focalSec) {
         // Keep the focal point stationary: adjust scroll so the same second
@@ -5878,6 +5886,8 @@ class _MultiTrackTimeline extends StatefulWidget {
     this.multiTrackEnabled = false,
     this.playheadSeconds = 0.0,
     this.onPlayheadChanged,
+    this.onPlayheadDragStart,
+    this.onPlayheadDragEnd,
     this.totalSeconds = 0.0,
     this.onZoomChanged,
   });
@@ -5907,6 +5917,10 @@ class _MultiTrackTimeline extends StatefulWidget {
   final bool multiTrackEnabled;
   final double playheadSeconds;
   final void Function(double seconds)? onPlayheadChanged;
+  /// Called when the user starts dragging the playhead (scrub start).
+  final VoidCallback? onPlayheadDragStart;
+  /// Called when the user releases the playhead drag (scrub end).
+  final VoidCallback? onPlayheadDragEnd;
   final double totalSeconds;
   /// Called when the user scroll-zooms the timeline. Provides the new
   /// secondsPerPixel value and the focal point in seconds (so the parent can
@@ -6062,8 +6076,15 @@ class _MultiTrackTimelineState extends State<_MultiTrackTimeline> {
       child: ClipRect(
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
-          onTapDown: (d) => _seekTo(d.localPosition.dx),
+          onTapDown: (d) {
+            widget.onPlayheadDragStart?.call();
+            _seekTo(d.localPosition.dx);
+            widget.onPlayheadDragEnd?.call();
+          },
+          onHorizontalDragStart: (_) => widget.onPlayheadDragStart?.call(),
           onHorizontalDragUpdate: (d) => _seekTo(d.localPosition.dx),
+          onHorizontalDragEnd: (_) => widget.onPlayheadDragEnd?.call(),
+          onHorizontalDragCancel: () => widget.onPlayheadDragEnd?.call(),
           child: OverflowBox(
             alignment: Alignment.centerLeft,
             maxWidth: rulerWidth,
