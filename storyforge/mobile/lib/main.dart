@@ -261,6 +261,7 @@ class _ProjectPageState extends State<ProjectPage> {
   List<dynamic> _scenes = [];
   bool _busy = false;
   String _log = '';
+  String _kaggleStatus = ''; // 'queued' | 'running' | 'complete' | 'error' | ''
 
   @override
   void initState() {
@@ -352,10 +353,14 @@ class _ProjectPageState extends State<ProjectPage> {
             await _kaggleFetch();
             return;
           } else if (status == 'error') {
+            setState(() => _kaggleStatus = 'error');
             _setLog('❌ Kaggle kernel failed. Check Kaggle.com for details.', busy: false);
             return;
           } else {
-            setState(() => _log = '⏳ Kaggle: $status (${(i + 1) * 30}s elapsed)…');
+            setState(() {
+              _kaggleStatus = status;
+              _log = '⏳ Kaggle: $status (${(i + 1) * 30}s elapsed)…';
+            });
           }
         }
       } catch (_) {
@@ -556,6 +561,18 @@ class _ProjectPageState extends State<ProjectPage> {
               _StatusRow('Scenes planned', total > 0, '$total scenes'),
               _StatusRow('Voice generated', voiced >= total && total > 0,
                   '$voiced/$total scenes'),
+              if (_kaggleStatus.isNotEmpty)
+                _StatusRow(
+                  'Kaggle render',
+                  _kaggleStatus == 'complete',
+                  _kaggleStatus == 'complete'
+                      ? '✅ Done'
+                      : _kaggleStatus == 'error'
+                          ? '❌ Failed'
+                          : _kaggleStatus == 'running'
+                              ? '🎬 Rendering…'
+                              : '⏳ Queued',
+                ),
               _StatusRow(
                   'Clips imported', imported >= total && total > 0,
                   '$imported/$total clips'),
