@@ -297,16 +297,21 @@ class _ProjectPageState extends State<ProjectPage> {
   }
 
   Future<void> _generateVoice() async {
-    _setLog('Generating voice for each scene…');
-    final r = await http.post(
-        Uri.parse('${AppConfig.apiBaseUrl}/api/projects/${widget.pid}/voice'),
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({'voice': 'auto', 'rate': '+0%', 'pitch': '+0Hz'}));
-    if (r.statusCode == 200) {
-      final d = jsonDecode(r.body);
-      _setLog('✅ Voice done: ${d['scenes_voiced']}/${d['total']} scenes (${d['voice']})');
-    } else {
-      _setLog('Voice error: ${r.body}');
+    if (_busy) return;
+    _setLog('Generating voice for each scene…', busy: true);
+    try {
+      final r = await http.post(
+          Uri.parse('${AppConfig.apiBaseUrl}/api/projects/${widget.pid}/voice'),
+          headers: {'Content-Type': 'application/json'},
+          body: jsonEncode({'voice': 'auto', 'rate': '+0%', 'pitch': '+0Hz'}));
+      if (r.statusCode == 200) {
+        final d = jsonDecode(r.body);
+        _setLog('✅ Voice done: ${d['scenes_voiced']}/${d['total']} scenes', busy: false);
+      } else {
+        _setLog('Voice error: ${r.body}', busy: false);
+      }
+    } catch (e) {
+      _setLog('Voice error: $e', busy: false);
     }
     await _refresh();
   }
@@ -442,8 +447,11 @@ class _ProjectPageState extends State<ProjectPage> {
     }
   }
 
-  void _setLog(String msg) {
-    setState(() { _busy = msg.startsWith('✅') || msg.contains('error') ? false : true; _log = msg; });
+  void _setLog(String msg, {bool? busy}) {
+    setState(() {
+      _busy = busy ?? !(msg.startsWith('✅') || msg.toLowerCase().contains('error'));
+      _log = msg;
+    });
   }
 
   @override

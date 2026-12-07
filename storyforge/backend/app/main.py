@@ -94,8 +94,11 @@ async def voice(pid: str, req: VoiceRequest):
     # Auto-pick voice from language + gender if not specified
     lang = data.get("language", "en")
     gender = data.get("voice_gender", "female")
-    voice_id = req.voice if req.voice != "en-US-AriaNeural" else \
-        VOICE_MAP.get(lang, VOICE_MAP["en"]).get(gender, "en-US-AriaNeural")
+    # "auto" or default → pick from language + gender
+    if req.voice in ("auto", "en-US-AriaNeural", "", None):
+        voice_id = VOICE_MAP.get(lang, VOICE_MAP["en"]).get(gender, "en-US-AriaNeural")
+    else:
+        voice_id = req.voice
 
     folder = project_dir(pid)
     try:
