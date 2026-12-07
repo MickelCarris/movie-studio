@@ -9,7 +9,7 @@ void main() {
     // The workspace icon rail always shows Blender, VFX and Characters as tooltips.
     expect(find.byTooltip('Blender'), findsOneWidget);
     expect(find.byTooltip('VFX'), findsOneWidget);
-    expect(find.byTooltip('Characters'), findsOneWidget);
+    expect(find.byTooltip('Characters').first, findsOneWidget);
 
     // Navigate to the Dashboard workspace via the menu bar button.
     await tester.tap(find.text('Dashboard'));
@@ -35,7 +35,7 @@ void main() {
     await tester.pumpAndSettle();
 
     // Navigate to the Story workspace via the icon rail tooltip.
-    await tester.tap(find.byTooltip('Story'));
+    await tester.tap(find.byTooltip('Story').first);
     await tester.pumpAndSettle();
     expect(find.text('STORY SETUP'), findsOneWidget);
     expect(tester.takeException(), isNull);

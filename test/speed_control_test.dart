@@ -165,7 +165,7 @@ void main() {
     }
 
     Future<Map<String, dynamic>> exportBody(WidgetTester tester) async {
-      await tap(tester, find.text('Export MP4'));
+      await tap(tester, find.text('🎬  Export Movie'));
       return exports.last;
     }
 

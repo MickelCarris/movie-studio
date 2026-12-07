@@ -151,12 +151,12 @@ void main() {
     expect(find.widgetWithText(TextField, 'The lost dog'), findsOneWidget);
 
     await tapKey(tester, 'exportSummary'); // scroll helper
-    await tester.tap(find.text('Export MP4'));
+    await tester.tap(find.text('🎬  Export Movie'));
     await tester.pumpAndSettle();
     expect((exports.last['subtitles'] as List), hasLength(2));
 
     await tapKey(tester, 'burnSubtitles');
-    await tester.tap(find.text('Export MP4'));
+    await tester.tap(find.text('🎬  Export Movie'));
     await tester.pumpAndSettle();
     expect(exports.last['subtitles'], isEmpty);
 
@@ -235,7 +235,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('The Lost Dog'), findsOneWidget);
 
-    await tester.tap(find.text('Export MP4'));
+    await tester.tap(find.text('🎬  Export Movie'));
     await tester.pumpAndSettle();
     final title = (exports.last['titles'] as List).single as Map<String, dynamic>;
     expect(title['position'], 'top');

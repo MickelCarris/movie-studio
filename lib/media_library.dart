@@ -5387,8 +5387,8 @@ class _TrackClipList extends StatelessWidget {
       );
     }
 
-    return ConstrainedBox(
-      constraints: BoxConstraints(minHeight: clipHeight),
+    return SizedBox(
+      height: clipHeight,
       child: ReorderableListView.builder(
         scrollController: scrollController,
         scrollDirection: Axis.horizontal,
