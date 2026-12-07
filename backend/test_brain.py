@@ -629,3 +629,62 @@ class SetCinematicTest(unittest.TestCase):
         result = brain.interpret(brain.InterpretRequest(text="make the colours warm", context=brain.BrainContext.model_validate(CONTEXT)))
         self.assertEqual(result["actions"][0]["action"], "set_cinematic")
         self.assertEqual(result["actions"][0]["color_grade"], "warm")
+
+
+class SmartClarifyTest(unittest.TestCase):
+    """Tests for context-aware clarify messages (smarter errors)."""
+
+    def test_clip_error_includes_sequence_positions(self):
+        """When clip number is out of range, message lists available positions."""
+        a = brain.BrainAction(action="remove_clip", clip=9)
+        result = brain.validate_action(a, ctx())
+        self.assertEqual(result.action, "clarify")
+        self.assertIn("9", result.question)
+        self.assertIn("1", result.question)  # lists positions
+
+    def test_clip_none_message_lists_clips(self):
+        """When clip is None for an op that needs one, message shows clip count."""
+        a = brain.BrainAction(action="trim_clip", clip=None, end=5.0)
+        result = brain.validate_action(a, ctx())
+        self.assertEqual(result.action, "clarify")
+        self.assertIn("3", result.question)  # 3 clips in fixture
+
+    def test_add_clip_unknown_asset_shows_library(self):
+        """When a named file isn't in the library, clarify lists what is."""
+        a = brain.BrainAction(action="add_clip", asset="missing_file.mp4")
+        result = brain.validate_action(a, ctx())
+        self.assertEqual(result.action, "clarify")
+        self.assertIn("beach.mp4", result.question)
+
+    def test_add_clip_no_asset_shows_library(self):
+        """When no asset given, clarify lists library."""
+        a = brain.BrainAction(action="add_clip", asset=None)
+        result = brain.validate_action(a, ctx())
+        self.assertEqual(result.action, "clarify")
+        self.assertIn("beach.mp4", result.question)
+
+    def test_add_still_unknown_asset_shows_library(self):
+        a = brain.BrainAction(action="add_still", asset="unknown.png", seconds=4)
+        result = brain.validate_action(a, ctx())
+        self.assertEqual(result.action, "clarify")
+        self.assertIn("beach.mp4", result.question)
+
+    def test_trim_no_end_shows_source_length(self):
+        """trim_clip with no end shows source length in clarify message."""
+        a = brain.BrainAction(action="trim_clip", clip=1, end=None)
+        result = brain.validate_action(a, ctx())
+        self.assertEqual(result.action, "clarify")
+        self.assertIn("12", result.question)  # source is 12s
+
+    def test_asset_list_helper_truncates(self):
+        """_asset_list() truncates when library has more than max_items."""
+        many_assets = [{"filename": f"clip{i}.mp4", "duration_seconds": 5} for i in range(10)]
+        big_ctx = brain.BrainContext.model_validate({**CONTEXT, "assets": many_assets})
+        result = brain._asset_list(big_ctx, max_items=6)
+        self.assertIn("and 4 more", result)
+
+    def test_asset_list_helper_all_shown(self):
+        result = brain._asset_list(ctx(), max_items=6)
+        self.assertIn("beach.mp4", result)
+        self.assertIn("city.mov", result)
+        self.assertNotIn("more", result)

@@ -595,6 +595,29 @@ EXAMPLES = [
      [{"action": "apply_effect", "clip": 1, "effect": "denoise", "amount": 1.0}]),
     ("add vintage look to clip 2",
      [{"action": "apply_effect", "clip": 2, "effect": "color_grade", "amount": 1.0, "preset": "vintage"}]),
+    # Multi-step chaining examples — show the AI how to combine actions for creative requests
+    ("make it look cinematic",
+     [{"action": "auto_edit", "style": "cinematic"},
+      {"action": "set_cinematic", "color_grade": "warm", "letterbox": True, "grain": True},
+      {"action": "fade", "target": "movie", "direction": "both", "seconds": 1.5}]),
+    ("Tamil movie feel — hero intro style",
+     [{"action": "set_speed", "clip": 1, "speed": 0.5},
+      {"action": "set_cinematic", "color_grade": "warm", "letterbox": True},
+      {"action": "add_title", "text": "Hero Entry", "placement": "start", "duration_seconds": 3,
+       "size": "large", "screen_position": "center", "color": "#FFD60A"}]),
+    ("polish this for YouTube Shorts",
+     [{"action": "set_export", "resolution": "1080p", "aspect": "9:16"},
+      {"action": "auto_edit", "style": "fast-paced", "target_seconds": 55},
+      {"action": "set_cinematic", "color_grade": "warm", "loudness_normalize": True}]),
+    ("make a documentary-style cut with subtitles",
+     [{"action": "auto_edit", "style": "documentary"},
+      {"action": "set_cinematic", "color_grade": "neutral_film"},
+      {"action": "make_subtitles", "language": "auto"}]),
+    ("horror vibe with music",
+     [{"action": "auto_edit", "style": "cinematic"},
+      {"action": "set_cinematic", "color_grade": "cold", "grain": True},
+      {"action": "fade", "target": "movie", "direction": "in", "seconds": 3},
+      {"action": "auto_music", "mood": "dark"}]),
 ]
 
 SYSTEM_PROMPT = (
@@ -641,6 +664,14 @@ SYSTEM_PROMPT = (
     "- 'denoise/reduce noise/clean up' → apply_effect denoise\n"
     "- 'dark vignette/cinematic frame' → apply_effect vignette\n"
     "- smart_vlog: return ONE smart_vlog action — the app builds the full pipeline\n"
+    "MULTI-STEP CHAINING: for compound creative requests, return multiple actions in one reply:\n"
+    "- 'make it cinematic' → [auto_edit cinematic, set_cinematic warm+letterbox+grain, fade both]\n"
+    "- 'Tamil movie feel' → [set_speed clip 1 slow, set_cinematic warm+letterbox, add_title large yellow]\n"
+    "- 'polish for YouTube Shorts' → [set_export 1080p 9:16, auto_edit fast-paced, set_cinematic loudness]\n"
+    "- 'documentary style with subs' → [auto_edit documentary, set_cinematic neutral, make_subtitles]\n"
+    "- 'horror vibe with music' → [auto_edit cinematic, set_cinematic cold+grain, fade in, auto_music dark]\n"
+    "Chain only actions that are related to the same creative intent. "
+    "Never chain unrelated actions the user didn't ask for.\n"
     "\n"
     "Use current workspace, selected assets, and recent instructions only to resolve references. "
     "Never repeat an earlier instruction unless explicitly asked.\n"
@@ -752,15 +783,27 @@ def _find_asset(name: str, context: BrainContext) -> ContextAsset | None:
     return matches[0] if len(matches) == 1 else None
 
 
+def _asset_list(context: BrainContext, max_items: int = 6) -> str:
+    """Human-readable list of library filenames for use in clarify messages."""
+    names = [a.filename for a in context.assets[:max_items]]
+    tail = f" (and {len(context.assets) - max_items} more)" if len(context.assets) > max_items else ""
+    return ", ".join(names) + tail if names else "none"
+
+
 def _clip(action: BrainAction, context: BrainContext) -> ContextClip | str:
     if not context.timeline:
         return "The sequence is empty. Add a clip first."
+    n = len(context.timeline)
+    clip_list = ", ".join(str(c.position) for c in context.timeline)
     if action.clip is None:
-        return "Which clip do you mean? Say e.g. 'clip 2' or 'the last clip'."
-    if not 1 <= action.clip <= len(context.timeline):
+        return (
+            f"Which clip do you mean? The sequence has {n} clip(s): {clip_list}. "
+            f"Say e.g. 'clip 1' or 'the last clip'."
+        )
+    if not 1 <= action.clip <= n:
         return (
             f"There is no clip {action.clip}; the sequence has "
-            f"{len(context.timeline)} clip(s)."
+            f"{n} clip(s): {clip_list}."
         )
     return context.timeline[action.clip - 1]
 
@@ -917,10 +960,15 @@ def validate_action(action: BrainAction, context: BrainContext) -> BrainAction:
 
     if kind == "add_clip":
         if not action.asset:
-            return _clarify("Which file should I add to the sequence?")
+            avail = _asset_list(context)
+            return _clarify(f"Which file should I add to the sequence? Library: {avail}.")
         asset = _find_asset(action.asset, context)
         if asset is None:
-            return _clarify(f"I can't find '{action.asset}' in the media library.")
+            avail = _asset_list(context)
+            return _clarify(
+                f"I can't find '{action.asset}' in the media library. "
+                f"Available files: {avail}."
+            )
         return action.model_copy(update={"asset": asset.filename})
 
     if kind in {"remove_clip", "trim_clip", "split_clip", "reorder_clip"}:
@@ -932,7 +980,10 @@ def validate_action(action: BrainAction, context: BrainContext) -> BrainAction:
             start = action.start if action.start is not None else 0.0
             end = action.end
             if end is None:
-                return _clarify("Where should the trimmed clip end, in seconds?")
+                src_desc = f" (source is {source:.1f}s)" if source else ""
+                return _clarify(
+                    f"Where should the trimmed clip end, in seconds{src_desc}?"
+                )
             if start < 0 or end <= start:
                 return _clarify("The trim start must be before the end.")
             if source and end > source + 0.01:
@@ -1237,10 +1288,15 @@ def validate_action(action: BrainAction, context: BrainContext) -> BrainAction:
         return BrainAction(action="add_music", music=track.filename, volume_percent=40)
     if kind == "add_still":
         if not action.asset:
-            return _clarify("Which image file should I show? Give the file name.")
+            avail = _asset_list(context)
+            return _clarify(f"Which image file should I show? Library: {avail}.")
         asset = _find_asset(action.asset, context)
         if asset is None:
-            return _clarify(f"I can't find '{action.asset}' in the media library.")
+            avail = _asset_list(context)
+            return _clarify(
+                f"I can't find '{action.asset}' in the media library. "
+                f"Available files: {avail}."
+            )
         seconds = action.seconds if action.seconds is not None else 4.0
         if seconds <= 0 or seconds > 60:
             return _clarify("How many seconds should the image be shown (0.1 to 60)?")
