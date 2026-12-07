@@ -32,7 +32,8 @@ async def create_all_voices(scenes: list[dict], folder: Path, voice: str,
         try:
             await create_voice_for_scene(s["narration"], out, voice, rate, pitch)
             s["voice_path"] = str(out)
-        except Exception:
+        except Exception as e:
+            print(f"[voice] scene {s['scene_number']} failed: {e}")
             s["voice_path"] = None
     return scenes
 
