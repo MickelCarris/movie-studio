@@ -2,8 +2,8 @@ from pydantic import BaseModel, Field
 from typing import Optional
 
 class ProjectCreate(BaseModel):
-    title: str = Field(min_length=1, max_length=200)
-    story: str = Field(min_length=5, max_length=10_000)
+    title: str
+    story: str
     language: str = "en"           # "en" or "ta"
     voice_gender: str = "female"   # "female" or "male"
 
