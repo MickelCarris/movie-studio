@@ -3,7 +3,7 @@ name: Build StoryForge APK
 on:
   push:
     branches: [feature/storyforge-pipeline, master]
-    paths: ['storyforge/mobile/**']
+    paths: ['storyforge/mobile/**', '.github/workflows/build_storyforge_apk.yml']
   workflow_dispatch:
 
 jobs:
@@ -23,17 +23,14 @@ jobs:
           channel: stable
           cache: true
 
-      - name: Create Flutter project scaffold
+      - name: Bootstrap Android project
         working-directory: storyforge/mobile
         run: |
-          flutter create --platforms=android --org com.storyforge . --project-name storyforge_ai
-          # Overwrite generated lib/main.dart with our version
-          # (flutter create overwrites lib/main.dart — restore ours)
-          git checkout -- lib/main.dart lib/ pubspec.yaml 2>/dev/null || true
-
-      - name: Flutter pub get
-        working-directory: storyforge/mobile
-        run: flutter pub get
+          # Create full Flutter Android scaffold in a temp dir, copy android/ folder
+          flutter create --platforms=android --org com.storyforge /tmp/sf_scaffold --project-name storyforge_ai
+          cp -r /tmp/sf_scaffold/android ./android
+          # Restore our pubspec and lib from checkout
+          flutter pub get
 
       - name: Build APK (debug)
         working-directory: storyforge/mobile
