@@ -3605,6 +3605,8 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
                                           loadProxy: _loadPreviewProxy,
                                           videoFactory:
                                               widget.previewVideoFactory,
+                                          musicTrack: _music,
+                                          musicBaseUrl: ApiConfig.baseUrl,
                                         ),
                                 ),
                               ),
@@ -3845,6 +3847,8 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
                       if (!_isScrubbing) setState(() => _playheadSeconds = t);
                     },
                     scrubSeconds: _isScrubbing ? _playheadSeconds : null,
+                    musicTrack: _music,
+                    musicBaseUrl: ApiConfig.baseUrl,
                   ),
                   const SizedBox(height: 8),
                   MusicPanel(
@@ -5616,35 +5620,31 @@ class _TrackClipCardState extends State<_TrackClipCard> {
   void _onLeftEdgeDrag(DragUpdateDetails d) {
     _leftDragAccum += d.delta.dx;
     final delta = _leftDragAccum * widget.secondsPerPixel;
+    // Only move if we've accumulated at least 1px worth of drag
+    if (delta.abs() < widget.secondsPerPixel) return;
     final cur = double.tryParse(widget.clip.startController.text) ?? 0.0;
     final raw = (cur + delta).clamp(0.0, widget.clip.asset.durationSeconds - 0.1);
-    // Snap target for left trim: playhead expressed as asset-time offset from asset head.
-    // = how far the playhead is past this clip's start in the timeline.
     final snapTarget = (widget.playheadSeconds - widget.clipTimelineStart)
         .clamp(0.0, widget.clip.asset.durationSeconds - 0.1);
     final newStart = _snapTo(raw, snapTarget);
-    if ((newStart - cur).abs() > 0.01) {
-      widget.clip.startController.text = newStart.toStringAsFixed(3);
-      _leftDragAccum = 0;
-      widget.onTrimChanged();
-    }
+    widget.clip.startController.text = newStart.toStringAsFixed(3);
+    _leftDragAccum = 0;
+    widget.onTrimChanged();
   }
 
   void _onRightEdgeDrag(DragUpdateDetails d) {
     _rightDragAccum += d.delta.dx;
     final delta = _rightDragAccum * widget.secondsPerPixel;
+    if (delta.abs() < widget.secondsPerPixel) return;
     final cur = double.tryParse(widget.clip.endController.text) ?? widget.clip.asset.durationSeconds;
     final raw = (cur + delta).clamp(0.1, widget.clip.asset.durationSeconds);
-    // Snap target for right trim: trimStart + (playhead past clip start).
     final trimStart = double.tryParse(widget.clip.startController.text) ?? 0.0;
     final snapTarget = (trimStart + widget.playheadSeconds - widget.clipTimelineStart)
         .clamp(0.1, widget.clip.asset.durationSeconds);
     final newEnd = _snapTo(raw, snapTarget);
-    if ((newEnd - cur).abs() > 0.01) {
-      widget.clip.endController.text = newEnd.toStringAsFixed(3);
-      _rightDragAccum = 0;
-      widget.onTrimChanged();
-    }
+    widget.clip.endController.text = newEnd.toStringAsFixed(3);
+    _rightDragAccum = 0;
+    widget.onTrimChanged();
   }
 
   @override

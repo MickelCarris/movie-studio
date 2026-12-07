@@ -14,10 +14,13 @@ library;
 import 'dart:async';
 
 // ignore: deprecated_member_use
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:video_player/video_player.dart';
 
+import 'preview_audio_stub.dart'
+    if (dart.library.js_interop) 'preview_audio_web.dart';
 import 'project_model.dart';
 
 /// One clip as the preview plays it.
@@ -183,6 +186,8 @@ class TimelinePreview extends StatefulWidget {
     this.onTimeChanged,
     this.tick = const Duration(milliseconds: 50),
     this.scrubSeconds,
+    this.musicTrack,
+    this.musicBaseUrl,
   });
 
   final List<PreviewClip> clips;
@@ -203,6 +208,12 @@ class TimelinePreview extends StatefulWidget {
   /// to sync the preview frame to the scrub position. Set to null when the
   /// drag ends (the preview stays paused at the last scrubbed frame).
   final double? scrubSeconds;
+
+  /// Optional background music to play in sync with the preview (web only).
+  final MusicTrack? musicTrack;
+
+  /// Base URL for audio file endpoint, e.g. "http://localhost:8000".
+  final String? musicBaseUrl;
 
   @override
   State<TimelinePreview> createState() => _TimelinePreviewState();
@@ -232,6 +243,10 @@ class _TimelinePreviewState extends State<TimelinePreview> {
   bool _ticking = false;
   String? _status;
   bool _statusIsError = false;
+
+  // Music preview (web only).
+  PreviewAudio? _music;
+  String? _musicSrc;
   final Set<String> _forwardOnly = {};
   Timer? _timer;
   int _generation = 0; // bumps on every seek/play so stale work is ignored
@@ -260,6 +275,11 @@ class _TimelinePreviewState extends State<TimelinePreview> {
       if (_playing) _stop();
       unawaited(_seek(newScrub.clamp(0.0, _timeline.totalSeconds)));
     }
+    // Keep music element in sync when track/url changes.
+    if (widget.musicTrack?.audioId != oldWidget.musicTrack?.audioId ||
+        widget.musicBaseUrl != oldWidget.musicBaseUrl) {
+      _syncMusicElement();
+    }
   }
 
   @override
@@ -269,7 +289,62 @@ class _TimelinePreviewState extends State<TimelinePreview> {
     for (final loaded in _open.values) {
       unawaited(loaded.video.dispose());
     }
+    _music?.dispose();
+    _music = null;
     super.dispose();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Music helpers (web only via conditional import)
+  // ---------------------------------------------------------------------------
+
+  String? _buildMusicSrc() {
+    if (!kIsWeb) return null;
+    final track = widget.musicTrack;
+    final base = widget.musicBaseUrl;
+    if (track == null || base == null) return null;
+    return '$base/audio/${track.audioId}/file';
+  }
+
+  void _syncMusicElement() {
+    if (!kIsWeb) return;
+    final src = _buildMusicSrc();
+    if (src == null) {
+      _music?.dispose();
+      _music = null;
+      _musicSrc = null;
+      return;
+    }
+    if (_music == null || _musicSrc != src) {
+      _music?.dispose();
+      _music = PreviewAudio(src);
+      _musicSrc = src;
+      final track = widget.musicTrack!;
+      _music!.setVolume(track.volumePercent / 100.0);
+    }
+  }
+
+  void _musicPlay(double movieSeconds) {
+    final track = widget.musicTrack;
+    if (!kIsWeb || _music == null || track == null) return;
+    // Map movie-time to music position.
+    final musicPos = (movieSeconds - track.startSeconds)
+        .clamp(0.0, track.audioDurationSeconds);
+    _music!.seek(musicPos);
+    _music!.play();
+  }
+
+  void _musicPause() {
+    if (!kIsWeb) return;
+    _music?.pause();
+  }
+
+  void _musicSeek(double movieSeconds) {
+    final track = widget.musicTrack;
+    if (!kIsWeb || _music == null || track == null) return;
+    final musicPos = (movieSeconds - track.startSeconds)
+        .clamp(0.0, track.audioDurationSeconds);
+    _music!.seek(musicPos);
   }
 
   /// Handle J/K/L / Space shortcuts.
@@ -438,6 +513,7 @@ class _TimelinePreviewState extends State<TimelinePreview> {
     if (widget.clips.isEmpty || _playing) return;
     if (_movieTime >= _timeline.totalSeconds - 0.05) _movieTime = 0;
     final (index, offset) = _timeline.locate(_movieTime);
+    _syncMusicElement();
     setState(() {
       _playing = true;
       _status = null;
@@ -445,6 +521,7 @@ class _TimelinePreviewState extends State<TimelinePreview> {
     });
     final shown = await _showClip(index, offset);
     if (!shown || !mounted || !_playing) return;
+    _musicPlay(_movieTime);
     _timer?.cancel();
     _timer = Timer.periodic(widget.tick, (_) => unawaited(_onTick()));
   }
@@ -457,6 +534,7 @@ class _TimelinePreviewState extends State<TimelinePreview> {
     _preparing = false;
     final current = _current;
     if (current != null) unawaited(current.video.pause());
+    _musicPause();
   }
 
   void _pause() => setState(_stop);
@@ -465,6 +543,7 @@ class _TimelinePreviewState extends State<TimelinePreview> {
     if (widget.clips.isEmpty) return;
     final (index, offset) = _timeline.locate(movieSeconds);
     await _showClip(index, offset);
+    _musicSeek(movieSeconds);
     widget.onTimeChanged?.call(_movieTime);
   }
 
@@ -713,8 +792,8 @@ class _TimelinePreviewState extends State<TimelinePreview> {
         Padding(
           padding: const EdgeInsets.only(top: 4),
           child: Text(
-            'Low-res preview: trims, speed, reverse, clip volume, titles and '
-            'subtitles. Music, fades and transitions are only in the export.',
+            'Low-res preview: trims, speed, reverse, clip volume, titles, '
+            'subtitles and music. Fades and transitions are only in the export.',
             style: TextStyle(fontSize: 11, color: muted),
           ),
         ),

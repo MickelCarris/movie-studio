@@ -276,6 +276,21 @@ class RealExportTests(unittest.TestCase):
         self.assertEqual(listed[0]["filename"], "music.wav")
         self.assertAlmostEqual(listed[0]["duration_seconds"], 2, delta=0.1)
 
+    def test_audio_file_endpoint_serves_bytes(self):
+        audio_id = self.audio["id"]
+        r = self.client.get(f"/audio/{audio_id}/file")
+        self.assertEqual(r.status_code, 200)
+        self.assertGreater(len(r.content), 100)
+
+    def test_audio_file_endpoint_404_unknown(self):
+        fake_id = "a" * 32
+        r = self.client.get(f"/audio/{fake_id}/file")
+        self.assertEqual(r.status_code, 404)
+
+    def test_audio_file_endpoint_422_bad_id(self):
+        r = self.client.get("/audio/not-a-valid-id!!/file")
+        self.assertEqual(r.status_code, 422)
+
     def test_rejects_non_audio(self):
         with open(self.files / "tall.mp4", "rb") as handle:
             response = self.client.post("/audio", files={"file": ("tall.mp3", handle, "audio/mpeg")})

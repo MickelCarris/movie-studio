@@ -3178,6 +3178,24 @@ async def upload_audio(file: UploadFile = File(...)):
             shutil.rmtree(temporary_directory, ignore_errors=True)
 
 
+@app.get("/audio/{audio_id}/file")
+def serve_audio_file(audio_id: str):
+    """Stream the original audio file so the browser preview can play it."""
+    asset, source = _load_audio_source(audio_id)
+    suffix = Path(asset.filename).suffix.lower()
+    media_type_map = {
+        ".mp3": "audio/mpeg",
+        ".aac": "audio/aac",
+        ".ogg": "audio/ogg",
+        ".flac": "audio/flac",
+        ".wav": "audio/wav",
+        ".m4a": "audio/mp4",
+        ".opus": "audio/ogg",
+    }
+    media_type = media_type_map.get(suffix, "audio/mpeg")
+    return FileResponse(source, media_type=media_type)
+
+
 # ---------------------------------------------------------------------------
 # Saved projects (timeline, music, titles, settings) as JSON files on D:
 # ---------------------------------------------------------------------------
