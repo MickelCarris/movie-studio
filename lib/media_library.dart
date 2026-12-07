@@ -173,6 +173,9 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
   /// Shared horizontal scroll controller for multi-track timeline.
   final ScrollController _timelineScrollController = ScrollController();
 
+  /// FocusNode for keyboard shortcuts on the timeline area.
+  final FocusNode _timelineFocus = FocusNode();
+
   /// Timeline zoom: seconds per pixel (default ~30fps frame = 1/30 sec per pixel at 100% zoom).
   /// Mutable so the user can zoom in/out with +/- buttons or scroll wheel.
   double _secondsPerPixel = 1.0 / 30.0;
@@ -458,6 +461,7 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
     _mediaSearchController.dispose();
     _autoEditTargetDurationController.dispose();
     _voiceTextController.dispose();
+    _timelineFocus.dispose();
     if (_ownsClient) _client.close();
     super.dispose();
   }
@@ -3799,7 +3803,14 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
                       ),
                     )
                   else
-                    _buildMultiTrackTimeline(),
+                    Focus(
+                      focusNode: _timelineFocus,
+                      onKeyEvent: _onTimelineKey,
+                      child: GestureDetector(
+                        onTap: () => _timelineFocus.requestFocus(),
+                        child: _buildMultiTrackTimeline(),
+                      ),
+                    ),
                   if (_allClips.isNotEmpty && !widget.multiTrackEnabled)
                     for (var i = 0; i < _allClips.length; i++)
                       ClipEffectsEditor(
@@ -4455,6 +4466,56 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
   }
 
   /// Zoom controls bar: − / zoom% / + and playhead time display.
+  /// Handle keyboard shortcuts when the timeline area has focus.
+  /// Space = seek to 0 / reset playhead; +/= = zoom in; - = zoom out;
+  /// Arrow keys = step playhead by 1 s (Shift = 5 s).
+  KeyEventResult _onTimelineKey(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
+      return KeyEventResult.ignored;
+    }
+    final key = event.logicalKey;
+    final shift = HardwareKeyboard.instance.isShiftPressed;
+    final step = shift ? 5.0 : 1.0;
+    final total = _movieSeconds;
+
+    if (key == LogicalKeyboardKey.space) {
+      // Reset playhead to 0 (play/pause handled by preview player separately)
+      setState(() => _playheadSeconds = 0.0);
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.arrowLeft) {
+      setState(() => _playheadSeconds =
+          (_playheadSeconds - step).clamp(0.0, total));
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.arrowRight) {
+      setState(() => _playheadSeconds =
+          (_playheadSeconds + step).clamp(0.0, total));
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.equal || key == LogicalKeyboardKey.add ||
+        key == LogicalKeyboardKey.numpadAdd) {
+      setState(() => _secondsPerPixel =
+          (_secondsPerPixel / 1.3).clamp(1 / 300.0, 2.0));
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.minus ||
+        key == LogicalKeyboardKey.numpadSubtract) {
+      setState(() => _secondsPerPixel =
+          (_secondsPerPixel * 1.3).clamp(1 / 300.0, 2.0));
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.home) {
+      setState(() => _playheadSeconds = 0.0);
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.end) {
+      setState(() => _playheadSeconds = total);
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
+  }
+
   Widget _buildZoomControls() {
     final zoom = (_secondsPerPixel > 0)
         ? (1.0 / 30.0 / _secondsPerPixel * 100).round()
@@ -4634,6 +4695,27 @@ class _MediaLibraryScreenState extends State<MediaLibraryScreen>
       playheadSeconds: _playheadSeconds,
       onPlayheadChanged: (s) => setState(() => _playheadSeconds = s),
       totalSeconds: _movieSeconds,
+      onZoomChanged: (newSpp, focalSec) {
+        // Keep the focal point stationary: adjust scroll so the same second
+        // stays under the cursor after zoom.
+        final oldSpp = _secondsPerPixel;
+        final scrollBefore = _timelineScrollController.hasClients
+            ? _timelineScrollController.offset
+            : 0.0;
+        // pixel position of focal point before zoom
+        final focalPx = focalSec / oldSpp;
+        // pixel position after zoom
+        final focalPxNew = focalSec / newSpp;
+        final newScroll =
+            (scrollBefore + (focalPx - focalPxNew)).clamp(0.0, double.infinity);
+        setState(() => _secondsPerPixel = newSpp);
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (_timelineScrollController.hasClients) {
+            final max = _timelineScrollController.position.maxScrollExtent;
+            _timelineScrollController.jumpTo(newScroll.clamp(0.0, max));
+          }
+        });
+      },
     );
   }
 
@@ -5365,6 +5447,8 @@ class _TrackClipList extends StatelessWidget {
     required this.editActions,
     required this.isValidTrim,
     required this.clipHeight,
+    this.playheadSeconds = 0.0,
+    this.clipTimelineStarts = const [],
   });
 
   final _TimelineTrack track;
@@ -5382,6 +5466,10 @@ class _TrackClipList extends StatelessWidget {
   final EditActions editActions;
   final bool Function(_TimelineClip clip) isValidTrim;
   final double clipHeight;
+  /// Playhead position in timeline-seconds (passed to each clip card for snapping).
+  final double playheadSeconds;
+  /// Pre-computed timeline start (in seconds) for each clip in this track.
+  final List<double> clipTimelineStarts;
 
   @override
   Widget build(BuildContext context) {
@@ -5429,6 +5517,10 @@ class _TrackClipList extends StatelessWidget {
                   onRemove: () => onRemove(clip),
                   actions: editActions,
                   height: clipHeight,
+                  playheadSeconds: playheadSeconds,
+                  clipTimelineStart: index < clipTimelineStarts.length
+                      ? clipTimelineStarts[index]
+                      : 0.0,
                 ),
               ),
             ),
@@ -5455,6 +5547,8 @@ class _TrackClipCard extends StatefulWidget {
     required this.onRemove,
     required this.actions,
     required this.height,
+    this.playheadSeconds = 0.0,
+    this.clipTimelineStart = 0.0,
   });
 
   final int trackIndex;
@@ -5470,6 +5564,10 @@ class _TrackClipCard extends StatefulWidget {
   final VoidCallback onRemove;
   final EditActions actions;
   final double height;
+  /// Playhead position in timeline-seconds (for snap-to-playhead).
+  final double playheadSeconds;
+  /// This clip's start position in the timeline (sum of previous clip durations).
+  final double clipTimelineStart;
 
   double get _clipWidth {
     final duration =
@@ -5489,12 +5587,34 @@ class _TrackClipCardState extends State<_TrackClipCard> {
   double _leftDragAccum = 0;
   /// Accumulated drag delta for right-edge trim.
   double _rightDragAccum = 0;
+  /// Whether snapping is active (shows highlight on handle).
+  bool _snapping = false;
+
+  /// Snap threshold: 8 logical pixels expressed in seconds.
+  double get _snapThresholdSec => 8.0 * widget.secondsPerPixel;
+
+  /// Try to snap [value] to [snapTarget]. Returns the snapped value and
+  /// updates [_snapping] state. Snaps if within [_snapThresholdSec].
+  double _snapTo(double value, double snapTarget) {
+    final threshold = _snapThresholdSec;
+    if ((value - snapTarget).abs() <= threshold) {
+      if (!_snapping) setState(() => _snapping = true);
+      return snapTarget;
+    }
+    if (_snapping) setState(() => _snapping = false);
+    return value;
+  }
 
   void _onLeftEdgeDrag(DragUpdateDetails d) {
     _leftDragAccum += d.delta.dx;
     final delta = _leftDragAccum * widget.secondsPerPixel;
     final cur = double.tryParse(widget.clip.startController.text) ?? 0.0;
-    final newStart = (cur + delta).clamp(0.0, widget.clip.asset.durationSeconds - 0.1);
+    final raw = (cur + delta).clamp(0.0, widget.clip.asset.durationSeconds - 0.1);
+    // Snap target for left trim: playhead expressed as asset-time offset from asset head.
+    // = how far the playhead is past this clip's start in the timeline.
+    final snapTarget = (widget.playheadSeconds - widget.clipTimelineStart)
+        .clamp(0.0, widget.clip.asset.durationSeconds - 0.1);
+    final newStart = _snapTo(raw, snapTarget);
     if ((newStart - cur).abs() > 0.01) {
       widget.clip.startController.text = newStart.toStringAsFixed(3);
       _leftDragAccum = 0;
@@ -5506,7 +5626,12 @@ class _TrackClipCardState extends State<_TrackClipCard> {
     _rightDragAccum += d.delta.dx;
     final delta = _rightDragAccum * widget.secondsPerPixel;
     final cur = double.tryParse(widget.clip.endController.text) ?? widget.clip.asset.durationSeconds;
-    final newEnd = (cur + delta).clamp(0.1, widget.clip.asset.durationSeconds);
+    final raw = (cur + delta).clamp(0.1, widget.clip.asset.durationSeconds);
+    // Snap target for right trim: trimStart + (playhead past clip start).
+    final trimStart = double.tryParse(widget.clip.startController.text) ?? 0.0;
+    final snapTarget = (trimStart + widget.playheadSeconds - widget.clipTimelineStart)
+        .clamp(0.1, widget.clip.asset.durationSeconds);
+    final newEnd = _snapTo(raw, snapTarget);
     if ((newEnd - cur).abs() > 0.01) {
       widget.clip.endController.text = newEnd.toStringAsFixed(3);
       _rightDragAccum = 0;
@@ -5669,11 +5794,14 @@ class _TrackClipCardState extends State<_TrackClipCard> {
             width: 12,
             child: GestureDetector(
               onHorizontalDragUpdate: _onLeftEdgeDrag,
+              onHorizontalDragEnd: (_) => setState(() => _snapping = false),
               child: MouseRegion(
                 cursor: SystemMouseCursors.resizeLeftRight,
                 child: Container(
                   decoration: BoxDecoration(
-                    color: const Color(0xFFD6AD62).withValues(alpha: 0.85),
+                    color: _snapping
+                        ? Colors.cyanAccent.withValues(alpha: 0.9)
+                        : const Color(0xFFD6AD62).withValues(alpha: 0.85),
                     borderRadius: const BorderRadius.only(
                       topLeft: Radius.circular(5),
                       bottomLeft: Radius.circular(5),
@@ -5694,11 +5822,14 @@ class _TrackClipCardState extends State<_TrackClipCard> {
             width: 12,
             child: GestureDetector(
               onHorizontalDragUpdate: _onRightEdgeDrag,
+              onHorizontalDragEnd: (_) => setState(() => _snapping = false),
               child: MouseRegion(
                 cursor: SystemMouseCursors.resizeLeftRight,
                 child: Container(
                   decoration: BoxDecoration(
-                    color: const Color(0xFFD6AD62).withValues(alpha: 0.85),
+                    color: _snapping
+                        ? Colors.cyanAccent.withValues(alpha: 0.9)
+                        : const Color(0xFFD6AD62).withValues(alpha: 0.85),
                     borderRadius: const BorderRadius.only(
                       topRight: Radius.circular(5),
                       bottomRight: Radius.circular(5),
@@ -5716,6 +5847,9 @@ class _TrackClipCardState extends State<_TrackClipCard> {
     );
   }
 }
+
+/// Width of the track-label column to the left of the clip area.
+const double _kTrackLabelWidth = 120.0;
 
 /// Multi-track timeline: vertical list of track headers + horizontal clip lists.
 class _MultiTrackTimeline extends StatefulWidget {
@@ -5745,6 +5879,7 @@ class _MultiTrackTimeline extends StatefulWidget {
     this.playheadSeconds = 0.0,
     this.onPlayheadChanged,
     this.totalSeconds = 0.0,
+    this.onZoomChanged,
   });
 
   final List<_TimelineTrack> tracks;
@@ -5773,6 +5908,10 @@ class _MultiTrackTimeline extends StatefulWidget {
   final double playheadSeconds;
   final void Function(double seconds)? onPlayheadChanged;
   final double totalSeconds;
+  /// Called when the user scroll-zooms the timeline. Provides the new
+  /// secondsPerPixel value and the focal point in seconds (so the parent can
+  /// keep the view anchored at the cursor).
+  final void Function(double newSecondsPerPixel, double focalSeconds)? onZoomChanged;
 
   @override
   State<_MultiTrackTimeline> createState() => _MultiTrackTimelineState();
@@ -5832,36 +5971,68 @@ class _MultiTrackTimelineState extends State<_MultiTrackTimeline> {
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      children: [
-        // ── Ruler row (time ticks + draggable playhead) ───────────────────
-        _buildRuler(),
-        // Track headers + clip lists (audio tracks hidden when multi-track is off)
-        for (int i = 0; i < widget.tracks.length; i++)
-          if (widget.multiTrackEnabled ||
-              widget.tracks[i].type == TimelineTrackType.video)
-            _buildTrackRow(i),
-        if (widget.multiTrackEnabled)
-          // Add track button
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 8),
-            child: Row(
-              children: [
-                OutlinedButton.icon(
-                  onPressed: () => widget.onAddTrack(TimelineTrackType.video),
-                  icon: const Icon(Icons.videocam_outlined, size: 18),
-                  label: const Text('Add Video Track'),
-                ),
-                const SizedBox(width: 8),
-                OutlinedButton.icon(
-                  onPressed: () => widget.onAddTrack(TimelineTrackType.audio),
-                  icon: const Icon(Icons.audiotrack_outlined, size: 18),
-                  label: const Text('Add Audio Track'),
-                ),
-              ],
+    return Listener(
+      // Scroll-wheel: Ctrl+scroll = zoom toward cursor; plain scroll = pan
+      onPointerSignal: (event) {
+        if (event is! PointerScrollEvent) return;
+        final isZoom = event.kind == PointerDeviceKind.trackpad ||
+            HardwareKeyboard.instance.isControlPressed ||
+            HardwareKeyboard.instance.isMetaPressed;
+        if (isZoom) {
+          // Focal point in seconds at the cursor
+          final scrollOffset = widget.scrollController.hasClients
+              ? widget.scrollController.offset
+              : 0.0;
+          final cursorX = event.localPosition.dx - _kTrackLabelWidth;
+          final focalSec =
+              (cursorX + scrollOffset) * widget.secondsPerPixel;
+
+          // Zoom factor: scroll up → zoom in (smaller spp), down → zoom out
+          final factor = event.scrollDelta.dy > 0 ? 1.15 : (1.0 / 1.15);
+          final newSpp = (widget.secondsPerPixel * factor)
+              .clamp(1 / 300.0, 2.0);
+          widget.onZoomChanged?.call(newSpp, focalSec);
+        } else {
+          // Plain scroll: horizontal pan
+          if (widget.scrollController.hasClients) {
+            final newOffset = (widget.scrollController.offset +
+                    event.scrollDelta.dy * 2.0)
+                .clamp(0.0, widget.scrollController.position.maxScrollExtent);
+            widget.scrollController.jumpTo(newOffset);
+          }
+        }
+      },
+      child: Column(
+        children: [
+          // ── Ruler row (time ticks + draggable playhead) ───────────────────
+          _buildRuler(),
+          // Track headers + clip lists (audio tracks hidden when multi-track is off)
+          for (int i = 0; i < widget.tracks.length; i++)
+            if (widget.multiTrackEnabled ||
+                widget.tracks[i].type == TimelineTrackType.video)
+              _buildTrackRow(i),
+          if (widget.multiTrackEnabled)
+            // Add track button
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: Row(
+                children: [
+                  OutlinedButton.icon(
+                    onPressed: () => widget.onAddTrack(TimelineTrackType.video),
+                    icon: const Icon(Icons.videocam_outlined, size: 18),
+                    label: const Text('Add Video Track'),
+                  ),
+                  const SizedBox(width: 8),
+                  OutlinedButton.icon(
+                    onPressed: () => widget.onAddTrack(TimelineTrackType.audio),
+                    icon: const Icon(Icons.audiotrack_outlined, size: 18),
+                    label: const Text('Add Audio Track'),
+                  ),
+                ],
+              ),
             ),
-          ),
-      ],
+        ],
+      ),
     );
   }
 
@@ -5978,6 +6149,17 @@ class _MultiTrackTimelineState extends State<_MultiTrackTimeline> {
             editActions: widget.editActions,
             isValidTrim: widget.isValidTrim,
             clipHeight: clipListHeight,
+            playheadSeconds: widget.playheadSeconds,
+            clipTimelineStarts: () {
+              var t = 0.0;
+              return track.clips.map((c) {
+                final start = t;
+                final trimStart = double.tryParse(c.startController.text) ?? 0.0;
+                final trimEnd = double.tryParse(c.endController.text) ?? c.asset.durationSeconds;
+                t += (trimEnd - trimStart).clamp(0.0, double.infinity);
+                return start;
+              }).toList();
+            }(),
           ),
         ),
         // Divider
