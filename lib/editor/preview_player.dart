@@ -731,11 +731,11 @@ class _TimelinePreviewState extends State<TimelinePreview> {
       key: const Key('timelinePreview'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Center(
+        Expanded(
           child: ConstrainedBox(
             // Phone-shaped previews stay a sensible height on a PC.
             constraints: const BoxConstraints(maxHeight: 360),
-            child: player,
+            child: Center(child: player),
           ),
         ),
         Row(
