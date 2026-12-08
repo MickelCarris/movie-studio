@@ -91,14 +91,39 @@ async def voice(pid: str, req: VoiceRequest):
     if not data.get("scenes"):
         raise HTTPException(400, "Split story into scenes first")
 
-    # Auto-pick voice from language + gender if not specified
-    lang = data.get("language", "en")
-    gender = data.get("voice_gender", "female")
+    # Voice language + gender: chosen in the app, else the project's.
+    lang = req.language or data.get("voice_language") or data.get("language", "en")
+    gender = req.gender or data.get("voice_gender", "female")
+    if lang not in VOICE_MAP:
+        raise HTTPException(400, f"Unsupported voice language: {lang}")
+    if gender not in ("female", "male"):
+        gender = "female"
     # "auto" or default → pick from language + gender
     if req.voice in ("auto", "en-US-AriaNeural", "", None):
-        voice_id = VOICE_MAP.get(lang, VOICE_MAP["en"]).get(gender, "en-US-AriaNeural")
+        voice_id = VOICE_MAP[lang][gender]
     else:
         voice_id = req.voice
+
+    # What the voice says: the narration, translated if it is in another
+    # language. Narration text and subtitles are not changed. All
+    # translations are done before any audio, so a failure changes nothing.
+    import httpx
+    from .translate import translate, detect_lang, TranslationError, LANGUAGE_NAMES
+    async with httpx.AsyncClient() as client:
+        for s in data["scenes"]:
+            narration = s.get("narration", "")
+            src = detect_lang(narration)
+            if src == lang:
+                s["speech_text"] = narration
+            elif not (s.get("speech_src") == narration and s.get("speech_lang") == lang
+                      and s.get("speech_text")):
+                try:
+                    s["speech_text"] = await translate(narration, src, lang, client)
+                except TranslationError as e:
+                    raise HTTPException(
+                        502, f"Translation to {LANGUAGE_NAMES.get(lang, lang)} failed "
+                             f"(scene {s.get('scene_number')}): {e}. Voice not changed.")
+            s["speech_src"], s["speech_lang"] = narration, lang
 
     folder = project_dir(pid)
     try:
@@ -110,6 +135,8 @@ async def voice(pid: str, req: VoiceRequest):
 
     data["scenes"] = updated_scenes
     data["voice_id"] = voice_id
+    data["voice_language"] = lang
+    data["voice_gender"] = gender
     save_project(pid, data)
     done = sum(1 for s in updated_scenes if s.get("voice_path"))
     return {
@@ -188,6 +215,8 @@ def project_status(pid: str):
         "project_id": pid,
         "title": data["title"],
         "language": data.get("language", "en"),
+        "voice_language": data.get("voice_language") or data.get("language", "en"),
+        "voice_gender": data.get("voice_gender", "female"),
         "total_scenes": total,
         "scenes_voiced": voiced,
         "clips_imported": imported,

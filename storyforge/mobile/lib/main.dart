@@ -11,6 +11,22 @@ import 'config.dart';
 
 const _ytAudioLibrary = 'https://studio.youtube.com/channel/UC/music';
 
+/// Voice choices: value is 'language|gender' (backend VOICE_MAP).
+const _voiceOptions = <String, String>{
+  'ta|female': 'தமிழ் · Female (Pallavi)',
+  'ta|male': 'தமிழ் · Male (Valluvar)',
+  'en|female': 'English · Female (Aria)',
+  'en|male': 'English · Male (Guy)',
+  'hi|female': 'हिन्दी · Female (Swara)',
+  'hi|male': 'हिन्दी · Male (Madhur)',
+  'ml|female': 'മലയാളം · Female (Sobhana)',
+  'ml|male': 'മലയാളം · Male (Midhun)',
+  'te|female': 'తెలుగు · Female (Shruti)',
+  'te|male': 'తెలుగు · Male (Mohan)',
+  'kn|female': 'ಕನ್ನಡ · Female (Sapna)',
+  'kn|male': 'ಕನ್ನಡ · Male (Gagan)',
+};
+
 void main() => runApp(const StoryForgeApp());
 
 class StoryForgeApp extends StatelessWidget {
@@ -347,6 +363,15 @@ class _ProjectPageState extends State<ProjectPage> {
   String _log = '';
   String _kaggleStatus = ''; // 'queued' | 'running' | 'complete' | 'error' | ''
   bool _polling = false;
+  String? _voiceChoice; // 'language|gender'; null = take the project's
+
+  String get _currentVoice {
+    final chosen = _voiceChoice;
+    if (chosen != null) return chosen;
+    final st = _status;
+    final key = '${st?['voice_language'] ?? st?['language'] ?? 'en'}|${st?['voice_gender'] ?? 'female'}';
+    return _voiceOptions.containsKey(key) ? key : 'en|female';
+  }
 
   @override
   void initState() {
@@ -408,17 +433,26 @@ class _ProjectPageState extends State<ProjectPage> {
 
   Future<void> _generateVoice() async {
     if (_busy) return;
-    _setLog('Generating voice for each scene…', busy: true);
+    final parts = _currentVoice.split('|');
+    _setLog('Generating ${_voiceOptions[_currentVoice]} voice for each scene…', busy: true);
     try {
       final r = await http.post(
           Uri.parse('${AppConfig.apiBaseUrl}/api/projects/${widget.pid}/voice'),
           headers: {'Content-Type': 'application/json'},
-          body: jsonEncode({'voice': 'auto', 'rate': '+0%', 'pitch': '+0Hz'}));
+          body: jsonEncode({
+            'voice': 'auto', 'rate': '+0%', 'pitch': '+0Hz',
+            'language': parts[0], 'gender': parts[1],
+          }));
       if (r.statusCode == 200) {
         final d = jsonDecode(r.body);
-        _setLog('✅ Voice done: ${d['scenes_voiced']}/${d['total']} scenes', busy: false);
+        _setLog('✅ Voice done: ${d['scenes_voiced']}/${d['total']} scenes (${d['voice']})\n'
+            'Press Assemble film to put the new voice in the film.', busy: false);
       } else {
-        _setLog('Voice error: ${r.body}', busy: false);
+        String msg = r.body;
+        try {
+          msg = (jsonDecode(r.body) as Map)['detail'].toString();
+        } catch (_) {}
+        _setLog('❌ $msg', busy: false);
       }
     } catch (e) {
       _setLog('Voice error: $e', busy: false);
@@ -728,13 +762,29 @@ class _ProjectPageState extends State<ProjectPage> {
           title: 'Generate voice (Edge TTS)',
           subtitle: voiced > 0
               ? '✅ $voiced scenes voiced'
-              : 'Free offline voice — Tamil or English',
+              : 'Free voice — 6 languages, female or male',
           done: voiced >= total && total > 0,
-          child: FilledButton.icon(
-            onPressed: (total == 0 || _busy) ? null : _generateVoice,
-            icon: const Icon(Icons.record_voice_over),
-            label: Text(voiced > 0 ? 'Re-generate voice' : 'Generate voice'),
-          ),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            DropdownButton<String>(
+              value: _currentVoice,
+              isExpanded: true,
+              items: _voiceOptions.entries
+                  .map((e) => DropdownMenuItem(value: e.key, child: Text(e.value)))
+                  .toList(),
+              onChanged: _busy ? null : (v) => setState(() => _voiceChoice = v),
+            ),
+            const Text(
+              'Subtitles stay as written. If the voice language is different, '
+              'the spoken words are translated (needs internet).',
+              style: TextStyle(fontSize: 12, color: Colors.grey),
+            ),
+            const SizedBox(height: 8),
+            FilledButton.icon(
+              onPressed: (total == 0 || _busy) ? null : _generateVoice,
+              icon: const Icon(Icons.record_voice_over),
+              label: Text(voiced > 0 ? 'Re-generate voice' : 'Generate voice'),
+            ),
+          ]),
         ),
 
         // ── Step 3: Kaggle render ────────────────────────────────────────
