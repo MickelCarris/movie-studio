@@ -48,10 +48,13 @@ def build_srt(scenes: list[dict], folder: Path) -> Path:
     lines = []
     t = 0.0
     for i, s in enumerate(scenes, 1):
-        dur = float(s.get("duration_seconds", 5))
+        dur = float(s.get("duration_seconds", 5) or 5)
+        shot = folder / "clips" / f"proc_scene_{int(s.get('scene_number', i)):03d}.mp4"
+        if shot.exists():
+            dur = _media_duration(shot) or dur   # match the assembled film
         start = _fmt_srt(t)
         end = _fmt_srt(t + dur)
-        text = s.get("narration", "")
+        text = _clean_text(s.get("narration", ""))
         # Wrap at 42 chars
         wrapped = _wrap(text, 42)
         lines.append(f"{i}\n{start} --> {end}\n{wrapped}\n")
@@ -103,7 +106,12 @@ def _find_font(text: str) -> str | None:
     return None
 
 
-def _wrap(text: str, width: int = 42, max_lines: int = 3) -> str:
+def _clean_text(text) -> str:
+    """Narration without stray surrounding quotes from the AI planner."""
+    return str(text or "").strip().strip('"\u201c\u201d\u2018\u2019\'`').strip()
+
+
+def _wrap_lines(text: str, width: int = 42, max_lines: int = 3) -> str:
     words, lines, cur = text.split(), [], ""
     for w in words:
         if cur and len(cur) + 1 + len(w) > width:
@@ -144,18 +152,20 @@ def process_shot(clip: Path, voice: Path | None, scene: dict,
                f"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,fps=24,format=yuv420p")
 
     # Length: the voice decides; otherwise the planned duration.
+    # Length: at least the planned scene length (so short lines don't make
+    # 2-second flashes), longer if the narration needs it.
     duration = float(scene.get("duration_seconds", 5) or 5)
     if voice and voice.exists():
         vd = _media_duration(voice)
         if vd:
-            duration = vd + 0.4
+            duration = max(duration, vd + 0.4)
 
-    text = str(scene.get("narration", "") or "").strip()
+    text = _clean_text(scene.get("narration", ""))
     font = _find_font(text) if text else None
     sub_vf = None
     if text and font:
         txt = out.with_suffix(".txt")
-        txt.write_text(_wrap(text), encoding="utf-8")
+        txt.write_text(_wrap_lines(text), encoding="utf-8")
         font_size = max(18, h // 24)
         sub_vf = (f"drawtext=fontfile='{font}':textfile='{txt.as_posix()}'"
                   f":fontcolor=white:fontsize={font_size}:line_spacing=6"
