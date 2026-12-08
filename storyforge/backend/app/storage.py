@@ -3,7 +3,7 @@ from pathlib import Path
 from .config import settings
 
 def _root() -> Path:
-    p = Path(settings.storage_dir)
+    p = Path(settings.storage_dir).resolve()
     p.mkdir(parents=True, exist_ok=True)
     return p
 

@@ -83,83 +83,145 @@ def _wrap(text: str, width: int) -> str:
 # Per-shot processing: add voice + subtitles overlay to each clip
 # ---------------------------------------------------------------------------
 
+_FONT_DIRS = ["/system/fonts", "/data/data/com.termux/files/usr/share/fonts",
+              "/usr/share/fonts"]
+
+
+def _find_font(text: str) -> str | None:
+    """Pick a font file that can draw this text (Android ships Noto fonts in /system/fonts)."""
+    tamil = any("\u0B80" <= ch <= "\u0BFF" for ch in text)
+    patterns = (["NotoSansTamil*.ttf", "NotoSansTamil*.otf", "NotoSerifTamil*.ttf"] if tamil
+                else ["Roboto-Regular.ttf", "DejaVuSans.ttf", "NotoSans-Regular.ttf", "*.ttf"])
+    for pat in patterns:
+        for d in _FONT_DIRS:
+            root = Path(d)
+            if not root.exists():
+                continue
+            hits = sorted(root.rglob(pat))
+            if hits:
+                return str(hits[0])
+    return None
+
+
+def _wrap(text: str, width: int = 42, max_lines: int = 3) -> str:
+    words, lines, cur = text.split(), [], ""
+    for w in words:
+        if cur and len(cur) + 1 + len(w) > width:
+            lines.append(cur)
+            cur = w
+        else:
+            cur = f"{cur} {w}".strip()
+    if cur:
+        lines.append(cur)
+    return "\n".join(lines[:max_lines])
+
+
+def _media_duration(path: Path) -> float | None:
+    probe = shutil.which("ffprobe") or "ffprobe"
+    try:
+        out = subprocess.run([probe, "-v", "error", "-show_entries", "format=duration",
+                              "-of", "default=nw=1:nk=1", str(path)],
+                             capture_output=True, text=True, timeout=60).stdout.strip()
+        return float(out)
+    except Exception:
+        return None
+
+
 def process_shot(clip: Path, voice: Path | None, scene: dict,
                  out: Path, resolution: str = "720p", aspect: str = "16:9") -> None:
-    """Scale clip, embed voice audio, overlay subtitle text."""
+    """Scale clip, add the scene's voice, burn in subtitle text.
+
+    The clip is looped so the whole narration fits (Kaggle clips are ~6 s,
+    narration can be longer). If drawing subtitles fails (e.g. no font), the
+    shot is made again without them, so the voice is never lost."""
     res = {"720p": (1280, 720), "1080p": (1920, 1080), "480p": (854, 480)}
     w, h = res.get(resolution, (1280, 720))
     if aspect == "9:16":
         w, h = h, w
-
     ffmpeg = settings.ffmpeg_bin
-    vf = f"scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2"
+    clip, out = clip.resolve(), out.resolve()
+    base_vf = (f"scale={w}:{h}:force_original_aspect_ratio=decrease,"
+               f"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,fps=24,format=yuv420p")
 
-    # Add subtitle drawtext
-    text = scene.get("narration", "")
-    safe = text.replace("'", "\\'").replace(":", "\\:").replace("\\", "\\\\")[:120]
-    font_size = max(18, h // 22)
-    sub_vf = (
-        f"drawtext=text='{safe}':fontcolor=white:fontsize={font_size}"
-        f":box=1:boxcolor=black@0.6:boxborderw=6"
-        f":x=(w-text_w)/2:y=h-text_h-30"
-    )
-    full_vf = f"{vf},{sub_vf}"
-
-    cmd = [ffmpeg, "-y", "-i", str(clip)]
+    # Length: the voice decides; otherwise the planned duration.
+    duration = float(scene.get("duration_seconds", 5) or 5)
     if voice and voice.exists():
-        cmd += ["-i", str(voice)]
-        cmd += [
-            "-filter_complex",
-            f"[0:v]{full_vf}[v];[1:a]aresample=44100[a]",
-            "-map", "[v]", "-map", "[a]",
-        ]
-    else:
-        cmd += ["-vf", full_vf]
+        vd = _media_duration(voice)
+        if vd:
+            duration = vd + 0.4
 
-    cmd += ["-c:v", "libx264", "-c:a", "aac", "-t", str(scene.get("duration_seconds", 5)),
-            "-shortest", str(out)]
-    run_cmd(cmd)
+    text = str(scene.get("narration", "") or "").strip()
+    font = _find_font(text) if text else None
+    sub_vf = None
+    if text and font:
+        txt = out.with_suffix(".txt")
+        txt.write_text(_wrap(text), encoding="utf-8")
+        font_size = max(18, h // 24)
+        sub_vf = (f"drawtext=fontfile='{font}':textfile='{txt.as_posix()}'"
+                  f":fontcolor=white:fontsize={font_size}:line_spacing=6"
+                  f":box=1:boxcolor=black@0.6:boxborderw=10"
+                  f":x=(w-text_w)/2:y=h-text_h-40")
+
+    def build(vf: str) -> list:
+        cmd = [ffmpeg, "-y", "-stream_loop", "-1", "-i", str(clip)]
+        if voice and voice.exists():
+            cmd += ["-i", str(voice.resolve()), "-map", "0:v", "-map", "1:a"]
+        else:  # silent track so every shot has audio and concat works
+            cmd += ["-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo",
+                    "-map", "0:v", "-map", "1:a"]
+        cmd += ["-vf", vf, "-t", f"{duration:.2f}",
+                "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
+                "-c:a", "aac", "-ar", "44100", "-ac", "2", str(out)]
+        return cmd
+
+    if sub_vf:
+        try:
+            run_cmd(build(f"{base_vf},{sub_vf}"))
+            return
+        except Exception as e:
+            print(f"[assemble] subtitles failed for {clip.name}, retrying without: {e}")
+    run_cmd(build(base_vf))
 
 # ---------------------------------------------------------------------------
 # Final assembly: concat processed shots + background music
 # ---------------------------------------------------------------------------
 
 def assemble(folder: Path, output: Path, music: Path | None = None) -> None:
+    folder, output = folder.resolve(), output.resolve()
     clips = sorted((folder / "clips").glob("scene_*.mp4"))
     if not clips:
         raise RuntimeError("No scene clips imported yet. Import rendered clips from Kaggle first.")
 
     ffmpeg = settings.ffmpeg_bin
-
-    # Process each shot (scale + voice + subtitles)
-    processed = []
     scenes_data = _load_scenes_map(folder)
+    processed = []
     for clip in clips:
         m = re.search(r"scene_(\d+)", clip.name)
         num = int(m.group(1)) if m else 0
         scene = scenes_data.get(num, {"duration_seconds": 5, "narration": ""})
         voice_f = folder / "audio" / f"voice_{num:03d}.mp3"
         out_p = folder / "clips" / f"proc_{clip.name}"
-        try:
-            process_shot(clip, voice_f if voice_f.exists() else None, scene, out_p)
-            processed.append(out_p)
-        except Exception:
-            processed.append(clip)   # fallback: use raw clip
+        # No silent fallback to the raw clip: a raw clip has no voice and a
+        # different format, so the film would be wrong. Fail loudly instead.
+        process_shot(clip, voice_f if voice_f.exists() else None, scene, out_p)
+        processed.append(out_p)
 
-    # Concat
+    # Concat (absolute paths: the concat demuxer resolves relative ones
+    # against the list file's folder)
     concat = folder / "concat.txt"
     concat.write_text("".join(f"file '{p.as_posix()}'\n" for p in processed), encoding="utf-8")
     silent = folder / "silent.mp4"
-    run_cmd([ffmpeg, "-y", "-f", "concat", "-safe", "0", "-i", str(concat), "-c", "copy", str(silent)])
+    run_cmd([ffmpeg, "-y", "-f", "concat", "-safe", "0", "-i", str(concat),
+             "-c", "copy", "-movflags", "+faststart", str(silent)])
 
     # Mix background music
     if music and music.exists():
         run_cmd([
             ffmpeg, "-y",
             "-i", str(silent),
-            "-stream_loop", "-1", "-i", str(music),
+            "-stream_loop", "-1", "-i", str(music.resolve()),
             "-filter_complex",
-            "[0:a]volume=1.0[va];[1:a]volume=0.15[mu];[va][mu]amix=inputs=2:duration=first[a]",
+            "[0:a]volume=1.0[va];[1:a]volume=0.15[mu];[va][mu]amix=inputs=2:duration=first:normalize=0[a]",
             "-map", "0:v", "-map", "[a]",
             "-c:v", "copy", "-c:a", "aac", "-shortest",
             "-movflags", "+faststart", str(output),
