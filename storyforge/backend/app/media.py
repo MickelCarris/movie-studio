@@ -26,15 +26,21 @@ async def create_all_voices(scenes: list[dict], folder: Path, voice: str,
     """Generate per-shot voice files. Returns updated scenes list."""
     for s in scenes:
         out = folder / "audio" / f"voice_{s['scene_number']:03d}.mp3"
-        if out.exists():
+        # Reuse a file only if it was made from the same text and voice;
+        # otherwise (new language, edited narration, other voice) make it again.
+        key = f"{voice}|{rate}|{pitch}|{s.get('narration', '')}"
+        if out.exists() and s.get("voice_key") == key:
             s["voice_path"] = str(out)
             continue
         try:
+            out.unlink(missing_ok=True)
             await create_voice_for_scene(s["narration"], out, voice, rate, pitch)
             s["voice_path"] = str(out)
+            s["voice_key"] = key
         except Exception as e:
             print(f"[voice] scene {s['scene_number']} failed: {e}")
             s["voice_path"] = None
+            s.pop("voice_key", None)
     return scenes
 
 # ---------------------------------------------------------------------------
