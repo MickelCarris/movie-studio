@@ -403,6 +403,18 @@ def _import_clips(pid: str, kernel_ref: str) -> list:
 _watchers: set = set()
 
 
+def _wake_lock(on: bool) -> None:
+    """Keep the phone awake only while a Kaggle render is being watched
+    (Termux's own wake lock; does nothing outside Termux)."""
+    import shutil, subprocess
+    cmd = "termux-wake-lock" if on else "termux-wake-unlock"
+    if shutil.which(cmd):
+        try:
+            subprocess.run([cmd], timeout=15)
+        except Exception:
+            pass
+
+
 def _start_watcher(pid: str) -> None:
     """Background thread: poll Kaggle every 60 s, import clips when complete.
     Runs inside the backend, so it keeps going when the app is closed."""
@@ -413,6 +425,7 @@ def _start_watcher(pid: str) -> None:
 
     def run():
         from .kaggle_auto import kaggle_status as _status
+        _wake_lock(True)
         try:
             for _ in range(12 * 60):  # up to 12 h (Kaggle session limit)
                 data = load_project(pid)
@@ -444,6 +457,8 @@ def _start_watcher(pid: str) -> None:
                 time.sleep(60)
         finally:
             _watchers.discard(pid)
+            if not _watchers:
+                _wake_lock(False)
 
     threading.Thread(target=run, daemon=True).start()
 

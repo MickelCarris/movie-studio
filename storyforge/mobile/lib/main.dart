@@ -5,7 +5,11 @@ import 'package:http/http.dart' as http;
 import 'package:file_picker/file_picker.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
+import 'package:url_launcher/url_launcher.dart';
+import 'backend.dart';
 import 'config.dart';
+
+const _ytAudioLibrary = 'https://studio.youtube.com/channel/UC/music';
 
 void main() => runApp(const StoryForgeApp());
 
@@ -33,29 +37,107 @@ class HomePage extends StatefulWidget {
   State<HomePage> createState() => _HomePageState();
 }
 
-class _HomePageState extends State<HomePage> {
+class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   List<dynamic> _projects = [];
   bool _loading = true;
+  bool _backendDown = false;
+  bool _starting = false;
+  String _startNote = '';
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _load();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  // Coming back from Termux (or anywhere) → check again.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && _backendDown && !_starting) _load();
   }
 
   Future<void> _load() async {
     try {
-      final r = await http.get(Uri.parse('${AppConfig.apiBaseUrl}/api/projects'));
+      final r = await http
+          .get(Uri.parse('${AppConfig.apiBaseUrl}/api/projects'))
+          .timeout(const Duration(seconds: 10));
+      if (!mounted) return;
       if (r.statusCode == 200) {
         setState(() {
           _projects = jsonDecode(r.body) as List;
           _loading = false;
+          _backendDown = false;
         });
+        return;
       }
-    } catch (_) {
-      setState(() => _loading = false);
-    }
+    } catch (_) {}
+    if (!mounted) return;
+    setState(() {
+      _loading = false;
+      _backendDown = true;
+    });
   }
+
+  Future<void> _startBackend() async {
+    setState(() {
+      _starting = true;
+      _startNote = 'Opening Termux… come back here once it opens.';
+    });
+    final opened = await openTermux();
+    if (!opened) {
+      if (!mounted) return;
+      setState(() {
+        _starting = false;
+        _startNote = 'Could not open Termux. Is it installed?';
+      });
+      return;
+    }
+    final up = await waitForBackend(seconds: 60);
+    if (!mounted) return;
+    setState(() {
+      _starting = false;
+      _startNote = up
+          ? ''
+          : 'Backend still not running. In recent apps, swipe Termux away, then tap Start backend again.';
+    });
+    if (up) await _load();
+  }
+
+  Widget _backendDownView() => Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            const Icon(Icons.power_settings_new, size: 64),
+            const SizedBox(height: 12),
+            const Text('Backend is not running',
+                style: TextStyle(fontSize: 18), textAlign: TextAlign.center),
+            const SizedBox(height: 6),
+            const Text('Tap below: Termux opens for a moment and starts it.',
+                textAlign: TextAlign.center, style: TextStyle(color: Colors.grey)),
+            const SizedBox(height: 16),
+            FilledButton.icon(
+              onPressed: _starting ? null : _startBackend,
+              icon: _starting
+                  ? const SizedBox(
+                      width: 18, height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2))
+                  : const Icon(Icons.play_arrow),
+              label: Text(_starting ? 'Starting…' : 'Start backend'),
+            ),
+            if (_startNote.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              Text(_startNote, textAlign: TextAlign.center),
+            ],
+          ]),
+        ),
+      );
 
   Future<void> _newProject() async {
     final result = await Navigator.push<bool>(
@@ -75,6 +157,8 @@ class _HomePageState extends State<HomePage> {
         ),
         body: _loading
             ? const Center(child: CircularProgressIndicator())
+            : _backendDown
+                ? _backendDownView()
             : _projects.isEmpty
                 ? Center(
                     child: Column(
@@ -262,18 +346,43 @@ class _ProjectPageState extends State<ProjectPage> {
   bool _busy = false;
   String _log = '';
   String _kaggleStatus = ''; // 'queued' | 'running' | 'complete' | 'error' | ''
+  bool _polling = false;
 
   @override
   void initState() {
     super.initState();
     _refresh();
+    _resumeKaggle();
+  }
+
+  /// A render may have been started earlier (app closed since): pick it up.
+  Future<void> _resumeKaggle() async {
+    try {
+      final r = await http.get(Uri.parse(
+          '${AppConfig.apiBaseUrl}/api/projects/${widget.pid}/kaggle/status'));
+      if (!mounted || r.statusCode != 200) return;
+      final d = jsonDecode(r.body);
+      final status = d['status'] as String? ?? '';
+      if (d['fetched'] == true) return;
+      if (status == 'queued' || status == 'running' || status == 'complete') {
+        _pollKaggleStatus();
+      } else if (status == 'error') {
+        setState(() => _kaggleStatus = 'error');
+      }
+    } catch (_) {}
+  }
+
+  static String _fmtElapsed(dynamic secs) {
+    if (secs is! num) return '';
+    final m = (secs / 60).floor();
+    return m < 60 ? ' · $m min' : ' · ${m ~/ 60} h ${m % 60} min';
   }
 
   Future<void> _refresh() async {
     try {
       final r = await http.get(
           Uri.parse('${AppConfig.apiBaseUrl}/api/projects/${widget.pid}/status'));
-      if (r.statusCode == 200) {
+      if (r.statusCode == 200 && mounted) {
         final data = jsonDecode(r.body) as Map<String, dynamic>;
         setState(() {
           _status = data;
@@ -337,37 +446,54 @@ class _ProjectPageState extends State<ProjectPage> {
     }
   }
 
+  /// Shows the render's progress. The backend watches Kaggle and imports the
+  /// clips itself, so this is only a display: closing the app is fine.
+  /// Time shown is real time since the render started (from the backend).
   Future<void> _pollKaggleStatus() async {
-    // Poll every 30s until complete or error
-    for (int i = 0; i < 60; i++) {
-      await Future.delayed(const Duration(seconds: 30));
-      try {
-        final r = await http.get(
-          Uri.parse('${AppConfig.apiBaseUrl}/api/projects/${widget.pid}/kaggle/status'),
-        );
-        if (r.statusCode == 200) {
+    if (_polling) return;
+    _polling = true;
+    try {
+      for (int i = 0; i < 12 * 120 && mounted; i++) {   // up to 12 h
+        if (i > 0) await Future.delayed(const Duration(seconds: 30));
+        if (!mounted) return;
+        try {
+          final r = await http.get(Uri.parse(
+              '${AppConfig.apiBaseUrl}/api/projects/${widget.pid}/kaggle/status'));
+          if (!mounted) return;
+          if (r.statusCode != 200) continue;
           final d = jsonDecode(r.body);
           final status = d['status'] as String? ?? 'unknown';
-          if (status == 'complete') {
-            _setLog('✅ Kaggle render complete! Fetching clips…', busy: true);
+          final elapsed = _fmtElapsed(d['elapsed_seconds']);
+          if (d['fetched'] == true) {
+            setState(() => _kaggleStatus = 'complete');
+            _setLog('✅ Kaggle render done — ${d['clips_imported']} clips imported',
+                busy: false);
+            await _refresh();
+            return;
+          } else if (status == 'complete') {
+            setState(() => _kaggleStatus = 'complete');
             await _kaggleFetch();
             return;
-          } else if (status == 'error') {
+          } else if (status == 'error' || status == 'cancelAcknowledged') {
             setState(() => _kaggleStatus = 'error');
-            _setLog('❌ Kaggle kernel failed. Check Kaggle.com for details.', busy: false);
+            _setLog('❌ Kaggle render failed$elapsed. Open kaggle.com → Logs for the reason.',
+                busy: false);
             return;
           } else {
             setState(() {
               _kaggleStatus = status;
-              _log = '⏳ Kaggle: $status (${(i + 1) * 30}s elapsed)…';
+              _log = status == 'running'
+                  ? '🎬 Kaggle: rendering$elapsed\nYou can close the app — the phone imports the clips.'
+                  : '⏳ Kaggle: waiting for a free GPU$elapsed\nYou can close the app — the phone imports the clips.';
             });
           }
+        } catch (_) {
+          // network glitch: keep polling
         }
-      } catch (_) {
-        // Keep polling on network glitch
       }
+    } finally {
+      _polling = false;
     }
-    _setLog('Kaggle polling timed out. Tap "Check & Fetch" to retry.', busy: false);
   }
 
   Future<void> _kaggleFetch() async {
@@ -522,6 +648,7 @@ class _ProjectPageState extends State<ProjectPage> {
   }
 
   void _setLog(String msg, {bool? busy}) {
+    if (!mounted) return;
     setState(() {
       _busy = busy ?? !(msg.startsWith('✅') || msg.toLowerCase().contains('error'));
       _log = msg;
@@ -634,7 +761,7 @@ class _ProjectPageState extends State<ProjectPage> {
             const SizedBox(height: 4),
             const Text(
               'Needs ~/.kaggle/kaggle.json on phone.\n'
-              'App auto-starts render + polls every 30s + imports clips.',
+              'The phone watches the render and imports the clips by itself — you can close the app.',
               style: TextStyle(fontSize: 11, color: Colors.grey),
             ),
           ]),
@@ -644,13 +771,22 @@ class _ProjectPageState extends State<ProjectPage> {
         _StepCard(
           step: '4',
           title: 'Add background music (optional)',
-          subtitle: 'Upload your own MP3/WAV',
+          subtitle: 'Free music: download a track from YouTube Audio Library, then upload it',
           done: false,
-          child: OutlinedButton.icon(
-            onPressed: _busy ? null : _uploadMusic,
-            icon: const Icon(Icons.music_note),
-            label: const Text('Upload music'),
-          ),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            OutlinedButton.icon(
+              onPressed: () => launchUrl(Uri.parse(_ytAudioLibrary),
+                  mode: LaunchMode.externalApplication),
+              icon: const Icon(Icons.library_music),
+              label: const Text('Open YouTube Audio Library'),
+            ),
+            const SizedBox(height: 6),
+            OutlinedButton.icon(
+              onPressed: _busy ? null : _uploadMusic,
+              icon: const Icon(Icons.music_note),
+              label: const Text('Upload music'),
+            ),
+          ]),
         ),
 
         // ── Step 5: Finalize ─────────────────────────────────────────────

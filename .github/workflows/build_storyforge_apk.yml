@@ -27,13 +27,20 @@ jobs:
         working-directory: storyforge/mobile
         run: |
           flutter create --platforms=android --org com.storyforge /tmp/sf_scaffold --project-name storyforge_ai
-          cp -r /tmp/sf_scaffold/android ./android
+          # Merge the generated project into android/ without overwriting our
+          # own files (app icons in android/app/src/main/res). A plain
+          # `cp -r dir ./android` nests it as android/android once android/ exists.
+          mkdir -p android
+          cp -r --update=none /tmp/sf_scaffold/android/. android/
           # Fix Kotlin version and compileSdk
           sed -i "s/ext.kotlin_version = .*/ext.kotlin_version = '1.9.24'/" android/build.gradle || true
           sed -i "s/compileSdk = 34/compileSdk = 35/" android/app/build.gradle || true
           sed -i "s/compileSdkVersion 34/compileSdkVersion 35/" android/app/build.gradle || true
           # Fix Kotlin plugin in settings.gradle
           sed -i "s/org.jetbrains.kotlin.android.*$/org.jetbrains.kotlin.android\" version \"1.9.24\" apply false/" android/settings.gradle || true
+          # Android 11+ package visibility: let the app open Termux and https links
+          sed -i 's#</manifest>#    <queries>\n        <package android:name="com.termux" />\n        <intent>\n            <action android:name="android.intent.action.VIEW" />\n            <data android:scheme="https" />\n        </intent>\n    </queries>\n</manifest>#' android/app/src/main/AndroidManifest.xml
+          grep -q 'com.termux' android/app/src/main/AndroidManifest.xml
           flutter pub get
 
       - name: Build APK (debug)
