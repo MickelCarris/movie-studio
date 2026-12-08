@@ -463,6 +463,44 @@ def _start_watcher(pid: str) -> None:
     threading.Thread(target=run, daemon=True).start()
 
 
+# ---------------------------------------------------------------------------
+# Stop when idle: the backend only needs to run while the app is used or a
+# Kaggle render is being watched. Opening the app starts it again ("Start
+# backend"), and any unfinished render is picked up then (_resume_watchers).
+# ---------------------------------------------------------------------------
+import os as _os, signal as _signal, threading as _threading, time as _time
+
+IDLE_MINUTES = float(_os.getenv("STORYFORGE_IDLE_MINUTES", "15"))
+_last_request = _time.time()
+
+
+@app.middleware("http")
+async def _touch_last_request(request, call_next):
+    global _last_request
+    _last_request = _time.time()
+    return await call_next(request)
+
+
+def _idle_should_stop(now: float | None = None) -> bool:
+    if IDLE_MINUTES <= 0:          # 0 = never stop
+        return False
+    now = _time.time() if now is None else now
+    return not _watchers and (now - _last_request) > IDLE_MINUTES * 60
+
+
+@app.on_event("startup")
+def _start_idle_shutdown():
+    def loop():
+        while True:
+            _time.sleep(60)
+            if _idle_should_stop():
+                print(f"[idle] no app requests for {IDLE_MINUTES:g} min and no render "
+                      "running: stopping backend", flush=True)
+                _os.kill(_os.getpid(), _signal.SIGTERM)   # normal uvicorn shutdown
+                return
+    _threading.Thread(target=loop, daemon=True).start()
+
+
 @app.on_event("startup")
 def _resume_watchers():
     """After a backend restart, keep watching any unfinished Kaggle renders."""
