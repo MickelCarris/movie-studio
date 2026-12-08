@@ -343,9 +343,15 @@ async def kaggle_start(pid: str):
     except RuntimeError as e:
         raise HTTPException(400, str(e))
     # Save kernel_ref in project
+    import time as _time
     data["kaggle_kernel_ref"] = result["kernel_ref"]
     data["kaggle_dataset_id"] = result["dataset_id"]
+    data["kaggle_started_at"] = _time.time()
+    data["kaggle_state"] = "queued"
+    data["kaggle_fetched"] = False
+    data.pop("kaggle_error", None)
     save_project(pid, data)
+    _start_watcher(pid)
     return {
         "status": "started",
         "kernel_ref": result["kernel_ref"],
@@ -366,13 +372,104 @@ def kaggle_status(pid: str):
         result = _status(kernel_ref)
     except RuntimeError as e:
         raise HTTPException(400, str(e))
+    import time as _time
+    started = data.get("kaggle_started_at")
+    result["elapsed_seconds"] = int(_time.time() - started) if started else None
+    result["fetched"] = bool(data.get("kaggle_fetched"))
+    result["clips_imported"] = len(list((project_dir(pid) / "clips").glob("scene_*.mp4")))
     return result
+
+
+def _import_clips(pid: str, kernel_ref: str) -> list:
+    """Download kernel output, attach clips to scenes, mark fetched."""
+    from .kaggle_auto import kaggle_fetch as _fetch
+    folder = project_dir(pid)
+    imported_names = _fetch(kernel_ref, folder)
+    data = load_project(pid)
+    clips_dir = folder / "clips"
+    for name in imported_names:
+        try:
+            n = int(name.replace("scene_", "").replace(".mp4", ""))
+        except ValueError:
+            continue
+        for s in data.get("scenes", []):
+            if s["scene_number"] == n:
+                s["video_path"] = str(clips_dir / name)
+    data["kaggle_fetched"] = True
+    save_project(pid, data)
+    return imported_names
+
+
+_watchers: set = set()
+
+
+def _start_watcher(pid: str) -> None:
+    """Background thread: poll Kaggle every 60 s, import clips when complete.
+    Runs inside the backend, so it keeps going when the app is closed."""
+    import threading, time
+    if pid in _watchers:
+        return
+    _watchers.add(pid)
+
+    def run():
+        from .kaggle_auto import kaggle_status as _status
+        try:
+            for _ in range(12 * 60):  # up to 12 h (Kaggle session limit)
+                data = load_project(pid)
+                ref = data.get("kaggle_kernel_ref")
+                if not ref or data.get("kaggle_fetched"):
+                    return
+                try:
+                    st = _status(ref)["status"]
+                except Exception as e:
+                    print(f"[kaggle-watch {pid[:8]}] status check failed: {e}")
+                    time.sleep(60)
+                    continue
+                if st != data.get("kaggle_state"):
+                    data["kaggle_state"] = st
+                    save_project(pid, data)
+                    print(f"[kaggle-watch {pid[:8]}] {st}")
+                if st == "complete":
+                    try:
+                        names = _import_clips(pid, ref)
+                        print(f"[kaggle-watch {pid[:8]}] imported {names}")
+                    except Exception as e:
+                        d = load_project(pid)
+                        d["kaggle_error"] = f"Import failed: {e}"
+                        save_project(pid, d)
+                        print(f"[kaggle-watch {pid[:8]}] import failed: {e}")
+                    return
+                if st in ("error", "cancelAcknowledged"):
+                    return
+                time.sleep(60)
+        finally:
+            _watchers.discard(pid)
+
+    threading.Thread(target=run, daemon=True).start()
+
+
+@app.on_event("startup")
+def _resume_watchers():
+    """After a backend restart, keep watching any unfinished Kaggle renders."""
+    import json
+    from .storage import _root
+    for d in _root().iterdir():
+        pf = d / "project.json"
+        if not pf.exists():
+            continue
+        try:
+            data = json.loads(pf.read_text("utf-8"))
+        except Exception:
+            continue
+        if (data.get("kaggle_kernel_ref") and not data.get("kaggle_fetched")
+                and data.get("kaggle_state") not in ("error", "cancelAcknowledged")):
+            _start_watcher(data["id"])
 
 
 @app.post("/api/projects/{pid}/kaggle/fetch")
 async def kaggle_fetch(pid: str):
     """Download rendered clips from completed Kaggle kernel output."""
-    from .kaggle_auto import kaggle_fetch as _fetch, kaggle_status as _status
+    from .kaggle_auto import kaggle_status as _status
     data = load_project(pid)
     kernel_ref = data.get("kaggle_kernel_ref")
     if not kernel_ref:
@@ -386,10 +483,10 @@ async def kaggle_fetch(pid: str):
         raise HTTPException(400, f"Kernel not complete yet: {st['status']}")
     folder = project_dir(pid)
     try:
-        imported_names = _fetch(kernel_ref, folder)
+        imported_names = _import_clips(pid, kernel_ref)
     except RuntimeError as e:
         raise HTTPException(400, str(e))
-    # Update project scenes with video_path
+    data = load_project(pid)
     clips_dir = folder / "clips"
     for name in imported_names:
         try:
