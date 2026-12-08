@@ -45,7 +45,7 @@ def _split_fallback(story: str, language: str) -> list[dict]:
             "scene_number": i,
             "narration": s,
             "visual_prompt": (
-                f"{style}, {language} animated short film style. Scene: {s}. "
+                f"{style}, animated short film style. Scene: {s}. "
                 "Expressive characters, coherent background, studio Ghibli-inspired lighting, "
                 "smooth animation, 2D cinematic look."
             ),
