@@ -13,6 +13,7 @@ Flow:
 
 Requires ~/.kaggle/kaggle.json  (username + key).
 """
+import base64
 import json
 import os
 import shutil
@@ -97,7 +98,22 @@ def kaggle_start(pid: str, project_data: dict, project_folder: Path) -> dict:
         nb_src = NOTEBOOK_PATH
         if not nb_src.exists():
             raise RuntimeError(f"Notebook not found at {nb_src}")
-        shutil.copy(nb_src, tmp / "storyforge_render.ipynb")
+        # Embed the job in the notebook so it doesn't depend on the dataset mount
+        nb = json.loads(nb_src.read_text(encoding="utf-8"))
+        job_b64 = base64.b64encode(
+            json.dumps(rr_data, ensure_ascii=False).encode("utf-8")).decode("ascii")
+        placeholder = "EMBEDDED_JOB_B64 = ''"
+        embedded = False
+        for cell in nb.get("cells", []):
+            src = "".join(cell.get("source", []))
+            if placeholder in src:
+                src = src.replace(placeholder, f"EMBEDDED_JOB_B64 = '{job_b64}'")
+                cell["source"] = src.splitlines(keepends=True)
+                embedded = True
+        if not embedded:
+            raise RuntimeError("Render notebook is missing the EMBEDDED_JOB_B64 placeholder")
+        (tmp / "storyforge_render.ipynb").write_text(
+            json.dumps(nb, ensure_ascii=False), encoding="utf-8")
 
         # kernel-metadata.json
         kernel_meta = {
