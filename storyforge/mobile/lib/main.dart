@@ -462,18 +462,23 @@ class _ProjectPageState extends State<ProjectPage> {
 
   Future<void> _kaggleStart() async {
     if (_busy) return;
-    _setLog('Starting Kaggle render (uploading data + notebook)…', busy: true);
+    _setLog('Sending the notebook to Kaggle…', busy: true);
     try {
       final r = await http.post(
         Uri.parse('${AppConfig.apiBaseUrl}/api/projects/${widget.pid}/kaggle/start'),
       );
       if (r.statusCode == 200) {
         final d = jsonDecode(r.body);
-        _setLog('✅ Kaggle kernel started: ${d['kernel_ref']}\nPolling status…', busy: false);
-        // Start polling
+        setState(() => _kaggleStatus = 'queued');
+        _setLog('✅ Notebook accepted by Kaggle: ${d['kernel_ref']}', busy: false);
         _pollKaggleStatus();
       } else {
-        _setLog('Kaggle start error: ${r.body}', busy: false);
+        String msg = r.body;
+        try {
+          msg = (jsonDecode(r.body) as Map)['detail'].toString();
+        } catch (_) {}
+        setState(() => _kaggleStatus = 'error');
+        _setLog('❌ Render not started: $msg', busy: false);
       }
     } catch (e) {
       _setLog('Kaggle start error: $e', busy: false);
@@ -486,6 +491,7 @@ class _ProjectPageState extends State<ProjectPage> {
   Future<void> _pollKaggleStatus() async {
     if (_polling) return;
     _polling = true;
+    int failures = 0;
     try {
       for (int i = 0; i < 12 * 120 && mounted; i++) {   // up to 12 h
         if (i > 0) await Future.delayed(const Duration(seconds: 30));
@@ -494,7 +500,18 @@ class _ProjectPageState extends State<ProjectPage> {
           final r = await http.get(Uri.parse(
               '${AppConfig.apiBaseUrl}/api/projects/${widget.pid}/kaggle/status'));
           if (!mounted) return;
-          if (r.statusCode != 200) continue;
+          if (r.statusCode != 200) {
+            // Show the problem instead of a stale "queued"
+            if (++failures >= 3) {
+              String msg = r.body;
+              try {
+                msg = (jsonDecode(r.body) as Map)['detail'].toString();
+              } catch (_) {}
+              _setLog('⚠️ Kaggle status check failing: $msg', busy: false);
+            }
+            continue;
+          }
+          failures = 0;
           final d = jsonDecode(r.body);
           final status = d['status'] as String? ?? 'unknown';
           final elapsed = _fmtElapsed(d['elapsed_seconds']);
@@ -510,7 +527,10 @@ class _ProjectPageState extends State<ProjectPage> {
             return;
           } else if (status == 'error' || status == 'cancelAcknowledged') {
             setState(() => _kaggleStatus = 'error');
-            _setLog('❌ Kaggle render failed$elapsed. Open kaggle.com → Logs for the reason.',
+            final detail = d['detail'];
+            _setLog(detail != null
+                ? '❌ $detail'
+                : '❌ Kaggle render failed$elapsed. Open kaggle.com → Logs for the reason.',
                 busy: false);
             return;
           } else {

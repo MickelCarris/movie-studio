@@ -45,7 +45,7 @@ def kaggle_start(pid: str, project_data: dict, project_folder: Path) -> dict:
     creds = json.loads((Path.home() / ".kaggle" / "kaggle.json").read_text())
     username = creds["username"]
 
-    # 1. Write render_request.json
+    # 1. Write render_request.json (kept in the project folder for reference)
     rr_path = project_folder / "render_request.json"
     rr_data = {
         "project_id": pid,
@@ -59,46 +59,18 @@ def kaggle_start(pid: str, project_data: dict, project_folder: Path) -> dict:
     }
     rr_path.write_text(json.dumps(rr_data, ensure_ascii=False, indent=2), encoding="utf-8")
 
-    # 2. Create / update Kaggle dataset with render_request.json
-    dataset_slug = f"storyforge-{pid[:8].lower()}"
-    dataset_id = f"{username}/{dataset_slug}"
-
-    with tempfile.TemporaryDirectory() as tmpdir:
-        tmp = Path(tmpdir)
-        shutil.copy(rr_path, tmp / "render_request.json")
-
-        # dataset-metadata.json
-        meta = {
-            "title": f"StoryForge {pid[:8]}",
-            "id": dataset_id,
-            "licenses": [{"name": "other"}],
-        }
-        (tmp / "dataset-metadata.json").write_text(json.dumps(meta), encoding="utf-8")
-
-        # Try update first, create if not exists
-        code, out, err = _run(["kaggle", "datasets", "version", "-p", str(tmp),
-                                "-m", "render_request update", "--dir-mode", "zip"], cwd=tmpdir)
-        if code != 0:
-            code, out, err = _run(["kaggle", "datasets", "create", "-p", str(tmp),
-                                   "--dir-mode", "zip"], cwd=tmpdir)
-            if code != 0:
-                raise RuntimeError(f"Kaggle dataset upload failed: {err or out}")
-
-    # Give Kaggle a moment to process
-    time.sleep(3)
-
-    # 3. Push kernel (notebook)
+    # 2. Push the notebook with the job embedded in it. (No Kaggle dataset:
+    #    a newly created dataset may still be processing, and the push then
+    #    fails.)
     kernel_slug = f"storyforge-render-{pid[:8].lower()}"
     kernel_ref = f"{username}/{kernel_slug}"
 
     with tempfile.TemporaryDirectory() as tmpdir:
         tmp = Path(tmpdir)
 
-        # Copy notebook
         nb_src = NOTEBOOK_PATH
         if not nb_src.exists():
             raise RuntimeError(f"Notebook not found at {nb_src}")
-        # Embed the job in the notebook so it doesn't depend on the dataset mount
         nb = json.loads(nb_src.read_text(encoding="utf-8"))
         job_b64 = base64.b64encode(
             json.dumps(rr_data, ensure_ascii=False).encode("utf-8")).decode("ascii")
@@ -115,7 +87,6 @@ def kaggle_start(pid: str, project_data: dict, project_folder: Path) -> dict:
         (tmp / "storyforge_render.ipynb").write_text(
             json.dumps(nb, ensure_ascii=False), encoding="utf-8")
 
-        # kernel-metadata.json
         kernel_meta = {
             "id": kernel_ref,
             "title": f"StoryForge Render {pid[:8]}",
@@ -125,17 +96,21 @@ def kaggle_start(pid: str, project_data: dict, project_folder: Path) -> dict:
             "is_private": "true",
             "enable_gpu": "true",
             "enable_internet": "true",
-            "dataset_sources": [dataset_id],
+            "dataset_sources": [],
             "competition_sources": [],
             "kernel_sources": [],
         }
         (tmp / "kernel-metadata.json").write_text(json.dumps(kernel_meta), encoding="utf-8")
 
         code, out, err = _run(["kaggle", "kernels", "push", "-p", str(tmp)], cwd=tmpdir)
-        if code != 0:
-            raise RuntimeError(f"Kaggle kernel push failed: {err or out}")
+        print(f"[kaggle push] exit={code} out={out!r} err={err!r}")
+        # kaggle 1.5.x prints "Kernel push error: ..." and still exits 0, so
+        # only Kaggle's own success message counts as success.
+        if code != 0 or "successfully pushed" not in out.lower():
+            msg = (out or err or f"exit code {code}").strip()
+            raise RuntimeError(f"Kaggle did not accept the notebook: {msg[:300]}")
 
-    return {"kernel_ref": kernel_ref, "dataset_id": dataset_id}
+    return {"kernel_ref": kernel_ref, "dataset_id": None}
 
 
 def kaggle_status(kernel_ref: str) -> dict:

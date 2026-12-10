@@ -397,6 +397,9 @@ def kaggle_status(pid: str):
     kernel_ref = data.get("kaggle_kernel_ref")
     if not kernel_ref:
         raise HTTPException(400, "No Kaggle kernel started for this project. Run /kaggle/start first.")
+    if data.get("kaggle_state") == "error" and data.get("kaggle_error"):
+        return {"kernel_ref": kernel_ref, "status": "error",
+                "detail": data["kaggle_error"], "fetched": False, "clips_imported": 0}
     try:
         result = _status(kernel_ref)
     except RuntimeError as e:
@@ -455,6 +458,7 @@ def _start_watcher(pid: str) -> None:
     def run():
         from .kaggle_auto import kaggle_status as _status
         _wake_lock(True)
+        missing = 0
         try:
             for _ in range(12 * 60):  # up to 12 h (Kaggle session limit)
                 data = load_project(pid)
@@ -463,8 +467,20 @@ def _start_watcher(pid: str) -> None:
                     return
                 try:
                     st = _status(ref)["status"]
+                    missing = 0
                 except Exception as e:
                     print(f"[kaggle-watch {pid[:8]}] status check failed: {e}")
+                    # The notebook doesn't exist on Kaggle (push failed):
+                    # report it instead of waiting forever.
+                    if "404" in str(e) or "not found" in str(e).lower():
+                        missing += 1
+                        if missing >= 3:
+                            d = load_project(pid)
+                            d["kaggle_state"] = "error"
+                            d["kaggle_error"] = ("The render notebook was not found on Kaggle, "
+                                                 "so it never started. Press Start Render again.")
+                            save_project(pid, d)
+                            return
                     time.sleep(60)
                     continue
                 if st != data.get("kaggle_state"):
