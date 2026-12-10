@@ -77,7 +77,9 @@ that back to `cp -r dir ./android`: it nests the project and the build fails.
    (`speech_text`). Narration and subtitles are unchanged. A voice file is
    reused only if the text, voice, rate and pitch are all the same (`voice_key`).
 3. **Render** `POST /kaggle/start`: the notebook is pushed with the job
-   embedded as base64 (`EMBEDDED_JOB_B64`). On Kaggle, Indian-language
+   embedded as base64 (`EMBEDDED_JOB_B64`); no Kaggle dataset is used.
+   kaggle 1.5.16 exits 0 even when a push is rejected, so only its
+   "successfully pushed" message counts as success. On Kaggle, Indian-language
    prompts are translated to English with NLLB-200-600M, then CogVideoX-5B
    runs (Wan2.1 if that fails). A backend thread polls every 60 s, and
    `kaggle kernels output` imports `scene_NNN.mp4` into `clips/` when done.
