@@ -114,6 +114,7 @@ jobs:
           # The notebook the app pushes to Kaggle: always the current one.
           mkdir -p assets
           cp ../kaggle/storyforge_render.ipynb assets/storyforge_render.ipynb
+          cp ../kaggle/storyforge_script_writer.ipynb assets/storyforge_script_writer.ipynb
           flutter pub get
 
       - name: Analyze (fails on real errors only)

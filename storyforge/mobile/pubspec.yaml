@@ -35,3 +35,4 @@ flutter:
     # storyforge/kaggle/storyforge_render.ipynb; CI refreshes it before
     # every build so the two never drift apart).
     - assets/storyforge_render.ipynb
+    - assets/storyforge_script_writer.ipynb

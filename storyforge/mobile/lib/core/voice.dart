@@ -162,15 +162,21 @@ class SceneVoiceMaker {
     final others = voices.where((v) => v.name != chosen?.name).toList();
     for (var i = 0; i < characters.length; i++) {
       final c = characters[i];
-      final gender = guessGender(c['role'] as String?) ?? (i.isEven ? 'female' : 'male');
+      final g = c['gender']?.toString();
+      final gender = (g == 'male' || g == 'female')
+          ? g!
+          : guessGender(c['role'] as String?) ?? (i.isEven ? 'female' : 'male');
       // First character: the chosen voice; the next ones: other installed
       // voices for this language, when the phone has them.
       final v = i == 0 || others.isEmpty ? chosen : others[(i - 1) % others.length];
       final basePitch = gender == 'male' ? 0.85 : 1.1;
+      // Screenplay characters carry their own voice (deeper for a tiger,
+      // higher and quicker for a squirrel or a bird, older = slower).
+      final pf = c['pitch_factor'], rf = c['rate_factor'];
       byCharacter[c['name'].toString()] = (
         v,
-        _rateFrom(c['voice_rate'] as String?),
-        basePitch * _pitchFrom(c['voice_pitch'] as String?),
+        rf is num ? rf.toDouble() : _rateFrom(c['voice_rate'] as String?),
+        pf is num ? pf.toDouble() : basePitch * _pitchFrom(c['voice_pitch'] as String?),
       );
     }
 

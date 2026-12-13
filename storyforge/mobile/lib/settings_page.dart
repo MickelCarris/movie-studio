@@ -36,6 +36,8 @@ class SettingsPage extends StatefulWidget {
 class _SettingsPageState extends State<SettingsPage> {
   final _user = TextEditingController();
   final _key = TextEditingController();
+  final _gemKey = TextEditingController();
+  final _gemModel = TextEditingController();
   final LocalTts _tts = LocalTts();
   AppSettings? _s;
   String _kaggleNote = '';
@@ -56,6 +58,8 @@ class _SettingsPageState extends State<SettingsPage> {
     final s = await AppSettings.load();
     _user.text = s.kaggleUsername ?? '';
     _key.text = s.kaggleKey ?? '';
+    _gemKey.text = s.geminiKey ?? '';
+    _gemModel.text = s.geminiModel;
     final engines = await _tts.listEngines();
     if (!mounted) return;
     setState(() {
@@ -110,6 +114,26 @@ class _SettingsPageState extends State<SettingsPage> {
       setState(() => _kaggleNote = '❌ $e');
     } finally {
       if (mounted) setState(() => _checking = false);
+    }
+  }
+
+  // ── Script writer ─────────────────────────────────────────────────────────
+
+  Future<void> _setScriptEngine(String? v) async {
+    if (v == null) return;
+    final s = _s!;
+    s.scriptEngine = v;
+    await s.save();
+    setState(() {});
+  }
+
+  Future<void> _saveGemini() async {
+    final s = _s!;
+    s.geminiKey = _gemKey.text.trim();
+    s.geminiModel = _gemModel.text.trim().isEmpty ? 'gemini-flash-latest' : _gemModel.text.trim();
+    await s.save();
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Gemini key saved')));
     }
   }
 
@@ -208,6 +232,57 @@ class _SettingsPageState extends State<SettingsPage> {
                 ),
               ]),
               if (_kaggleNote.isNotEmpty) Text(_kaggleNote),
+              const Divider(height: 32),
+              Text('AI script writer', style: Theme.of(context).textTheme.titleMedium),
+              const SizedBox(height: 4),
+              const Text(
+                'Turns your story into a screenplay: characters and their looks (human, animal, '
+                'bird), dialogue, locations, camera, mood, and the video prompts for Kaggle.',
+                style: TextStyle(fontSize: 12, color: Colors.grey),
+              ),
+              RadioListTile<String>(
+                value: 'kaggle',
+                groupValue: s.scriptEngine,
+                onChanged: _setScriptEngine,
+                title: const Text('AI on Kaggle (free, default)'),
+                subtitle: const Text('Open AI model (Qwen3) on your Kaggle account\'s free GPU. '
+                    'Takes about 5–15 minutes.'),
+              ),
+              RadioListTile<String>(
+                value: 'gemini',
+                groupValue: s.scriptEngine,
+                onChanged: _setScriptEngine,
+                title: const Text('Gemini (free key, faster, best Tamil)'),
+                subtitle: const Text('Google\'s free tier. About 30 seconds. Needs a free API key.'),
+              ),
+              RadioListTile<String>(
+                value: 'quick',
+                groupValue: s.scriptEngine,
+                onChanged: _setScriptEngine,
+                title: const Text('Quick (no AI)'),
+                subtitle: const Text('Instant: your lines and sentences as written.'),
+              ),
+              if (s.scriptEngine == 'gemini') ...[
+                TextField(
+                  controller: _gemKey,
+                  obscureText: true,
+                  decoration: const InputDecoration(labelText: 'Gemini API key'),
+                ),
+                TextField(
+                  controller: _gemModel,
+                  decoration: const InputDecoration(labelText: 'Gemini model'),
+                ),
+                const SizedBox(height: 8),
+                Row(children: [
+                  FilledButton(onPressed: _saveGemini, child: const Text('Save key')),
+                  const SizedBox(width: 8),
+                  TextButton(
+                    onPressed: () => launchUrl(Uri.parse('https://aistudio.google.com/apikey'),
+                        mode: LaunchMode.externalApplication),
+                    child: const Text('Get a free key'),
+                  ),
+                ]),
+              ],
               const Divider(height: 32),
               Text('Voice', style: Theme.of(context).textTheme.titleMedium),
               const SizedBox(height: 4),

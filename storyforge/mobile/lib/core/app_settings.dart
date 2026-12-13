@@ -12,6 +12,12 @@ class AppSettings {
   String? ttsEngine; // Android package, e.g. com.google.android.tts
   Map<String, String> voiceByLanguage = {}; // 'ta' -> voice name
   Map<String, String> localeByLanguage = {}; // 'ta' -> 'ta-IN' (voice's locale)
+  /// Who writes the screenplay: 'kaggle' (open AI model on Kaggle's free
+  /// GPU, the default), 'gemini' (Google's free tier, optional) or 'quick'
+  /// (no AI, instant).
+  String scriptEngine = 'kaggle';
+  String? geminiKey;
+  String geminiModel = 'gemini-flash-latest';
 
   bool get hasKaggle =>
       (kaggleUsername ?? '').isNotEmpty && (kaggleKey ?? '').isNotEmpty;
@@ -37,6 +43,9 @@ class AppSettings {
         s.ttsEngine = d['tts_engine'] as String?;
         s.voiceByLanguage = Map<String, String>.from((d['voice_by_language'] as Map?) ?? {});
         s.localeByLanguage = Map<String, String>.from((d['locale_by_language'] as Map?) ?? {});
+        s.scriptEngine = (d['script_engine'] as String?) ?? 'kaggle';
+        s.geminiKey = d['gemini_key'] as String?;
+        s.geminiModel = (d['gemini_model'] as String?) ?? 'gemini-flash-latest';
       }
     } catch (_) {}
     _cached = s;
@@ -51,6 +60,9 @@ class AppSettings {
       'tts_engine': ttsEngine,
       'voice_by_language': voiceByLanguage,
       'locale_by_language': localeByLanguage,
+      'script_engine': scriptEngine,
+      'gemini_key': geminiKey,
+      'gemini_model': geminiModel,
     }));
     _cached = this;
   }

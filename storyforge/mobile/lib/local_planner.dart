@@ -49,8 +49,10 @@ class LocalPlanResult {
 
 // "Name(Role): line text" -- role required so plain sentences with a colon
 // aren't misread as dialogue.
-final RegExp _dialogueLineRe =
-    RegExp(r"^\s*([A-Za-z][A-Za-z'\- ]{0,30}?)\s*\(([^)]{1,40})\)\s*:\s*(.+?)\s*$");
+// Names may be in any script (Tamil "அப்பா(தந்தை): ..." too).
+final RegExp _dialogueLineRe = RegExp(
+    r"^\s*(\p{L}[\p{L}\p{M}'\- ]{0,30}?)\s*\(([^)]{1,40})\)\s*:\s*(.+?)\s*$",
+    unicode: true);
 final RegExp _trailingParenRe = RegExp(r"\(([^)]{1,40})\)\s*$");
 
 const Map<String, String> _expressionWords = {
@@ -69,6 +71,10 @@ const Map<String, String> _expressionWords = {
   'firmly': 'determined', 'sternly': 'determined', 'seriously': 'determined',
   'excited': 'excited', 'excitedly': 'excited',
   'sarcastically': 'sarcastic', 'sarcastic': 'sarcastic', 'mockingly': 'sarcastic',
+  'கோபமாக': 'angry', 'கோபம்': 'angry', 'சோகமாக': 'sad', 'அழுதபடி': 'sad',
+  'மகிழ்ச்சியாக': 'happy', 'சிரித்தபடி': 'happy', 'பயத்துடன்': 'afraid', 'பயந்து': 'afraid',
+  'அமைதியாக': 'calm', 'மெதுவாக': 'calm', 'ஆச்சரியமாக': 'surprised', 'அதிர்ச்சியுடன்': 'surprised',
+  'உற்சாகமாக': 'excited', 'உறுதியாக': 'determined',
 };
 
 const Map<String, String> _moodToExpression = {

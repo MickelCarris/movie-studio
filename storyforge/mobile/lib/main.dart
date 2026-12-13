@@ -14,8 +14,10 @@ import 'core/app_settings.dart';
 import 'core/film.dart';
 import 'core/kaggle.dart';
 import 'core/project_store.dart';
+import 'core/screenplay.dart';
+import 'core/script_writer.dart';
 import 'core/voice.dart';
-import 'local_planner.dart';
+import 'script_page.dart';
 import 'settings_page.dart';
 
 const _ytAudioLibrary = 'https://studio.youtube.com/channel/UC/music';
@@ -255,13 +257,27 @@ class _CreateProjectPageState extends State<CreateProjectPage> {
         story: _story.text.trim(),
         language: _language,
       );
-      // Plan the scenes straight away -- it's instant on the phone.
-      final plan = planScenes(data['story'] as String, _language);
-      data['scenes'] = plan.scenes;
-      data['characters'] = plan.characters;
-      data['scene_engine'] = plan.engine;
-      await ProjectStore.save(data['id'] as String, data);
-      if (mounted) Navigator.pop(context, data['id'] as String);
+      final pid = data['id'] as String;
+      // A quick script straight away, so the film is never empty; then the
+      // AI script writer replaces it when it's set up.
+      await applyScreenplay(pid, quickScreenplay(data['story'] as String, _language), 'quick');
+      final s = await AppSettings.load();
+      final aiReady = (s.scriptEngine == 'kaggle' && s.hasKaggle) ||
+          (s.scriptEngine == 'gemini' && (s.geminiKey ?? '').isNotEmpty);
+      if (aiReady) {
+        setState(() => _status = s.scriptEngine == 'gemini'
+            ? 'Gemini is writing the script…'
+            : 'Starting the AI script writer on Kaggle…');
+        try {
+          await startScriptWriting(pid);
+        } catch (e) {
+          // The quick script stays; the project page shows how to retry.
+          final d = await ProjectStore.load(pid);
+          d['script_error'] = e.toString();
+          await ProjectStore.save(pid, d);
+        }
+      }
+      if (mounted) Navigator.pop(context, pid);
     } catch (e) {
       setState(() => _status = 'Error: $e');
     } finally {
@@ -338,6 +354,7 @@ class _ProjectPageState extends State<ProjectPage> {
   List<PhoneVoice> _phoneVoices = [];
   final SceneVoiceMaker _voiceMaker = SceneVoiceMaker();
   Timer? _poll;
+  Timer? _scriptPoll;
 
   String get _pid => widget.pid;
   List<Map> get _scenes => ((_data?['scenes'] as List?) ?? const []).cast<Map>();
@@ -352,12 +369,18 @@ class _ProjectPageState extends State<ProjectPage> {
           (_renderState == 'complete' && _data?['kaggle_fetched'] != true)) {
         _startPolling();
       }
+      if (_scriptState == 'writing') _startScriptPolling();
+      final err = _data?['script_error'];
+      if (err != null && _log.isEmpty) {
+        _setLog('⚠️ AI script writer: $err\nThe quick script is used for now.');
+      }
     });
   }
 
   @override
   void dispose() {
     _poll?.cancel();
+    _scriptPoll?.cancel();
     _voiceMaker.stop();
     super.dispose();
   }
@@ -402,16 +425,113 @@ class _ProjectPageState extends State<ProjectPage> {
     });
   }
 
-  // 1. Scenes
-  Future<void> _plan() async {
-    final d = _data!;
-    final plan = planScenes(d['story'] as String, (d['language'] ?? 'en') as String);
-    d['scenes'] = plan.scenes;
-    d['characters'] = plan.characters;
-    d['scene_engine'] = plan.engine;
+  // 1. Script
+  bool get _clipsWouldBeLost => _clips.isNotEmpty || _hasFinal;
+
+  Future<bool> _confirmReplace() async {
+    if (!_clipsWouldBeLost) return true;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: const Text('Write a new script?'),
+        content: Text('A new script makes new scenes. The ${_clips.length} video clips '
+            '${_hasFinal ? 'and the finished film ' : ''}made for the old scenes will be removed '
+            'from this film.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Continue')),
+        ],
+      ),
+    );
+    return ok == true;
+  }
+
+  Future<void> _dropOldMedia() async {
+    final folder = await ProjectStore.folder(_pid);
+    for (final sub in ['clips', 'audio']) {
+      final dir = Directory('${folder.path}/$sub');
+      if (await dir.exists()) {
+        await for (final f in dir.list()) {
+          if (f is File) await f.delete();
+        }
+      }
+    }
+    final fin = await ProjectStore.finalFile(_pid);
+    if (await fin.exists()) await fin.delete();
+    final d = await ProjectStore.load(_pid);
+    for (final k in ['kaggle_kernel_ref', 'kaggle_state', 'kaggle_fetched', 'kaggle_error', 'kaggle_started_at']) {
+      d.remove(k);
+    }
     await ProjectStore.save(_pid, d);
-    _setLog('✅ ${plan.scenes.length} scenes planned'
-        '${plan.characters.isNotEmpty ? ', ${plan.characters.length} characters' : ''}');
+  }
+
+  Future<void> _writeScript({bool quick = false}) async {
+    if (!await _confirmReplace()) return;
+    await _dropOldMedia();
+    if (quick) {
+      final d = await ProjectStore.load(_pid);
+      await applyScreenplay(_pid,
+          quickScreenplay((d['story'] ?? '').toString(), (d['language'] ?? 'en').toString()), 'quick');
+      _setLog('✅ Quick script made (no AI).');
+      await _refresh();
+      return;
+    }
+    final s = await AppSettings.load();
+    _setLog(s.scriptEngine == 'gemini' ? 'Gemini is writing the script…' : 'Starting the script writer…',
+        busy: true);
+    try {
+      _setLog(await startScriptWriting(_pid));
+      await _refresh();
+      if (_scriptState == 'writing') _startScriptPolling();
+    } catch (e) {
+      _setLog('❌ $e');
+      await _refresh();
+    }
+  }
+
+  String get _scriptState => (_data?['script_state'] ?? '').toString();
+
+  void _startScriptPolling() {
+    _scriptPoll?.cancel();
+    _checkScript();
+    _scriptPoll = Timer.periodic(const Duration(seconds: 30), (_) => _checkScript());
+  }
+
+  bool _checkingScript = false;
+  Future<void> _checkScript() async {
+    final ref = _data?['script_kernel_ref'] as String?;
+    if (ref == null || _checkingScript) return;
+    _checkingScript = true;
+    try {
+      final sp = await ScriptWriter.checkKaggle(ref);
+      if (sp == null) {
+        final t = _data?['script_started_at'];
+        final m = t is int
+            ? DateTime.now().difference(DateTime.fromMillisecondsSinceEpoch(t)).inMinutes
+            : 0;
+        _setLog('✍️ The AI script writer is working on Kaggle · $m min. You can close the app.');
+        return;
+      }
+      _scriptPoll?.cancel();
+      await applyScreenplay(_pid, sp, 'kaggle');
+      _setLog('✅ The AI script writer finished. Check it with "View / edit script", then make the voice.');
+    } on ScriptError catch (e) {
+      _scriptPoll?.cancel();
+      final d = await ProjectStore.load(_pid);
+      d['script_state'] = 'error';
+      d['script_error'] = e.message;
+      await ProjectStore.save(_pid, d);
+      _setLog('❌ $e The quick script is still there; tap "Write script with AI" to try again.');
+    } catch (_) {
+      // network hiccup: next check
+    } finally {
+      _checkingScript = false;
+      await _refresh();
+    }
+  }
+
+  Future<void> _openScript() async {
+    await Navigator.push(context, MaterialPageRoute(builder: (_) => ScriptPage(pid: _pid)));
     await _refresh();
   }
 
@@ -426,13 +546,16 @@ class _ProjectPageState extends State<ProjectPage> {
           TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
           FilledButton(
               onPressed: () => Navigator.pop(context, ctrl.text),
-              child: const Text('Save & re-plan')),
+              child: const Text('Save & rewrite script')),
         ],
       ),
     );
     if (text == null || text.trim().length < 5) return;
-    _data!['story'] = text.trim();
-    await _plan();
+    final d = await ProjectStore.load(_pid);
+    d['story'] = text.trim();
+    await ProjectStore.save(_pid, d);
+    await _refresh();
+    await _writeScript();
   }
 
   // 2. Voice
@@ -677,21 +800,43 @@ class _ProjectPageState extends State<ProjectPage> {
 
         _StepCard(
           step: '1',
-          title: 'Scenes',
-          subtitle: total > 0
-              ? '✅ $total scenes${_characters.isNotEmpty ? ' · ${_characters.length} characters' : ''}'
-              : 'Split the story into scenes',
-          done: total > 0,
-          child: Wrap(spacing: 8, children: [
-            OutlinedButton.icon(
-              onPressed: _busy ? null : _plan,
+          title: 'Script',
+          subtitle: _scriptState == 'writing'
+              ? '✍️ AI script writer is working on Kaggle…'
+              : total > 0
+                  ? '✅ $total shots${_characters.isNotEmpty ? ' · ${_characters.length} characters' : ''}'
+                      ' · ${switch ((d['scene_engine'] ?? '').toString()) {
+                          'kaggle' => 'written by AI (Kaggle)',
+                          'gemini' => 'written by AI (Gemini)',
+                          _ => 'quick script (no AI)',
+                        }}'
+                  : 'Turn the story into a screenplay',
+          done: total > 0 && _scriptState != 'writing',
+          child: Wrap(spacing: 8, runSpacing: 4, children: [
+            FilledButton.icon(
+              onPressed: (_busy || _scriptState == 'writing') ? null : () => _writeScript(),
               icon: const Icon(Icons.auto_awesome),
-              label: Text(total > 0 ? 'Re-plan' : 'Plan scenes'),
+              label: const Text('Write script with AI'),
             ),
+            if (total > 0)
+              OutlinedButton.icon(
+                onPressed: _busy ? null : _openScript,
+                icon: const Icon(Icons.description),
+                label: const Text('View / edit script'),
+              ),
             OutlinedButton.icon(
               onPressed: _busy ? null : _editStory,
               icon: const Icon(Icons.edit),
               label: const Text('Edit story'),
+            ),
+            if (_scriptState == 'writing')
+              TextButton(
+                onPressed: _busy ? null : _checkScript,
+                child: const Text('Check now'),
+              ),
+            TextButton(
+              onPressed: (_busy || _scriptState == 'writing') ? null : () => _writeScript(quick: true),
+              child: const Text('Quick script (no AI)'),
             ),
           ]),
         ),

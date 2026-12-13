@@ -84,6 +84,7 @@ class Kaggle {
   }
 
   static String kernelSlugFor(String pid) => 'storyforge-render-${pid.substring(0, 8).toLowerCase()}';
+  static String scriptSlugFor(String pid) => 'storyforge-script-${pid.substring(0, 8).toLowerCase()}';
 
   /// Pushes the render notebook (job embedded) and starts it on a free GPU.
   /// Returns "username/slug".
@@ -99,10 +100,33 @@ class Kaggle {
       'scenes': project['scenes'],
       'characters': project['characters'] ?? [],
     };
-    final jobB64 = base64Encode(utf8.encode(jsonEncode(job)));
+    return _push(
+      asset: 'assets/storyforge_render.ipynb',
+      slug: kernelSlugFor(pid),
+      title: 'StoryForge Render ${pid.substring(0, 8).toLowerCase()}',
+      job: job,
+    );
+  }
 
-    final nb = Map<String, dynamic>.from(
-        jsonDecode(await rootBundle.loadString('assets/storyforge_render.ipynb')) as Map);
+  /// Pushes the script-writer notebook (an open LLM on Kaggle's GPU).
+  Future<String> startScriptWriter(String pid,
+      {required String system, required String user, required String language}) {
+    return _push(
+      asset: 'assets/storyforge_script_writer.ipynb',
+      slug: scriptSlugFor(pid),
+      title: 'StoryForge Script ${pid.substring(0, 8).toLowerCase()}',
+      job: {'system': system, 'user': user, 'language': language},
+    );
+  }
+
+  Future<String> _push({
+    required String asset,
+    required String slug,
+    required String title,
+    required Map<String, dynamic> job,
+  }) async {
+    final jobB64 = base64Encode(utf8.encode(jsonEncode(job)));
+    final nb = Map<String, dynamic>.from(jsonDecode(await rootBundle.loadString(asset)) as Map);
     const placeholder = "EMBEDDED_JOB_B64 = ''";
     var embedded = false;
     for (final cell in (nb['cells'] as List).cast<Map>()) {
@@ -117,13 +141,12 @@ class Kaggle {
       cell['source'] = text;
       if (cell['cell_type'] == 'code') cell['outputs'] = [];
     }
-    if (!embedded) throw KaggleError('Render notebook is missing its job placeholder.');
+    if (!embedded) throw KaggleError('Notebook is missing its job placeholder.');
 
-    final slug = kernelSlugFor(pid);
     final ref = '$username/$slug';
     final d = await _call('SaveKernel', {
       'slug': ref,
-      'newTitle': 'StoryForge Render ${pid.substring(0, 8).toLowerCase()}',
+      'newTitle': title,
       'text': jsonEncode(nb),
       'language': 'python',
       'kernelType': 'notebook',
@@ -140,6 +163,38 @@ class Kaggle {
     if (err.isNotEmpty) throw KaggleError('Kaggle did not accept the notebook: $err');
     // The slug is fixed by the title above, so this is the notebook's ref.
     return ref;
+  }
+
+  /// Output files of a finished notebook run.
+  Future<List<Map>> _outputs(String ref) async {
+    final (user, slug) = _split(ref);
+    final files = <Map>[];
+    String? token;
+    for (var page = 0; page < 20; page++) {
+      final d = await _call('ListKernelSessionOutput', {
+        'userName': user,
+        'kernelSlug': slug,
+        'pageSize': 100,
+        if (token != null) 'pageToken': token,
+      });
+      files.addAll(((d['files'] as List?) ?? const []).cast<Map>());
+      token = (d['nextPageToken'] ?? '').toString();
+      if (token.isEmpty) break;
+    }
+    return files;
+  }
+
+  /// Downloads one small output file (e.g. script.json) as text.
+  Future<String?> fetchText(String ref, String fileName) async {
+    for (final f in await _outputs(ref)) {
+      final name = (f['fileName'] ?? '').toString();
+      if (name == fileName || name.endsWith('/$fileName')) {
+        final r = await http.get(Uri.parse(f['url'].toString())).timeout(const Duration(minutes: 1));
+        if (r.statusCode != 200) throw KaggleError('Download of $fileName failed (HTTP ${r.statusCode}).');
+        return utf8.decode(r.bodyBytes);
+      }
+    }
+    return null;
   }
 
   static (String, String) _split(String ref) {
@@ -175,20 +230,7 @@ class Kaggle {
   /// Returns the scene numbers imported.
   Future<List<int>> fetchClips(String ref, String pid,
       {void Function(String note)? onProgress}) async {
-    final (user, slug) = _split(ref);
-    final files = <Map>[];
-    String? token;
-    for (var page = 0; page < 20; page++) {
-      final d = await _call('ListKernelSessionOutput', {
-        'userName': user,
-        'kernelSlug': slug,
-        'pageSize': 100,
-        if (token != null) 'pageToken': token,
-      });
-      files.addAll(((d['files'] as List?) ?? const []).cast<Map>());
-      token = (d['nextPageToken'] ?? '').toString();
-      if (token.isEmpty) break;
-    }
+    final files = await _outputs(ref);
     final re = RegExp(r'(?:^|/)scene_(\d+)\.mp4$');
     final imported = <int>[];
     final wanted = files.where((f) => re.hasMatch((f['fileName'] ?? '').toString())).toList();
