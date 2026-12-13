@@ -123,6 +123,7 @@ class _SettingsPageState extends State<SettingsPage> {
     if (v == null) return;
     final s = _s!;
     s.scriptEngine = v;
+    s.scriptEngineChosen = true;
     await s.save();
     setState(() {});
   }
@@ -241,19 +242,19 @@ class _SettingsPageState extends State<SettingsPage> {
                 style: TextStyle(fontSize: 12, color: Colors.grey),
               ),
               RadioListTile<String>(
-                value: 'kaggle',
-                groupValue: s.scriptEngine,
-                onChanged: _setScriptEngine,
-                title: const Text('AI on Kaggle (free, default)'),
-                subtitle: const Text('Open AI model (Qwen3) on your Kaggle account\'s free GPU. '
-                    'Takes about 5–15 minutes.'),
-              ),
-              RadioListTile<String>(
                 value: 'gemini',
                 groupValue: s.scriptEngine,
                 onChanged: _setScriptEngine,
-                title: const Text('Gemini (free key, faster, best Tamil)'),
+                title: const Text('Gemini (free, default) — fast, best Tamil'),
                 subtitle: const Text('Google\'s free tier. About 30 seconds. Needs a free API key.'),
+              ),
+              RadioListTile<String>(
+                value: 'kaggle',
+                groupValue: s.scriptEngine,
+                onChanged: _setScriptEngine,
+                title: const Text('AI on Kaggle (free, uses your Kaggle account)'),
+                subtitle: const Text('Open AI model (Qwen3) on your Kaggle account\'s free GPU. '
+                    'Takes about 5–15 minutes.'),
               ),
               RadioListTile<String>(
                 value: 'quick',

@@ -12,10 +12,10 @@ class AppSettings {
   String? ttsEngine; // Android package, e.g. com.google.android.tts
   Map<String, String> voiceByLanguage = {}; // 'ta' -> voice name
   Map<String, String> localeByLanguage = {}; // 'ta' -> 'ta-IN' (voice's locale)
-  /// Who writes the screenplay: 'kaggle' (open AI model on Kaggle's free
-  /// GPU, the default), 'gemini' (Google's free tier, optional) or 'quick'
-  /// (no AI, instant).
-  String scriptEngine = 'kaggle';
+  /// Who writes the screenplay: 'gemini' (Google's free tier, the default),
+  /// 'kaggle' (open AI model on Kaggle's free GPU) or 'quick' (no AI).
+  String scriptEngine = 'gemini';
+  bool scriptEngineChosen = false; // the user picked one themselves
   String? geminiKey;
   String geminiModel = 'gemini-flash-latest';
 
@@ -43,7 +43,10 @@ class AppSettings {
         s.ttsEngine = d['tts_engine'] as String?;
         s.voiceByLanguage = Map<String, String>.from((d['voice_by_language'] as Map?) ?? {});
         s.localeByLanguage = Map<String, String>.from((d['locale_by_language'] as Map?) ?? {});
-        s.scriptEngine = (d['script_engine'] as String?) ?? 'kaggle';
+        // Until the user picks one, the default applies (it moved from
+        // Kaggle to Gemini; an automatically saved 'kaggle' doesn't count).
+        s.scriptEngineChosen = d['script_engine_chosen'] == true;
+        s.scriptEngine = s.scriptEngineChosen ? ((d['script_engine'] as String?) ?? 'gemini') : 'gemini';
         s.geminiKey = d['gemini_key'] as String?;
         s.geminiModel = (d['gemini_model'] as String?) ?? 'gemini-flash-latest';
       }
@@ -61,6 +64,7 @@ class AppSettings {
       'voice_by_language': voiceByLanguage,
       'locale_by_language': localeByLanguage,
       'script_engine': scriptEngine,
+      'script_engine_chosen': scriptEngineChosen,
       'gemini_key': geminiKey,
       'gemini_model': geminiModel,
     }));

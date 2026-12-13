@@ -85,6 +85,58 @@ class Kaggle {
 
   static String kernelSlugFor(String pid) => 'storyforge-render-${pid.substring(0, 8).toLowerCase()}';
   static String scriptSlugFor(String pid) => 'storyforge-script-${pid.substring(0, 8).toLowerCase()}';
+  static String musicSlugFor(String pid) => 'storyforge-music-${pid.substring(0, 8).toLowerCase()}';
+
+  /// Pushes the music notebook (ACE-Step on Kaggle's GPU): one instrumental
+  /// track per mood. [tracks]: [{mood, prompt, seconds}].
+  Future<String> startMusic(String pid, List<Map<String, dynamic>> tracks) {
+    return _push(
+      asset: 'assets/storyforge_music.ipynb',
+      slug: musicSlugFor(pid),
+      title: 'StoryForge Music ${pid.substring(0, 8).toLowerCase()}',
+      job: {'tracks': tracks},
+    );
+  }
+
+  /// Downloads the output files whose name matches [pattern] to the paths
+  /// [destFor] gives (null = skip). Returns the names downloaded.
+  Future<List<String>> downloadOutputs(String ref, RegExp pattern, Future<File?> Function(String name) destFor,
+      {void Function(String note)? onProgress}) async {
+    final wanted = (await _outputs(ref))
+        .where((f) => pattern.hasMatch((f['fileName'] ?? '').toString()))
+        .toList();
+    final done = <String>[];
+    for (var i = 0; i < wanted.length; i++) {
+      final name = wanted[i]['fileName'].toString();
+      final dest = await destFor(name);
+      if (dest == null) continue;
+      onProgress?.call('Downloading ${i + 1}/${wanted.length}…');
+      await _download(wanted[i]['url'].toString(), dest, name);
+      done.add(name);
+    }
+    return done;
+  }
+
+  Future<void> _download(String url, File dest, String name) async {
+    await dest.parent.create(recursive: true);
+    final tmp = File('${dest.path}.part');
+    final client = http.Client();
+    try {
+      final resp = await client.send(http.Request('GET', Uri.parse(url))).timeout(const Duration(minutes: 2));
+      if (resp.statusCode != 200) {
+        throw KaggleError('Download of $name failed (HTTP ${resp.statusCode}).');
+      }
+      await resp.stream.pipe(tmp.openWrite());
+      final len = await tmp.length();
+      if (resp.contentLength != null && resp.contentLength! > 0 && len != resp.contentLength) {
+        await tmp.delete();
+        throw KaggleError('Download of $name was cut off. Try again.');
+      }
+      await tmp.rename(dest.path);
+    } finally {
+      client.close();
+    }
+  }
 
   /// Pushes the render notebook (job embedded) and starts it on a free GPU.
   /// Returns "username/slug".
@@ -240,20 +292,7 @@ class Kaggle {
       final n = int.parse(re.firstMatch(name)!.group(1)!);
       onProgress?.call('Downloading clip ${i + 1}/${wanted.length}…');
       final dest = await ProjectStore.clipFile(pid, n);
-      final tmp = File('${dest.path}.part');
-      final req = http.Request('GET', Uri.parse(f['url'].toString()));
-      final resp = await http.Client().send(req).timeout(const Duration(minutes: 2));
-      if (resp.statusCode != 200) {
-        throw KaggleError('Download of $name failed (HTTP ${resp.statusCode}).');
-      }
-      final sink = tmp.openWrite();
-      await resp.stream.pipe(sink);
-      final len = await tmp.length();
-      if (resp.contentLength != null && resp.contentLength! > 0 && len != resp.contentLength) {
-        await tmp.delete();
-        throw KaggleError('Download of $name was cut off. Try "Fetch clips" again.');
-      }
-      await tmp.rename(dest.path);
+      await _download(f['url'].toString(), dest, name);
       imported.add(n);
     }
     return imported;

@@ -226,6 +226,57 @@ Future<void> _processShot({
   await tryRun(base);
 }
 
+/// One music track as long as the film: consecutive scenes with the same
+/// mood share a stretch of that mood's track (looped if short), with short
+/// fades where the mood changes. A mood Kaggle couldn't make stays silent.
+Future<File> _moodMusicTrack(Directory folder, List<Map> scenes, List<File> shots,
+    Map<String, dynamic> trackByMood) async {
+  final segs = <(String mood, double seconds)>[];
+  for (var i = 0; i < scenes.length; i++) {
+    final mood = (scenes[i]['mood'] ?? 'calm').toString();
+    final d = await mediaDuration(shots[i].path) ??
+        ((scenes[i]['duration_seconds'] ?? 5) as num).toDouble();
+    if (segs.isNotEmpty && segs.last.$1 == mood) {
+      segs[segs.length - 1] = (mood, segs.last.$2 + d);
+    } else {
+      segs.add((mood, d));
+    }
+  }
+  final parts = <File>[];
+  final offset = <String, double>{}; // continue a mood's track where it stopped
+  for (var i = 0; i < segs.length; i++) {
+    final (mood, secs) = segs[i];
+    final part = File('${folder.path}/assets/music_part_$i.wav');
+    final rel = trackByMood[mood]?.toString();
+    final src = rel == null ? null : File('${folder.path}/$rel');
+    final fade = secs > 3 ? 0.8 : secs / 4;
+    final common = ['-t', secs.toStringAsFixed(2), '-ar', '44100', '-ac', '2', '-c:a', 'pcm_s16le', part.path];
+    if (src != null && await src.exists()) {
+      final start = offset[mood] ?? 0;
+      offset[mood] = start + secs;
+      final len = await mediaDuration(src.path) ?? 60;
+      await _ffmpeg([
+        '-y', '-stream_loop', '-1', '-ss', (start % len).toStringAsFixed(2), '-i', src.path,
+        '-af', 'afade=t=in:d=${fade.toStringAsFixed(2)},'
+            'afade=t=out:st=${(secs - fade).toStringAsFixed(2)}:d=${fade.toStringAsFixed(2)}',
+        ...common,
+      ]);
+    } else {
+      await _ffmpeg(['-y', '-f', 'lavfi', '-i', 'anullsrc=r=44100:cl=stereo', ...common]);
+    }
+    parts.add(part);
+  }
+  final list = File('${folder.path}/assets/music_parts.txt');
+  await list.writeAsString(parts.map((p) => "file '${p.path}'\n").join());
+  final full = File('${folder.path}/assets/music_full.wav');
+  await _ffmpeg(['-y', '-f', 'concat', '-safe', '0', '-i', list.path, '-c', 'copy', full.path]);
+  for (final p in parts) {
+    await p.delete();
+  }
+  await list.delete();
+  return full;
+}
+
 /// Builds final_video.mp4. [onProgress] gets a short status line.
 Future<File> assembleFilm(String pid, {void Function(String note)? onProgress}) async {
   final data = await ProjectStore.load(pid);
@@ -261,14 +312,25 @@ Future<File> assembleFilm(String pid, {void Function(String note)? onProgress}) 
       '-c', 'copy', '-movflags', '+faststart', silent.path]);
 
   final out = await ProjectStore.finalFile(pid);
-  final musicRel = data['music_path'] as String?;
-  final music = musicRel == null ? null : File('${folder.path}/$musicRel');
-  if (music != null && await music.exists()) {
+  // Background music: AI music by mood (each scene gets its mood's track),
+  // or the user's own track, or none -- as chosen in step 4.
+  final mode = (data['music_mode'] ??
+          (data['music_path'] != null ? 'file' : 'none'))
+      .toString();
+  File? music;
+  if (mode == 'ai' && data['ai_music'] is Map && (data['ai_music'] as Map).isNotEmpty) {
+    onProgress?.call('Placing the AI music under each scene…');
+    music = await _moodMusicTrack(folder, scenes, shots, Map<String, dynamic>.from(data['ai_music'] as Map));
+  } else if (mode == 'file' && data['music_path'] != null) {
+    final f = File('${folder.path}/${data['music_path']}');
+    if (await f.exists()) music = f;
+  }
+  if (music != null) {
     onProgress?.call('Adding background music…');
     await _ffmpeg([
       '-y', '-i', silent.path, '-stream_loop', '-1', '-i', music.path,
       '-filter_complex',
-      '[0:a]volume=1.0[va];[1:a]volume=0.15[mu];[va][mu]amix=inputs=2:duration=first:normalize=0[a]',
+      '[0:a]volume=1.0[va];[1:a]volume=0.18[mu];[va][mu]amix=inputs=2:duration=first:normalize=0[a]',
       '-map', '0:v', '-map', '[a]', '-c:v', 'copy', '-c:a', 'aac', '-shortest',
       '-movflags', '+faststart', out.path,
     ]);

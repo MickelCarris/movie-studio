@@ -13,6 +13,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'core/app_settings.dart';
 import 'core/film.dart';
 import 'core/kaggle.dart';
+import 'core/music.dart';
 import 'core/project_store.dart';
 import 'core/screenplay.dart';
 import 'core/script_writer.dart';
@@ -355,6 +356,7 @@ class _ProjectPageState extends State<ProjectPage> {
   final SceneVoiceMaker _voiceMaker = SceneVoiceMaker();
   Timer? _poll;
   Timer? _scriptPoll;
+  Timer? _musicPoll;
 
   String get _pid => widget.pid;
   List<Map> get _scenes => ((_data?['scenes'] as List?) ?? const []).cast<Map>();
@@ -370,6 +372,7 @@ class _ProjectPageState extends State<ProjectPage> {
         _startPolling();
       }
       if (_scriptState == 'writing') _startScriptPolling();
+      if (_musicState == 'making') _startMusicPolling();
       final err = _data?['script_error'];
       if (err != null && _log.isEmpty) {
         _setLog('⚠️ AI script writer: $err\nThe quick script is used for now.');
@@ -381,6 +384,7 @@ class _ProjectPageState extends State<ProjectPage> {
   void dispose() {
     _poll?.cancel();
     _scriptPoll?.cancel();
+    _musicPoll?.cancel();
     _voiceMaker.stop();
     super.dispose();
   }
@@ -645,10 +649,16 @@ class _ProjectPageState extends State<ProjectPage> {
         fresh['kaggle_fetched'] = true;
         await ProjectStore.save(_pid, fresh);
         final total = _scenes.length;
+        // Music by mood comes next, by itself, unless the user chose their
+        // own track or no music.
+        final m = await ProjectStore.load(_pid);
+        final autoMusic = m['music_state'] == null &&
+            (m['music_mode'] == null ? m['music_path'] == null : m['music_mode'] == 'ai');
         _setLog(got.length >= total
             ? '✅ All $total clips arrived from Kaggle. Now assemble the film.'
             : '⚠️ ${got.length}/$total clips arrived (Kaggle could not render the rest). '
                 'Missing scenes become coloured cards, or import your own clip for them below.');
+        if (autoMusic) await _makeMusic(auto: true);
       } else if (st.state == 'error' || st.state == 'cancelled') {
         _poll?.cancel();
         d['kaggle_error'] = st.failureMessage;
@@ -690,6 +700,7 @@ class _ProjectPageState extends State<ProjectPage> {
     final d = await ProjectStore.load(_pid);
     d['music_path'] = 'assets/background$ext';
     d['music_name'] = path.split('/').last;
+    d['music_mode'] = 'file';
     await ProjectStore.save(_pid, d);
     _setLog('✅ Music added: ${d['music_name']}');
     await _refresh();
@@ -699,9 +710,64 @@ class _ProjectPageState extends State<ProjectPage> {
     final d = await ProjectStore.load(_pid);
     d.remove('music_path');
     d.remove('music_name');
+    d['music_mode'] = 'none';
     await ProjectStore.save(_pid, d);
     _setLog('Music removed');
     await _refresh();
+  }
+
+  Future<void> _setMusicMode(String mode) async {
+    final d = await ProjectStore.load(_pid);
+    d['music_mode'] = mode;
+    await ProjectStore.save(_pid, d);
+    await _refresh();
+  }
+
+  String get _musicState => (_data?['music_state'] ?? '').toString();
+  String get _musicMode => (_data?['music_mode'] ??
+          (_data?['music_path'] != null ? 'file' : 'ai'))
+      .toString();
+
+  Future<void> _makeMusic({bool auto = false}) async {
+    if (!auto) _setLog('Sending the music job to Kaggle…', busy: true);
+    try {
+      await MoodMusic.start(_pid);
+      _setLog('🎵 Kaggle is composing music for each mood (about 10–20 minutes). '
+          'You can close the app.');
+      await _refresh();
+      _startMusicPolling();
+    } catch (e) {
+      _setLog('❌ Music not started: $e');
+    }
+  }
+
+  void _startMusicPolling() {
+    _musicPoll?.cancel();
+    _checkMusic();
+    _musicPoll = Timer.periodic(const Duration(seconds: 30), (_) => _checkMusic());
+  }
+
+  bool _checkingMusic = false;
+  Future<void> _checkMusic({bool manual = false}) async {
+    if (_checkingMusic) return;
+    _checkingMusic = true;
+    try {
+      final made = await MoodMusic.check(_pid);
+      if (made == null) {
+        if (manual) _setLog('🎵 Kaggle is still composing the music…');
+        return;
+      }
+      _musicPoll?.cancel();
+      _setLog('✅ AI music ready for: ${made.join(', ')}. Assemble the film to hear it.');
+    } on MusicError catch (e) {
+      _musicPoll?.cancel();
+      _setLog('❌ $e');
+    } catch (e) {
+      if (manual) _setLog('❌ $e');
+    } finally {
+      _checkingMusic = false;
+      await _refresh();
+    }
   }
 
   // 5. Film
@@ -940,23 +1006,65 @@ class _ProjectPageState extends State<ProjectPage> {
 
         _StepCard(
           step: '4',
-          title: 'Background music (optional)',
-          subtitle: d['music_name'] != null ? '✅ ${d['music_name']}' : 'Pick a track from your phone',
-          done: d['music_name'] != null,
-          child: Wrap(spacing: 8, runSpacing: 4, children: [
-            OutlinedButton.icon(
-              onPressed: () => launchUrl(Uri.parse(_ytAudioLibrary),
-                  mode: LaunchMode.externalApplication),
-              icon: const Icon(Icons.library_music),
-              label: const Text('Free music (YouTube)'),
+          title: 'Background music',
+          subtitle: switch (_musicMode) {
+            'ai' => _musicState == 'making'
+                ? '🎵 Kaggle is composing music for each mood…'
+                : _data?['ai_music'] is Map && (_data!['ai_music'] as Map).isNotEmpty
+                    ? '✅ AI music by mood: ${(_data!['ai_music'] as Map).keys.join(', ')}'
+                    : 'AI music by mood (made on Kaggle after the video)',
+            'file' => d['music_name'] != null ? '✅ Your track: ${d['music_name']}' : 'Your own track',
+            _ => 'No music',
+          },
+          done: (_musicMode == 'ai' && _data?['ai_music'] is Map) ||
+              (_musicMode == 'file' && d['music_name'] != null),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            SegmentedButton<String>(
+              segments: const [
+                ButtonSegment(value: 'ai', label: Text('AI by mood'), icon: Icon(Icons.auto_awesome)),
+                ButtonSegment(value: 'file', label: Text('My track'), icon: Icon(Icons.music_note)),
+                ButtonSegment(value: 'none', label: Text('None'), icon: Icon(Icons.music_off)),
+              ],
+              selected: {_musicMode},
+              onSelectionChanged: _busy ? null : (v) => _setMusicMode(v.first),
             ),
-            OutlinedButton.icon(
-              onPressed: _busy ? null : _pickMusic,
-              icon: const Icon(Icons.music_note),
-              label: Text(d['music_name'] != null ? 'Change music' : 'Add music'),
-            ),
-            if (d['music_name'] != null)
-              TextButton(onPressed: _busy ? null : _removeMusic, child: const Text('Remove')),
+            const SizedBox(height: 8),
+            if (_musicMode == 'ai') ...[
+              Wrap(spacing: 8, runSpacing: 4, children: [
+                FilledButton.icon(
+                  onPressed: (_busy || total == 0 || _musicState == 'making') ? null : () => _makeMusic(),
+                  icon: const Icon(Icons.graphic_eq),
+                  label: Text(_data?['ai_music'] is Map ? 'Make new music' : 'Make AI music now'),
+                ),
+                if (_musicState == 'making')
+                  TextButton(
+                    onPressed: _busy ? null : () => _checkMusic(manual: true),
+                    child: const Text('Check now'),
+                  ),
+              ]),
+              const SizedBox(height: 4),
+              const Text(
+                'Free on Kaggle (ACE-Step, OK for YouTube monetisation). Starts by itself when the '
+                'video clips arrive; or tap the button to make it now.',
+                style: TextStyle(fontSize: 11, color: Colors.grey),
+              ),
+            ],
+            if (_musicMode == 'file')
+              Wrap(spacing: 8, runSpacing: 4, children: [
+                OutlinedButton.icon(
+                  onPressed: () => launchUrl(Uri.parse(_ytAudioLibrary),
+                      mode: LaunchMode.externalApplication),
+                  icon: const Icon(Icons.library_music),
+                  label: const Text('Free music (YouTube)'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: _busy ? null : _pickMusic,
+                  icon: const Icon(Icons.music_note),
+                  label: Text(d['music_name'] != null ? 'Change track' : 'Pick a track'),
+                ),
+                if (d['music_name'] != null)
+                  TextButton(onPressed: _busy ? null : _removeMusic, child: const Text('Remove')),
+              ]),
           ]),
         ),
 
