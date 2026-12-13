@@ -9,6 +9,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'backend.dart';
 import 'config.dart';
 import 'ffmpeg_probe.dart';
+import 'local_planner.dart';
 
 const _ytAudioLibrary = 'https://studio.youtube.com/channel/UC/music';
 
@@ -248,6 +249,50 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     );
   }
 
+  /// Stage 2 of removing Termux: proves the dialogue-script parser +
+  /// character/voice assignment (ported line-for-line from
+  /// backend/app/planner.py) runs entirely inside the app, no backend, no
+  /// Termux, no network -- using the exact example script you gave earlier,
+  /// so you can check the output against what you expect yourself.
+  void _runLocalPlannerProbeDialog(BuildContext context) {
+    const sample = "Steve(Father): Hey, alex where have you been?\n"
+        "Alex(son): That's none of your business dad.(Angrily)";
+    final result = parseDialogueScript(sample, 'en');
+    final buf = StringBuffer();
+    if (result == null) {
+      buf.writeln('Parser found no dialogue lines (unexpected for this sample).');
+    } else {
+      buf.writeln('Characters:');
+      for (final c in result.characters) {
+        buf.writeln('  ${c.name} (${c.role ?? "no role"}) -- voice ${c.voiceId}, '
+            'rate ${c.voiceRate}, pitch ${c.voicePitch}');
+      }
+      buf.writeln('\nScenes:');
+      for (final s in result.scenes) {
+        buf.writeln('  #${s.sceneNumber} [${s.character ?? "narration"} '
+            '· ${s.expression} · ${s.mood} · ${s.durationSeconds}s]\n'
+            '  "${s.narration}"');
+      }
+    }
+    showDialog(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: const Text('On-device planner (no Termux, no backend)'),
+        content: SingleChildScrollView(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Text('Ran entirely in the app on the sample script you gave '
+                'earlier. Check this matches what you expect:'),
+            const SizedBox(height: 10),
+            Text(buf.toString(), style: const TextStyle(fontSize: 12, fontFamily: 'monospace')),
+          ]),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Close')),
+        ],
+      ),
+    );
+  }
+
   Future<void> _newProject() async {
     final result = await Navigator.push<bool>(
       context,
@@ -265,6 +310,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               icon: const Icon(Icons.science_outlined),
               tooltip: 'Test on-device FFmpeg (no Termux)',
               onPressed: () => _runFfmpegProbeDialog(context),
+            ),
+            IconButton(
+              icon: const Icon(Icons.record_voice_over_outlined),
+              tooltip: 'Test on-device scene/character/voice planner (no Termux, no backend)',
+              onPressed: () => _runLocalPlannerProbeDialog(context),
             ),
             IconButton(icon: const Icon(Icons.refresh), onPressed: _load),
           ],
