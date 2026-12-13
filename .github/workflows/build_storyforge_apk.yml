@@ -73,9 +73,15 @@ jobs:
           text = patch(text, "minSdk", "minSdkVersion", 24)
           p.write_text(text)
           PY
-          # Android 11+ package visibility: let the app open Termux and https links
-          sed -i 's#</manifest>#    <queries>\n        <package android:name="com.termux" />\n        <intent>\n            <action android:name="android.intent.action.VIEW" />\n            <data android:scheme="https" />\n        </intent>\n    </queries>\n</manifest>#' android/app/src/main/AndroidManifest.xml
+          # Android 11+ package visibility: let the app open Termux and https links.
+          # RUN_COMMAND permission: needed to start Termux's RunCommandService in
+          # the background (no Termux UI flash) -- see backend.dart's
+          # startBackendInBackground(). The user still has to grant it once in
+          # Android's permission dialog/settings; falls back to the old visible
+          # Termux-open path if it isn't granted.
+          sed -i 's#</manifest>#    <uses-permission android:name="com.termux.permission.RUN_COMMAND" />\n    <queries>\n        <package android:name="com.termux" />\n        <intent>\n            <action android:name="android.intent.action.VIEW" />\n            <data android:scheme="https" />\n        </intent>\n    </queries>\n</manifest>#' android/app/src/main/AndroidManifest.xml
           grep -q 'com.termux' android/app/src/main/AndroidManifest.xml
+          grep -q 'RUN_COMMAND' android/app/src/main/AndroidManifest.xml
           flutter pub get
 
       - name: Build APK (debug)

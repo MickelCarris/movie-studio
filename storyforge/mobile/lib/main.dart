@@ -115,18 +115,32 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   Future<void> _startBackend() async {
     setState(() {
       _starting = true;
-      _startNote = 'Starting the backend automatically…';
+      _startNote = 'Starting the backend…';
     });
-    final opened = await openTermux();
-    if (!opened) {
+
+    // Try the invisible path first -- Termux's RUN_COMMAND service, with
+    // RUN_COMMAND_BACKGROUND, runs the same start_backend.sh without ever
+    // bringing Termux's UI to the front. Needs a one-time setting on the
+    // phone (scripts/setup_autostart.sh); if that hasn't been done, or this
+    // fails for any other reason, fall back to the old visible open.
+    await startBackendInBackground();
+    var up = await waitForBackend(seconds: 15);
+
+    if (!up) {
       if (!mounted) return;
-      setState(() {
-        _starting = false;
-        _startNote = 'Could not open Termux. Is it installed?';
-      });
-      return;
+      setState(() => _startNote = 'Starting the backend…');
+      final opened = await openTermux();
+      if (!opened) {
+        if (!mounted) return;
+        setState(() {
+          _starting = false;
+          _startNote = 'Could not open Termux. Is it installed?';
+        });
+        return;
+      }
+      up = await waitForBackend(seconds: 45);
     }
-    final up = await waitForBackend(seconds: 60);
+
     if (!mounted) return;
     setState(() {
       _starting = false;
