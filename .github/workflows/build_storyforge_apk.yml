@@ -19,7 +19,12 @@ jobs:
 
       - uses: subosito/flutter-action@v2
         with:
-          flutter-version: '3.24.0'
+          # 3.24.0/3.24.1 have a known Gradle/D8 dexing bug (NullPointerException:
+          # "Cannot invoke String.length() ... parameter1 is null" in
+          # mergeExtDexDebug) that breaks dexing some AARs, including
+          # ffmpeg-kit-full-gpl. Fixed in the 3.24.2 hotfix -- see
+          # github.com/flutter/flutter/issues/154600.
+          flutter-version: '3.24.2'
           channel: stable
           cache: true
 
@@ -32,28 +37,41 @@ jobs:
           # `cp -r dir ./android` nests it as android/android once android/ exists.
           mkdir -p android
           cp -r --update=none /tmp/sf_scaffold/android/. android/
-          # Fix Kotlin version and compileSdk
+          # Fix Kotlin version
           sed -i "s/ext.kotlin_version = .*/ext.kotlin_version = '1.9.24'/" android/build.gradle || true
-          sed -i "s/compileSdk = 34/compileSdk = 35/" android/app/build.gradle || true
-          sed -i "s/compileSdkVersion 34/compileSdkVersion 35/" android/app/build.gradle || true
           # Fix Kotlin plugin in settings.gradle
           sed -i "s/org.jetbrains.kotlin.android.*$/org.jetbrains.kotlin.android\" version \"1.9.24\" apply false/" android/settings.gradle || true
-          # ffmpeg_kit_flutter_new needs API 24+. flutter create's template
-          # normally points minSdk at `flutter.minSdkVersion` (currently 21
-          # for this Flutter version) -- regex instead of a fixed sed match
-          # since we don't know which exact form this template version uses.
+          # compileSdk/minSdk: flutter create's template may reference
+          # `flutter.compileSdkVersion`/`flutter.minSdkVersion` (a Flutter-SDK-
+          # defined default) rather than a literal number -- a plain sed match
+          # on "compileSdk = 34" silently no-ops in that case (this bit us: the
+          # 2026-12-13 build failed because ffmpeg_kit_flutter_new needs
+          # compileSdk 35 and the old literal-only sed never matched, leaving
+          # it at 34). Use a regex that handles both the `flutter.XVersion`
+          # form and a literal-number form, and fail loudly if neither is found
+          # rather than silently building against the wrong SDK again.
           python3 - <<'PY'
           import re, pathlib
           p = pathlib.Path("android/app/build.gradle")
           text = p.read_text()
-          text, n = re.subn(r'minSdk(Version)?\s*=?\s*flutter\.minSdkVersion', 'minSdk = 24', text)
-          if n == 0:
-              def bump(m):
-                  return m.group(1) + str(max(int(m.group(2)), 24))
-              text, n = re.subn(r'(minSdk(?:Version)?\s*=?\s*)(\d+)', bump, text)
+
+          def patch(text, name, flutter_prop, value):
+              text, n = re.subn(
+                  rf'{name}(Version)?\s*=?\s*flutter\.{flutter_prop}',
+                  f'{name} = {value}', text)
+              if n == 0:
+                  def bump(m):
+                      return m.group(1) + str(max(int(m.group(2)), value))
+                  text, n = re.subn(
+                      rf'({name}(?:Version)?\s*=?\s*)(\d+)', bump, text)
+              print(f"{name} patch applied ({n} match(es))")
+              assert n > 0, f"could not find a {name} line to patch in build.gradle"
+              return text
+
+          # ffmpeg_kit_flutter_new needs compileSdk 35, minSdk 24+.
+          text = patch(text, "compileSdk", "compileSdkVersion", 35)
+          text = patch(text, "minSdk", "minSdkVersion", 24)
           p.write_text(text)
-          print(f"minSdk patch applied ({n} match(es))")
-          assert n > 0, "could not find a minSdk line to patch in build.gradle"
           PY
           # Android 11+ package visibility: let the app open Termux and https links
           sed -i 's#</manifest>#    <queries>\n        <package android:name="com.termux" />\n        <intent>\n            <action android:name="android.intent.action.VIEW" />\n            <data android:scheme="https" />\n        </intent>\n    </queries>\n</manifest>#' android/app/src/main/AndroidManifest.xml
