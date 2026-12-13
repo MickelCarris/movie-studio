@@ -90,6 +90,12 @@ class TestDialogueParsing(unittest.TestCase):
             if s["character"] == "Steve":
                 self.assertIn(steve["description"], s["visual_prompt"])
 
+    def test_description_asks_for_a_visible_name_tag(self):
+        _, characters = parse_dialogue_script(self.STORY, "en")
+        for c in characters:
+            self.assertIn(f'"{c["name"]}"', c["description"])
+            self.assertIn("name tag", c["description"].lower())
+
     def test_addressed_character_mentioned_in_prompt(self):
         scenes, _ = parse_dialogue_script(self.STORY, "en")
         first = scenes[0]

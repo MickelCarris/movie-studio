@@ -93,10 +93,18 @@ def _character_description(name: str, role: str | None) -> str:
     """Deterministic, always-available fallback description. Reused verbatim
     in every scene featuring this character so the render model at least has
     the same words to work from each time -- this nudges consistency, it
-    does not guarantee it (each clip is still generated independently)."""
+    does not guarantee it (each clip is still generated independently).
+
+    Also asks for a visible name tag on the character's clothing, as a
+    fallback identifier: if the model drifts on face/body between shots (it
+    will, sometimes), the viewer can still tell who's who from the tag --
+    IF the model renders the text legibly, which text-to-video diffusion
+    models are known to be unreliable at. Cheap to ask for either way."""
     who = f"{name}, the {role}" if role else name
-    return (f"{who} -- keep this character's face, hairstyle, build and "
-            f"outfit the same as in this character's other shots")
+    return (f"{who} -- wearing a visible name tag/badge pinned to their chest "
+            f"reading \"{name}\" in clear bold letters; keep this character's "
+            f"face, hairstyle, build and outfit the same as in this "
+            f"character's other shots")
 
 
 def assign_character_voices(characters: list[dict], language: str) -> list[dict]:
