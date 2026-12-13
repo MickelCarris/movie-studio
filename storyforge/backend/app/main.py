@@ -24,7 +24,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from .config import settings
 from .models import ProjectCreate, VoiceRequest, FinalizeRequest, VOICE_MAP
 from .storage import new_project, project_dir, load_project, save_project, save_json
-from .planner import make_scenes
+from .planner import make_scenes, assign_character_voices
 from .media import create_all_voices, assemble, build_srt, run_cmd
 
 app = FastAPI(title=settings.app_name, version="1.0.0")
@@ -75,11 +75,20 @@ def create_project(req: ProjectCreate):
 @app.post("/api/projects/{pid}/scenes")
 async def split_scenes(pid: str):
     data = load_project(pid)
-    scenes, engine = await make_scenes(data["story"], data["language"])
+    scenes, characters, engine = await make_scenes(data["story"], data["language"])
+    # Re-running the planner (e.g. after editing the story) shouldn't throw
+    # away a reference image someone already uploaded for a character with
+    # the same name.
+    old_by_name = {c["name"]: c for c in data.get("characters", [])}
+    for c in characters:
+        old = old_by_name.get(c["name"])
+        if old and old.get("reference_image_path"):
+            c["reference_image_path"] = old["reference_image_path"]
     data["scenes"] = scenes
+    data["characters"] = characters
     data["scene_engine"] = engine
     save_project(pid, data)
-    return {"project_id": pid, "engine": engine, "scenes": scenes}
+    return {"project_id": pid, "engine": engine, "scenes": scenes, "characters": characters}
 
 # ---------------------------------------------------------------------------
 # Voice — per shot
@@ -125,10 +134,19 @@ async def voice(pid: str, req: VoiceRequest):
                              f"(scene {s.get('scene_number')}): {e}. Voice not changed.")
             s["speech_src"], s["speech_lang"] = narration, lang
 
+    # Per-character voices (dialogue-script projects) are reassigned to
+    # whatever voice *language* is currently chosen here, so a Tamil-written
+    # script played with the English voice option doesn't end up with
+    # characters still speaking in Tamil voice ids. Name/role/description/
+    # reference image are kept; only voice_id/rate/pitch are recomputed.
+    if data.get("characters"):
+        data["characters"] = assign_character_voices(data["characters"], lang)
+
     folder = project_dir(pid)
     try:
         updated_scenes = await create_all_voices(
-            data["scenes"], folder, voice_id, req.rate, req.pitch
+            data["scenes"], folder, voice_id, req.rate, req.pitch,
+            characters=data.get("characters"),
         )
     except Exception as e:
         raise HTTPException(500, f"Voice generation failed: {e}")
@@ -166,6 +184,7 @@ def render_request(pid: str):
             "fallback": "Wan-AI/Wan2.1-T2V-1.3B-Diffusers",
         },
         "scenes": data["scenes"],
+        "characters": data.get("characters", []),
     })
     return FileResponse(path, filename="render_request.json", media_type="application/json")
 
@@ -223,6 +242,7 @@ def project_status(pid: str):
         "has_final": (folder / "final_video.mp4").exists(),
         "ready_to_finalize": imported >= total and total > 0,
         "scene_engine": data.get("scene_engine"),
+        "characters": data.get("characters", []),
     }
 
 # ---------------------------------------------------------------------------

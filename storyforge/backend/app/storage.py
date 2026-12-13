@@ -18,7 +18,7 @@ def new_project(title: str, story: str, language: str, voice_gender: str) -> dic
     data = {
         "id": pid, "title": title, "story": story,
         "language": language, "voice_gender": voice_gender,
-        "scenes": [], "scene_engine": None,
+        "scenes": [], "scene_engine": None, "characters": [],
     }
     save_project(pid, data)
     return data

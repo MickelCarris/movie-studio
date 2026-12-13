@@ -22,20 +22,32 @@ async def create_voice_for_scene(text: str, output: Path, voice: str,
     await edge_tts.Communicate(text, voice, rate=rate, pitch=pitch).save(str(output))
 
 async def create_all_voices(scenes: list[dict], folder: Path, voice: str,
-                             rate: str = "+0%", pitch: str = "+0Hz") -> list[dict]:
-    """Generate per-shot voice files. Returns updated scenes list."""
+                             rate: str = "+0%", pitch: str = "+0Hz",
+                             characters: list[dict] | None = None) -> list[dict]:
+    """Generate per-shot voice files. Returns updated scenes list.
+
+    If a scene has a "character" and that character has its own voice
+    (dialogue-script projects), that voice/rate/pitch is used instead of the
+    project-wide defaults, so each character keeps a consistent, distinct
+    voice through the whole film."""
+    char_by_name = {c["name"]: c for c in (characters or [])}
     for s in scenes:
+        c = char_by_name.get(s.get("character")) if s.get("character") else None
+        v = (c or {}).get("voice_id") or voice
+        r = (c or {}).get("voice_rate") or rate
+        p = (c or {}).get("voice_pitch") or pitch
+
         out = folder / "audio" / f"voice_{s['scene_number']:03d}.mp3"
         # Reuse a file only if it was made from the same text and voice;
         # otherwise (new language, edited narration, other voice) make it again.
         text = s.get("speech_text") or s.get("narration", "")
-        key = f"{voice}|{rate}|{pitch}|{text}"
+        key = f"{v}|{r}|{p}|{text}"
         if out.exists() and s.get("voice_key") == key:
             s["voice_path"] = str(out)
             continue
         try:
             out.unlink(missing_ok=True)
-            await create_voice_for_scene(text, out, voice, rate, pitch)
+            await create_voice_for_scene(text, out, v, r, p)
             s["voice_path"] = str(out)
             s["voice_key"] = key
         except Exception as e:

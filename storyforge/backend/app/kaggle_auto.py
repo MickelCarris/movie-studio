@@ -56,6 +56,13 @@ def kaggle_start(pid: str, project_data: dict, project_folder: Path) -> dict:
             "fallback": "Wan-AI/Wan2.1-T2V-1.3B-Diffusers",
         },
         "scenes": project_data["scenes"],
+        # Character names/roles/descriptions for dialogue-script projects.
+        # Each scene's visual_prompt already has its speaking character's
+        # fixed description baked in (see planner.py), so the render
+        # notebook needs no changes to use it -- this is here as reference
+        # metadata (and for a future reference-image/identity stage, not
+        # built yet).
+        "characters": project_data.get("characters", []),
     }
     rr_path.write_text(json.dumps(rr_data, ensure_ascii=False, indent=2), encoding="utf-8")
 

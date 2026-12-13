@@ -374,6 +374,7 @@ class ProjectPage extends StatefulWidget {
 class _ProjectPageState extends State<ProjectPage> {
   Map<String, dynamic>? _status;
   List<dynamic> _scenes = [];
+  List<dynamic> _characters = [];
   bool _busy = false;
   String _log = '';
   String _kaggleStatus = ''; // 'queued' | 'running' | 'complete' | 'error' | ''
@@ -427,6 +428,7 @@ class _ProjectPageState extends State<ProjectPage> {
         setState(() {
           _status = data;
           _scenes = data['scenes'] as List? ?? _scenes;
+          _characters = data['characters'] as List? ?? _characters;
         });
       }
     } catch (_) {}
@@ -951,23 +953,45 @@ class _ProjectPageState extends State<ProjectPage> {
             ),
           ),
 
+        // ── Characters (dialogue-script stories only) ───────────────────
+        if (_characters.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          Text('Characters', style: Theme.of(context).textTheme.titleMedium),
+          const SizedBox(height: 4),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: _characters.map((c) {
+              final role = c['role'] != null ? ' (${c['role']})' : '';
+              final voice = (c['voice_id'] ?? '').toString().replaceAll('Neural', '');
+              return Chip(label: Text('${c['name']}$role · $voice'));
+            }).toList(),
+          ),
+        ],
+
         // ── Scene list ───────────────────────────────────────────────────
         if (_scenes.isNotEmpty) ...[
           const SizedBox(height: 8),
           Text('Scenes', style: Theme.of(context).textTheme.titleMedium),
           const SizedBox(height: 4),
-          ..._scenes.map((s) => Card(
-                child: ListTile(
-                  leading: CircleAvatar(
-                      child: Text('${s['scene_number']}')),
-                  title: Text(s['narration'] ?? '',
-                      maxLines: 2, overflow: TextOverflow.ellipsis),
-                  subtitle: Text(
-                    '${s['mood']} · ${s['duration_seconds']}s',
-                    style: const TextStyle(fontSize: 11),
-                  ),
+          ..._scenes.map((s) {
+            final who = s['character'];
+            final expr = s['expression'];
+            final tag = who != null
+                ? '$who${expr != null && expr != 'neutral' ? ' ($expr)' : ''} · '
+                : '';
+            return Card(
+              child: ListTile(
+                leading: CircleAvatar(child: Text('${s['scene_number']}')),
+                title: Text(s['narration'] ?? '',
+                    maxLines: 2, overflow: TextOverflow.ellipsis),
+                subtitle: Text(
+                  '$tag${s['mood']} · ${s['duration_seconds']}s',
+                  style: const TextStyle(fontSize: 11),
                 ),
-              )),
+              ),
+            );
+          }),
         ],
       ]),
     );
