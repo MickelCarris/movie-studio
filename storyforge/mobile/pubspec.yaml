@@ -37,3 +37,4 @@ flutter:
     - assets/storyforge_render.ipynb
     - assets/storyforge_script_writer.ipynb
     - assets/storyforge_music.ipynb
+    - assets/storyforge_lipsync.ipynb

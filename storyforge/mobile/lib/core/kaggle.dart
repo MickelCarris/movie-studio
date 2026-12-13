@@ -86,6 +86,19 @@ class Kaggle {
   static String kernelSlugFor(String pid) => 'storyforge-render-${pid.substring(0, 8).toLowerCase()}';
   static String scriptSlugFor(String pid) => 'storyforge-script-${pid.substring(0, 8).toLowerCase()}';
   static String musicSlugFor(String pid) => 'storyforge-music-${pid.substring(0, 8).toLowerCase()}';
+  static String lipSlugFor(String pid) => 'storyforge-lipsync-${pid.substring(0, 8).toLowerCase()}';
+
+  /// Pushes the lip-sync notebook. It reads the clips from the render
+  /// notebook's output ([renderRef]); [scenes]: [{scene_number, voice_b64}].
+  Future<String> startLipSync(String pid, String renderRef, List<Map<String, dynamic>> scenes) {
+    return _push(
+      asset: 'assets/storyforge_lipsync.ipynb',
+      slug: lipSlugFor(pid),
+      title: 'StoryForge Lipsync ${pid.substring(0, 8).toLowerCase()}',
+      job: {'scenes': scenes},
+      kernelSources: [renderRef],
+    );
+  }
 
   /// Pushes the music notebook (ACE-Step on Kaggle's GPU): one instrumental
   /// track per mood. [tracks]: [{mood, prompt, seconds}].
@@ -176,6 +189,7 @@ class Kaggle {
     required String slug,
     required String title,
     required Map<String, dynamic> job,
+    List<String> kernelSources = const [],
   }) async {
     final jobB64 = base64Encode(utf8.encode(jsonEncode(job)));
     final nb = Map<String, dynamic>.from(jsonDecode(await rootBundle.loadString(asset)) as Map);
@@ -207,7 +221,8 @@ class Kaggle {
       'enableInternet': true,
       'datasetDataSources': <String>[],
       'competitionDataSources': <String>[],
-      'kernelDataSources': <String>[],
+      // Another notebook's output, mounted under /kaggle/input.
+      'kernelDataSources': kernelSources,
       'modelDataSources': <String>[],
       'categoryIds': <String>[],
     });

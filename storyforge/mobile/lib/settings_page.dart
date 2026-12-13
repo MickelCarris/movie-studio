@@ -5,6 +5,7 @@ import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'core/app_settings.dart';
@@ -33,7 +34,8 @@ class SettingsPage extends StatefulWidget {
   State<SettingsPage> createState() => _SettingsPageState();
 }
 
-class _SettingsPageState extends State<SettingsPage> {
+class _SettingsPageState extends State<SettingsPage> with WidgetsBindingObserver {
+  bool _waitingForGeminiKey = false;
   final _user = TextEditingController();
   final _key = TextEditingController();
   final _gemKey = TextEditingController();
@@ -51,7 +53,27 @@ class _SettingsPageState extends State<SettingsPage> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _init();
+  }
+
+  // Back from Google's key page: if a Gemini key was copied, fill it in.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && _waitingForGeminiKey) _pasteGeminiKey(auto: true);
+  }
+
+  Future<void> _pasteGeminiKey({bool auto = false}) async {
+    final data = await Clipboard.getData(Clipboard.kTextPlain);
+    final text = (data?.text ?? '').trim();
+    if (RegExp(r'^AIza[0-9A-Za-z_\-]{30,}$').hasMatch(text)) {
+      _waitingForGeminiKey = false;
+      _gemKey.text = text;
+      await _saveGemini();
+    } else if (!auto && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('No Gemini key copied yet. On Google\'s page tap "Create API key", then Copy.')));
+    }
   }
 
   Future<void> _init() async {
@@ -72,6 +94,7 @@ class _SettingsPageState extends State<SettingsPage> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _tts.stop();
     super.dispose();
   }
@@ -134,7 +157,7 @@ class _SettingsPageState extends State<SettingsPage> {
     s.geminiModel = _gemModel.text.trim().isEmpty ? 'gemini-flash-latest' : _gemModel.text.trim();
     await s.save();
     if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Gemini key saved')));
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('✅ Gemini key saved')));
     }
   }
 
@@ -274,14 +297,17 @@ class _SettingsPageState extends State<SettingsPage> {
                   decoration: const InputDecoration(labelText: 'Gemini model'),
                 ),
                 const SizedBox(height: 8),
-                Row(children: [
+                Wrap(spacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
                   FilledButton(onPressed: _saveGemini, child: const Text('Save key')),
-                  const SizedBox(width: 8),
                   TextButton(
-                    onPressed: () => launchUrl(Uri.parse('https://aistudio.google.com/apikey'),
-                        mode: LaunchMode.externalApplication),
+                    onPressed: () {
+                      _waitingForGeminiKey = true;
+                      launchUrl(Uri.parse('https://aistudio.google.com/apikey'),
+                          mode: LaunchMode.externalApplication);
+                    },
                     child: const Text('Get a free key'),
                   ),
+                  TextButton(onPressed: _pasteGeminiKey, child: const Text('Paste')),
                 ]),
               ],
               const Divider(height: 32),

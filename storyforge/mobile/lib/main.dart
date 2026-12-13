@@ -13,7 +13,9 @@ import 'package:url_launcher/url_launcher.dart';
 import 'core/app_settings.dart';
 import 'core/film.dart';
 import 'core/kaggle.dart';
+import 'core/lipsync.dart';
 import 'core/music.dart';
+import 'core/pipeline.dart';
 import 'core/project_store.dart';
 import 'core/screenplay.dart';
 import 'core/script_writer.dart';
@@ -47,27 +49,30 @@ Future<List<String>> resumeRenders() async {
   if (!settings.hasKaggle) return notes;
   final kaggle = Kaggle(settings.kaggleUsername!, settings.kaggleKey!);
   for (final p in await ProjectStore.list()) {
-    if (p.renderState != 'queued' && p.renderState != 'running' && p.renderState != 'complete') {
-      continue;
-    }
     try {
       final data = await ProjectStore.load(p.id);
       final ref = data['kaggle_kernel_ref'] as String?;
-      if (ref == null || data['kaggle_fetched'] == true) continue;
-      final st = await kaggle.status(ref);
-      data['kaggle_state'] = st.state;
-      if (st.state == 'error' || st.state == 'cancelled') {
-        data['kaggle_error'] = st.failureMessage ?? 'The Kaggle render failed.';
+      final state = data['kaggle_state'];
+      if (ref != null && data['kaggle_fetched'] != true &&
+          (state == 'queued' || state == 'running' || state == 'complete')) {
+        final st = await kaggle.status(ref);
+        data['kaggle_state'] = st.state;
+        if (st.state == 'error' || st.state == 'cancelled') {
+          data['kaggle_error'] = st.failureMessage ?? 'The Kaggle render failed.';
+        }
+        await ProjectStore.save(p.id, data);
+        if (st.state == 'complete') {
+          final got = await kaggle.fetchClips(ref, p.id);
+          final fresh = await ProjectStore.load(p.id);
+          fresh['kaggle_fetched'] = true;
+          fresh['kaggle_state'] = 'complete';
+          await ProjectStore.save(p.id, fresh);
+          notes.add('${p.title}: ${got.length} clips arrived from Kaggle');
+          final next = await afterClipsArrived(p.id, got);
+          if (next != null) notes.add('${p.title}: $next');
+        }
       }
-      await ProjectStore.save(p.id, data);
-      if (st.state == 'complete') {
-        final got = await kaggle.fetchClips(ref, p.id);
-        final fresh = await ProjectStore.load(p.id);
-        fresh['kaggle_fetched'] = true;
-        fresh['kaggle_state'] = 'complete';
-        await ProjectStore.save(p.id, fresh);
-        notes.add('${p.title}: ${got.length} clips arrived from Kaggle');
-      }
+      notes.addAll(await continueJobs(p.id, p.title));
     } catch (_) {
       // Network hiccup: tried again next time.
     }
@@ -357,6 +362,7 @@ class _ProjectPageState extends State<ProjectPage> {
   Timer? _poll;
   Timer? _scriptPoll;
   Timer? _musicPoll;
+  Timer? _lipPoll;
 
   String get _pid => widget.pid;
   List<Map> get _scenes => ((_data?['scenes'] as List?) ?? const []).cast<Map>();
@@ -373,6 +379,7 @@ class _ProjectPageState extends State<ProjectPage> {
       }
       if (_scriptState == 'writing') _startScriptPolling();
       if (_musicState == 'making') _startMusicPolling();
+      if (_lipState == 'making') _startLipPolling();
       final err = _data?['script_error'];
       if (err != null && _log.isEmpty) {
         _setLog('⚠️ AI script writer: $err\nThe quick script is used for now.');
@@ -385,6 +392,7 @@ class _ProjectPageState extends State<ProjectPage> {
     _poll?.cancel();
     _scriptPoll?.cancel();
     _musicPoll?.cancel();
+    _lipPoll?.cancel();
     _voiceMaker.stop();
     super.dispose();
   }
@@ -649,16 +657,16 @@ class _ProjectPageState extends State<ProjectPage> {
         fresh['kaggle_fetched'] = true;
         await ProjectStore.save(_pid, fresh);
         final total = _scenes.length;
-        // Music by mood comes next, by itself, unless the user chose their
-        // own track or no music.
-        final m = await ProjectStore.load(_pid);
-        final autoMusic = m['music_state'] == null &&
-            (m['music_mode'] == null ? m['music_path'] == null : m['music_mode'] == 'ai');
         _setLog(got.length >= total
             ? '✅ All $total clips arrived from Kaggle. Now assemble the film.'
             : '⚠️ ${got.length}/$total clips arrived (Kaggle could not render the rest). '
                 'Missing scenes become coloured cards, or import your own clip for them below.');
-        if (autoMusic) await _makeMusic(auto: true);
+        // Then lip sync and AI music start by themselves.
+        final next = await afterClipsArrived(_pid, got);
+        if (next != null) _setLog('$_log\n$next');
+        await _refresh();
+        if (_lipState == 'making') _startLipPolling();
+        if (_musicState == 'making') _startMusicPolling();
       } else if (st.state == 'error' || st.state == 'cancelled') {
         _poll?.cancel();
         d['kaggle_error'] = st.failureMessage;
@@ -685,6 +693,10 @@ class _ProjectPageState extends State<ProjectPage> {
     final path = r?.files.single.path;
     if (path == null) return;
     await File(path).copy((await ProjectStore.clipFile(_pid, n)).path);
+    // The user's own clip is not on Kaggle, so it can't be lip synced there.
+    final d = await ProjectStore.load(_pid);
+    d['kaggle_clips'] = ((d['kaggle_clips'] as List?) ?? const []).where((e) => e != n).toList();
+    await ProjectStore.save(_pid, d);
     _setLog('✅ Your clip is now scene $n');
     await _refresh();
   }
@@ -766,6 +778,70 @@ class _ProjectPageState extends State<ProjectPage> {
       if (manual) _setLog('❌ $e');
     } finally {
       _checkingMusic = false;
+      await _refresh();
+    }
+  }
+
+  // Lip sync
+  String get _lipState => (_data?['lipsync_state'] ?? '').toString();
+  bool get _lipOn => _data?['lipsync_on'] != false;
+
+  Future<void> _setLipOn(bool on) async {
+    final d = await ProjectStore.load(_pid);
+    d['lipsync_on'] = on;
+    await ProjectStore.save(_pid, d);
+    await _refresh();
+  }
+
+  Future<void> _startLipSync() async {
+    _setLog('Preparing the voices for lip sync…', busy: true);
+    try {
+      await LipSync.start(_pid);
+      _setLog('👄 Lip sync started on Kaggle (about 1–2 min per talking scene). You can close the app.');
+      await _refresh();
+      _startLipPolling();
+    } catch (e) {
+      _setLog('❌ $e');
+    }
+  }
+
+  void _startLipPolling() {
+    _lipPoll?.cancel();
+    _checkLip();
+    _lipPoll = Timer.periodic(const Duration(seconds: 30), (_) => _checkLip());
+  }
+
+  bool _checkingLip = false;
+  Future<void> _checkLip({bool manual = false}) async {
+    if (_checkingLip) return;
+    _checkingLip = true;
+    try {
+      final r = await LipSync.check(_pid, onProgress: (n) => _setLog('👄 $n', busy: true));
+      if (r == null) {
+        if (manual) _setLog('👄 Kaggle is still doing the lip sync…');
+        return;
+      }
+      _lipPoll?.cancel();
+      final (synced, skipped) = r;
+      final skippedText = skipped.isEmpty
+          ? ''
+          : '\nNot lip synced: ${skipped.entries.map((e) => 'scene ${e.key} (${e.value})').join(', ')}.';
+      _setLog('✅ Lip sync done for ${synced.length} scenes.$skippedText');
+      final next = await afterLipSync(_pid);
+      if (next != null) _setLog('$_log\n$next');
+      await _refresh();
+      if (_musicState == 'making') _startMusicPolling();
+    } on LipSyncError catch (e) {
+      _lipPoll?.cancel();
+      _setLog('❌ $e');
+      final next = await afterLipSync(_pid);
+      if (next != null) _setLog('$_log\n$next');
+      await _refresh();
+      if (_musicState == 'making') _startMusicPolling();
+    } catch (e) {
+      if (manual) _setLog('❌ $e');
+    } finally {
+      _checkingLip = false;
       await _refresh();
     }
   }
@@ -994,6 +1070,31 @@ class _ProjectPageState extends State<ProjectPage> {
                 label: const Text('Check & fetch clips now'),
               ),
             ],
+            const Divider(height: 20),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              value: _lipOn,
+              onChanged: _busy ? null : _setLipOn,
+              title: const Text('Lip sync talking characters'),
+              subtitle: Text(switch (_lipState) {
+                'making' => '👄 Kaggle is doing the lip sync…',
+                'done' => '✅ Lip synced: ${((_data?['lipsynced'] as List?) ?? const []).length} scenes',
+                'error' => '❌ ${_data?['lipsync_error'] ?? 'Lip sync failed'}',
+                _ => 'Starts by itself after the video. Needs the voice (step 2).',
+              }),
+            ),
+            if (_lipOn)
+              Wrap(spacing: 8, children: [
+                OutlinedButton.icon(
+                  onPressed: (_busy || _lipState == 'making' || _data?['kaggle_fetched'] != true)
+                      ? null
+                      : _startLipSync,
+                  icon: const Icon(Icons.record_voice_over),
+                  label: Text(_lipState == 'done' ? 'Lip sync again' : 'Lip sync now'),
+                ),
+                if (_lipState == 'making')
+                  TextButton(onPressed: _busy ? null : () => _checkLip(manual: true), child: const Text('Check now')),
+              ]),
             const SizedBox(height: 4),
             const Text(
               'Needs your Kaggle account (gear icon). Kaggle keeps rendering when the app is '
