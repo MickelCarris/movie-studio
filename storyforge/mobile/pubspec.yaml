@@ -1,5 +1,5 @@
 name: storyforge_ai
-description: Story → Animated Film, free & offline
+description: Story → Animated Film, free, runs entirely in the app (no Termux)
 
 publish_to: 'none'
 version: 1.0.0+1
@@ -15,7 +15,6 @@ dependencies:
   path_provider: ^2.1.0
   share_plus: ^9.0.0
   url_launcher: ^6.3.0
-  android_intent_plus: ^5.0.0
   # Stage 1 of removing the Termux dependency: FFmpeg bundled as a native
   # library inside the app itself (no separate app, no subprocess to
   # Termux). Full-GPL variant so libass (subtitles), drawtext (titles),
@@ -31,3 +30,8 @@ dependencies:
 
 flutter:
   uses-material-design: true
+  assets:
+    # The Kaggle render notebook pushed by the app (copy of
+    # storyforge/kaggle/storyforge_render.ipynb; CI refreshes it before
+    # every build so the two never drift apart).
+    - assets/storyforge_render.ipynb

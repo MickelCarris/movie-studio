@@ -1,0 +1,277 @@
+// Settings: the Kaggle account (for the free-GPU video render) and the
+// voice (which text-to-speech engine and voice the phone uses per language).
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import 'core/app_settings.dart';
+import 'core/kaggle.dart';
+import 'local_tts.dart';
+
+const languageLabels = {
+  'ta': 'தமிழ் (Tamil)', 'en': 'English', 'hi': 'हिन्दी (Hindi)',
+  'ml': 'മലയാളം (Malayalam)', 'te': 'తెలుగు (Telugu)', 'kn': 'ಕನ್ನಡ (Kannada)',
+};
+
+String engineLabel(String pkg) {
+  const known = {
+    'com.google.android.tts': 'Google Speech Services',
+    'com.samsung.SMT': 'Samsung TTS',
+    'com.svox.pico': 'Pico TTS',
+  };
+  if (known.containsKey(pkg)) return known[pkg]!;
+  if (pkg.toLowerCase().contains('hear2read')) return 'Hear2Read ($pkg)';
+  return pkg;
+}
+
+class SettingsPage extends StatefulWidget {
+  const SettingsPage({super.key});
+  @override
+  State<SettingsPage> createState() => _SettingsPageState();
+}
+
+class _SettingsPageState extends State<SettingsPage> {
+  final _user = TextEditingController();
+  final _key = TextEditingController();
+  final LocalTts _tts = LocalTts();
+  AppSettings? _s;
+  String _kaggleNote = '';
+  bool _checking = false;
+
+  List<TtsEngineInfo> _engines = [];
+  String _lang = 'ta';
+  List<TtsVoiceInfo> _voices = [];
+  String _voiceNote = '';
+
+  @override
+  void initState() {
+    super.initState();
+    _init();
+  }
+
+  Future<void> _init() async {
+    final s = await AppSettings.load();
+    _user.text = s.kaggleUsername ?? '';
+    _key.text = s.kaggleKey ?? '';
+    final engines = await _tts.listEngines();
+    if (!mounted) return;
+    setState(() {
+      _s = s;
+      _engines = engines;
+    });
+    if (s.ttsEngine != null) await _tts.useEngine(s.ttsEngine!);
+    await _loadVoices();
+  }
+
+  @override
+  void dispose() {
+    _tts.stop();
+    super.dispose();
+  }
+
+  // ── Kaggle ────────────────────────────────────────────────────────────────
+
+  Future<void> _pickKaggleJson() async {
+    final r = await FilePicker.platform.pickFiles(type: FileType.any);
+    final path = r?.files.single.path;
+    if (path == null) return;
+    try {
+      final d = jsonDecode(await File(path).readAsString()) as Map;
+      setState(() {
+        _user.text = (d['username'] ?? '').toString();
+        _key.text = (d['key'] ?? '').toString();
+      });
+      await _saveKaggle();
+    } catch (_) {
+      setState(() => _kaggleNote = '❌ That file is not a kaggle.json.');
+    }
+  }
+
+  Future<void> _saveKaggle() async {
+    final s = _s ?? await AppSettings.load();
+    s.kaggleUsername = _user.text.trim();
+    s.kaggleKey = _key.text.trim();
+    await s.save();
+    if (!s.hasKaggle) {
+      setState(() => _kaggleNote = 'Enter both the username and the API key.');
+      return;
+    }
+    setState(() {
+      _checking = true;
+      _kaggleNote = 'Checking with Kaggle…';
+    });
+    try {
+      await Kaggle(s.kaggleUsername!, s.kaggleKey!).checkAccount();
+      setState(() => _kaggleNote = '✅ Kaggle account works (${s.kaggleUsername}).');
+    } catch (e) {
+      setState(() => _kaggleNote = '❌ $e');
+    } finally {
+      if (mounted) setState(() => _checking = false);
+    }
+  }
+
+  // ── Voice ─────────────────────────────────────────────────────────────────
+
+  Future<void> _setEngine(String? pkg) async {
+    final s = _s!;
+    s.ttsEngine = pkg;
+    s.voiceByLanguage.clear(); // voice names belong to one engine
+    s.localeByLanguage.clear();
+    await s.save();
+    if (pkg != null) await _tts.useEngine(pkg);
+    await _loadVoices();
+  }
+
+  Future<void> _loadVoices() async {
+    final voices = await _tts.listVoices(languagePrefix: _lang);
+    if (!mounted) return;
+    setState(() {
+      _voices = voices;
+      _voiceNote = voices.isEmpty
+          ? 'This engine has no ${languageLabels[_lang]} voice. Pick another engine '
+              '(Google Speech Services, or Hear2Read for Tamil), or download the language in '
+              'Android Settings → Text-to-speech.'
+          : '';
+    });
+  }
+
+  Future<void> _setVoice(TtsVoiceInfo? v) async {
+    final s = _s!;
+    if (v == null) {
+      s.voiceByLanguage.remove(_lang);
+      s.localeByLanguage.remove(_lang);
+    } else {
+      s.voiceByLanguage[_lang] = v.name;
+      s.localeByLanguage[_lang] = v.locale;
+    }
+    await s.save();
+    setState(() {});
+  }
+
+  Future<void> _test() async {
+    final s = _s!;
+    final name = s.voiceByLanguage[_lang];
+    TtsVoiceInfo? v;
+    for (final x in _voices) {
+      if (x.name == name) v = x;
+    }
+    v ??= _voices.isNotEmpty ? _voices.first : null;
+    if (v != null) await _tts.useVoice(v);
+    await _tts.speak(sampleTextByLanguage[_lang] ?? 'Hello');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = _s;
+    return Scaffold(
+      appBar: AppBar(title: const Text('Settings')),
+      body: s == null
+          ? const Center(child: CircularProgressIndicator())
+          : ListView(padding: const EdgeInsets.all(16), children: [
+              Text('Kaggle account (free GPU video render)',
+                  style: Theme.of(context).textTheme.titleMedium),
+              const SizedBox(height: 4),
+              const Text(
+                'The same username and API key as your kaggle.json. Get them on '
+                'kaggle.com → Settings → API → Create New Token.',
+                style: TextStyle(fontSize: 12, color: Colors.grey),
+              ),
+              const SizedBox(height: 8),
+              OutlinedButton.icon(
+                onPressed: _checking ? null : _pickKaggleJson,
+                icon: const Icon(Icons.file_open),
+                label: const Text('Load kaggle.json from phone'),
+              ),
+              TextField(
+                controller: _user,
+                decoration: const InputDecoration(labelText: 'Kaggle username'),
+              ),
+              TextField(
+                controller: _key,
+                obscureText: true,
+                decoration: const InputDecoration(labelText: 'Kaggle API key'),
+              ),
+              const SizedBox(height: 8),
+              Row(children: [
+                FilledButton(
+                  onPressed: _checking ? null : _saveKaggle,
+                  child: const Text('Save & check'),
+                ),
+                const SizedBox(width: 8),
+                TextButton(
+                  onPressed: () => launchUrl(Uri.parse('https://www.kaggle.com/settings'),
+                      mode: LaunchMode.externalApplication),
+                  child: const Text('Open Kaggle settings'),
+                ),
+              ]),
+              if (_kaggleNote.isNotEmpty) Text(_kaggleNote),
+              const Divider(height: 32),
+              Text('Voice', style: Theme.of(context).textTheme.titleMedium),
+              const SizedBox(height: 4),
+              const Text(
+                'Voices come from the text-to-speech engines installed on this phone. '
+                'They work offline.',
+                style: TextStyle(fontSize: 12, color: Colors.grey),
+              ),
+              const SizedBox(height: 8),
+              DropdownButtonFormField<String?>(
+                value: _engines.any((e) => e.name == s.ttsEngine) ? s.ttsEngine : null,
+                isExpanded: true,
+                decoration: const InputDecoration(labelText: 'Engine'),
+                items: [
+                  const DropdownMenuItem<String?>(value: null, child: Text('Phone default')),
+                  ..._engines.map((e) => DropdownMenuItem<String?>(
+                      value: e.name, child: Text(engineLabel(e.name)))),
+                ],
+                onChanged: _setEngine,
+              ),
+              DropdownButtonFormField<String>(
+                value: _lang,
+                isExpanded: true,
+                decoration: const InputDecoration(labelText: 'Language'),
+                items: languageLabels.entries
+                    .map((e) => DropdownMenuItem(value: e.key, child: Text(e.value)))
+                    .toList(),
+                onChanged: (v) {
+                  if (v == null) return;
+                  setState(() => _lang = v);
+                  _loadVoices();
+                },
+              ),
+              if (_voices.isNotEmpty)
+                DropdownButtonFormField<String?>(
+                  value: _voices.any((v) => v.name == s.voiceByLanguage[_lang])
+                      ? s.voiceByLanguage[_lang]
+                      : null,
+                  isExpanded: true,
+                  decoration: const InputDecoration(labelText: 'Voice'),
+                  items: [
+                    const DropdownMenuItem<String?>(value: null, child: Text('Automatic')),
+                    ..._voices.map((v) => DropdownMenuItem<String?>(
+                        value: v.name, child: Text('${v.name} (${v.locale})'))),
+                  ],
+                  onChanged: (name) {
+                    TtsVoiceInfo? v;
+                    for (final x in _voices) {
+                      if (x.name == name) v = x;
+                    }
+                    _setVoice(v);
+                  },
+                ),
+              if (_voiceNote.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Text(_voiceNote, style: const TextStyle(color: Colors.orange)),
+              ],
+              const SizedBox(height: 12),
+              FilledButton.icon(
+                onPressed: _voices.isEmpty ? null : _test,
+                icon: const Icon(Icons.volume_up),
+                label: const Text('Test this voice'),
+              ),
+            ]),
+    );
+  }
+}

@@ -3,7 +3,7 @@ name: Build StoryForge APK
 on:
   push:
     branches: [feature/storyforge-pipeline, master]
-    paths: ['storyforge/mobile/**', '.github/workflows/build_storyforge_apk.yml']
+    paths: ['storyforge/mobile/**', 'storyforge/kaggle/**', '.github/workflows/build_storyforge_apk.yml']
   workflow_dispatch:
 
 jobs:
@@ -103,25 +103,27 @@ jobs:
           text = patch(text, "minSdk", "minSdkVersion", 24)
           p.write_text(text)
           PY
-          # Android 11+ package visibility: let the app open Termux and https links,
-          # and see installed TTS engines (flutter_tts's getEngines()/getVoices() --
-          # Google's, Hear2Read, etc -- README: "apps targeting Android 11 that use
-          # text-to-speech should declare TTS_SERVICE in queries").
-          # RUN_COMMAND permission: needed to start Termux's RunCommandService in
-          # the background (no Termux UI flash) -- see backend.dart's
-          # startBackendInBackground(). The user still has to grant it once in
-          # Android's permission dialog/settings; falls back to the old visible
-          # Termux-open path if it isn't granted.
-          sed -i 's#</manifest>#    <uses-permission android:name="com.termux.permission.RUN_COMMAND" />\n    <queries>\n        <package android:name="com.termux" />\n        <intent>\n            <action android:name="android.intent.action.VIEW" />\n            <data android:scheme="https" />\n        </intent>\n        <intent>\n            <action android:name="android.intent.action.TTS_SERVICE" />\n        </intent>\n    </queries>\n</manifest>#' android/app/src/main/AndroidManifest.xml
-          grep -q 'com.termux' android/app/src/main/AndroidManifest.xml
-          grep -q 'RUN_COMMAND' android/app/src/main/AndroidManifest.xml
+          # No Termux any more: the app does everything itself. Manifest needs:
+          # INTERNET in the main manifest (Kaggle, translation -- Flutter's
+          # template only puts it in the debug manifest), and Android 11+
+          # package visibility for https links and the installed TTS engines
+          # (flutter_tts getEngines()/getVoices(): Google's, Hear2Read, ...).
+          sed -i 's#</manifest>#    <uses-permission android:name="android.permission.INTERNET" />\n    <queries>\n        <intent>\n            <action android:name="android.intent.action.VIEW" />\n            <data android:scheme="https" />\n        </intent>\n        <intent>\n            <action android:name="android.intent.action.TTS_SERVICE" />\n        </intent>\n    </queries>\n</manifest>#' android/app/src/main/AndroidManifest.xml
+          grep -q 'TTS_SERVICE' android/app/src/main/AndroidManifest.xml
+          if grep -qi 'termux' android/app/src/main/AndroidManifest.xml; then echo 'Termux still in manifest'; exit 1; fi
+          # The notebook the app pushes to Kaggle: always the current one.
+          mkdir -p assets
+          cp ../kaggle/storyforge_render.ipynb assets/storyforge_render.ipynb
           flutter pub get
+
+      - name: Analyze (fails on real errors only)
+        working-directory: storyforge/mobile
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings
 
       - name: Build APK (debug)
         working-directory: storyforge/mobile
         run: |
-          flutter build apk --debug \
-            --dart-define=API_BASE_URL=http://localhost:8000
+          flutter build apk --debug
 
       - name: Upload APK
         uses: actions/upload-artifact@v4

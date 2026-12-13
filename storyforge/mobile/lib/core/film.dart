@@ -1,0 +1,285 @@
+// Final film assembly with FFmpeg built into the app (no Termux). Same steps
+// as the old backend's media.py, plus one improvement:
+//   per scene: clip (looped to fit the voice) scaled/padded to 1280x720,
+//              voice added, subtitle burned in (libass -- shapes Tamil and
+//              other Indian scripts correctly);
+//   a scene whose clip has not come back from Kaggle (yet) gets a plain
+//              coloured card in its mood instead of blocking the whole film;
+//   join all scenes, then mix background music under the voice.
+import 'dart:io';
+
+import 'package:ffmpeg_kit_flutter_new/ffmpeg_kit.dart';
+import 'package:ffmpeg_kit_flutter_new/ffprobe_kit.dart';
+import 'package:ffmpeg_kit_flutter_new/return_code.dart';
+import 'package:path_provider/path_provider.dart';
+
+import 'project_store.dart';
+import 'translate.dart' show detectLang;
+
+class FilmError implements Exception {
+  final String message;
+  FilmError(this.message);
+  @override
+  String toString() => message;
+}
+
+const _moodColour = {
+  'calm': '0x1E3A5F', 'happy': '0x8A5A00', 'sad': '0x2B2D42',
+  'action': '0x7A1F1F', 'suspense': '0x151515', 'surprise': '0x4B2A6B',
+};
+
+const _scriptFontWord = {
+  'ta': 'Tamil', 'hi': 'Devanagari', 'ml': 'Malayalam', 'te': 'Telugu', 'kn': 'Kannada',
+};
+
+Future<double?> mediaDuration(String path) async {
+  try {
+    final s = await FFprobeKit.getMediaInformation(path);
+    final d = s.getMediaInformation()?.getDuration();
+    return d == null ? null : double.tryParse(d);
+  } catch (_) {
+    return null;
+  }
+}
+
+String _tail(String s, [int n = 1500]) => s.length > n ? '…${s.substring(s.length - n)}' : s;
+
+Future<void> _ffmpeg(List<String> args) async {
+  final session = await FFmpegKit.executeWithArguments(args);
+  final rc = await session.getReturnCode();
+  if (!ReturnCode.isSuccess(rc)) {
+    final logs = await session.getAllLogsAsString() ?? '';
+    throw FilmError(_tail(logs));
+  }
+}
+
+String _cleanText(String? t) =>
+    (t ?? '').trim().replaceAll(RegExp('^["“”‘’\'`]+|["“”‘’\'`]+\$'), '').trim();
+
+String _wrapLines(String text, {int width = 42, int maxLines = 3}) {
+  final lines = <String>[];
+  var cur = '';
+  for (final w in text.split(RegExp(r'\s+')).where((w) => w.isNotEmpty)) {
+    if (cur.isNotEmpty && cur.length + 1 + w.length > width) {
+      lines.add(cur);
+      cur = w;
+    } else {
+      cur = cur.isEmpty ? w : '$cur $w';
+    }
+  }
+  if (cur.isNotEmpty) lines.add(cur);
+  return lines.take(maxLines).join('\n');
+}
+
+String _srtTime(double seconds) {
+  final ms = (seconds * 1000).round();
+  final h = ms ~/ 3600000, m = (ms % 3600000) ~/ 60000, s = (ms % 60000) ~/ 1000, r = ms % 1000;
+  String p(int v, [int w = 2]) => v.toString().padLeft(w, '0');
+  return '${p(h)}:${p(m)}:${p(s)},${p(r, 3)}';
+}
+
+/// A small folder with only the fonts this text needs (Android keeps them in
+/// /system/fonts). Pointing libass at all of /system/fonts would load
+/// hundreds of MB of fonts.
+Future<(String dir, String family, String file)?> _fontsFor(String text) async {
+  final lang = detectLang(text);
+  final word = _scriptFontWord[lang];
+  final sys = Directory('/system/fonts');
+  if (!await sys.exists()) return null;
+  final names = <String>[];
+  await for (final e in sys.list()) {
+    if (e is File) names.add(e.path.split('/').last);
+  }
+  String? pick(bool Function(String) ok) {
+    final hits = names.where(ok).toList()..sort((a, b) => a.length.compareTo(b.length));
+    return hits.isEmpty ? null : hits.first;
+  }
+
+  String? file;
+  if (word != null) {
+    file = pick((n) =>
+            n.contains(word) && n.contains('Sans') && !n.contains('Bold') && !n.contains('UI')) ??
+        pick((n) => n.contains(word) && !n.contains('Bold')) ??
+        pick((n) => n.contains(word));
+    if (file == null) return null;
+  } else {
+    file = pick((n) => n == 'Roboto-Regular.ttf') ??
+        pick((n) => n.startsWith('Roboto') && !n.contains('Bold')) ??
+        pick((n) => n.startsWith('NotoSans-'));
+    if (file == null) return null;
+  }
+  final cache = await getTemporaryDirectory();
+  final dir = Directory('${cache.path}/sf_fonts_${lang}');
+  await dir.create(recursive: true);
+  final dest = File('${dir.path}/$file');
+  if (!await dest.exists()) await File('/system/fonts/$file').copy(dest.path);
+  // "NotoSansTamil-Regular.otf" -> "Noto Sans Tamil"
+  final stem = file.split('-').first.split('.').first;
+  final family = stem.replaceAllMapped(RegExp(r'(?<=[a-z])(?=[A-Z])'), (_) => ' ');
+  return (dir.path, family, dest.path);
+}
+
+String _videoCodec = 'libx264';
+
+List<String> _videoCodecArgs() => _videoCodec == 'libx264'
+    ? ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23']
+    : ['-c:v', 'mpeg4', '-q:v', '4'];
+
+Future<void> _processShot({
+  required File? clip,
+  required File? voice,
+  required Map scene,
+  required File out,
+  required int w,
+  required int h,
+}) async {
+  var duration = ((scene['duration_seconds'] ?? 5) as num).toDouble();
+  if (voice != null) {
+    final vd = await mediaDuration(voice.path);
+    if (vd != null) duration = duration > vd + 0.4 ? duration : vd + 0.4;
+  }
+
+  final base = 'scale=$w:$h:force_original_aspect_ratio=decrease,'
+      'pad=$w:$h:(ow-iw)/2:(oh-ih)/2,fps=24,format=yuv420p';
+
+  final text = _cleanText(scene['narration']?.toString());
+  String? subsVf;
+  String? drawVf;
+  if (text.isNotEmpty) {
+    final fonts = await _fontsFor(text);
+    final srt = File('${out.path}.srt');
+    await srt.writeAsString('1\n${_srtTime(0)} --> ${_srtTime(duration)}\n${_wrapLines(text)}\n');
+    final txt = File('${out.path}.txt');
+    await txt.writeAsString(_wrapLines(text));
+    if (fonts != null) {
+      final (dir, family, file) = fonts;
+      subsVf = "subtitles=filename='${srt.path}':fontsdir='$dir'"
+          ":force_style='FontName=$family,FontSize=16,PrimaryColour=&H00FFFFFF,"
+          "BackColour=&H99000000,OutlineColour=&H99000000,BorderStyle=3,Outline=3,Shadow=0,MarginV=18'";
+      drawVf = "drawtext=fontfile='$file':textfile='${txt.path}'"
+          ':fontcolor=white:fontsize=${(h / 24).round()}:line_spacing=6'
+          ':box=1:boxcolor=black@0.6:boxborderw=10:x=(w-text_w)/2:y=h-text_h-40';
+    } else {
+      subsVf = "subtitles=filename='${srt.path}':force_style='FontSize=16,BorderStyle=3,Outline=3'";
+    }
+  }
+
+  List<String> build(String vf) {
+    final args = <String>['-y'];
+    if (clip != null) {
+      args.addAll(['-stream_loop', '-1', '-i', clip.path]);
+    } else {
+      final c = _moodColour[scene['mood']] ?? '0x1E3A5F';
+      args.addAll(['-f', 'lavfi', '-i', 'color=c=$c:s=${w}x$h:r=24']);
+    }
+    if (voice != null) {
+      args.addAll(['-i', voice.path]);
+    } else {
+      args.addAll(['-f', 'lavfi', '-i', 'anullsrc=r=44100:cl=stereo']);
+    }
+    args.addAll(['-map', '0:v', '-map', '1:a', '-vf', vf, '-t', duration.toStringAsFixed(2)]);
+    args.addAll(_videoCodecArgs());
+    args.addAll(['-c:a', 'aac', '-ar', '44100', '-ac', '2', out.path]);
+    return args;
+  }
+
+  Future<void> tryRun(String vf) async {
+    try {
+      await _ffmpeg(build(vf));
+    } on FilmError catch (e) {
+      if (_videoCodec == 'libx264' && e.message.toLowerCase().contains('libx264')) {
+        _videoCodec = 'mpeg4'; // this FFmpeg build has no x264: use mpeg4
+        await _ffmpeg(build(vf));
+      } else {
+        rethrow;
+      }
+    }
+  }
+
+  // Subtitles if at all possible, but never lose the scene over them.
+  for (final vf in [
+    if (subsVf != null) '$base,$subsVf',
+    if (drawVf != null) '$base,$drawVf',
+  ]) {
+    try {
+      await tryRun(vf);
+      return;
+    } on FilmError {
+      // try the next way
+    }
+  }
+  await tryRun(base);
+}
+
+/// Builds final_video.mp4. [onProgress] gets a short status line.
+Future<File> assembleFilm(String pid, {void Function(String note)? onProgress}) async {
+  final data = await ProjectStore.load(pid);
+  final folder = await ProjectStore.folder(pid);
+  final scenes = ((data['scenes'] as List?) ?? const []).cast<Map>();
+  if (scenes.isEmpty) throw FilmError('Plan the scenes first.');
+  const w = 1280, h = 720;
+
+  final shots = <File>[];
+  for (var i = 0; i < scenes.length; i++) {
+    final s = scenes[i];
+    final n = s['scene_number'] as int;
+    onProgress?.call('Putting scene ${i + 1}/${scenes.length} together…');
+    final clip = await ProjectStore.clipFile(pid, n);
+    final voice = await ProjectStore.voiceFile(pid, n);
+    final out = File('${folder.path}/clips/proc_scene_${n.toString().padLeft(3, '0')}.mp4');
+    await _processShot(
+      clip: await clip.exists() ? clip : null,
+      voice: await voice.exists() ? voice : null,
+      scene: s,
+      out: out,
+      w: w,
+      h: h,
+    );
+    shots.add(out);
+  }
+
+  onProgress?.call('Joining scenes…');
+  final concat = File('${folder.path}/concat.txt');
+  await concat.writeAsString(shots.map((p) => "file '${p.path}'\n").join());
+  final silent = File('${folder.path}/joined.mp4');
+  await _ffmpeg(['-y', '-f', 'concat', '-safe', '0', '-i', concat.path,
+      '-c', 'copy', '-movflags', '+faststart', silent.path]);
+
+  final out = await ProjectStore.finalFile(pid);
+  final musicRel = data['music_path'] as String?;
+  final music = musicRel == null ? null : File('${folder.path}/$musicRel');
+  if (music != null && await music.exists()) {
+    onProgress?.call('Adding background music…');
+    await _ffmpeg([
+      '-y', '-i', silent.path, '-stream_loop', '-1', '-i', music.path,
+      '-filter_complex',
+      '[0:a]volume=1.0[va];[1:a]volume=0.15[mu];[va][mu]amix=inputs=2:duration=first:normalize=0[a]',
+      '-map', '0:v', '-map', '[a]', '-c:v', 'copy', '-c:a', 'aac', '-shortest',
+      '-movflags', '+faststart', out.path,
+    ]);
+    await silent.delete();
+  } else {
+    if (await out.exists()) await out.delete();
+    await silent.rename(out.path);
+  }
+
+  // Subtitles file for YouTube, timed from the shots actually made.
+  final buf = StringBuffer();
+  var t = 0.0;
+  for (var i = 0; i < scenes.length; i++) {
+    final d = await mediaDuration(shots[i].path) ??
+        ((scenes[i]['duration_seconds'] ?? 5) as num).toDouble();
+    buf.write('${i + 1}\n${_srtTime(t)} --> ${_srtTime(t + d)}\n'
+        '${_wrapLines(_cleanText(scenes[i]['narration']?.toString()), maxLines: 99)}\n\n');
+    t += d;
+  }
+  await File('${folder.path}/subtitles/subtitles.srt').writeAsString(buf.toString());
+
+  for (final s in shots) {
+    for (final extra in ['.srt', '.txt']) {
+      final f = File('${s.path}$extra');
+      if (await f.exists()) await f.delete();
+    }
+  }
+  return out;
+}

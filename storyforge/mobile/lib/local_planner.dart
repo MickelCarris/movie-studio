@@ -1,17 +1,7 @@
-// Stage 2 of removing Termux: the dialogue-script parser, character/voice
-// assignment, and mood detection -- ported from
-// backend/app/planner.py's parse_dialogue_script()/assign_character_voices(),
-// line for line, so behaviour matches exactly.
-//
-// This piece is zero-risk to port: it's pure deterministic text logic (no
-// Ollama, no network, no external protocol), unlike Kaggle or Edge TTS. It
-// runs entirely inside the app with no backend and no Termux at all.
-//
-// NOT yet wired into the real pipeline -- next step after this is verified
-// on-device (via the Movie Brain-style probe screen) is to have the app use
-// this directly instead of calling POST /api/projects/{pid}/scenes for
-// dialogue-script stories, which removes one more reason the backend needs
-// to be running.
+// Scene planning inside the app (no backend, no Termux): the dialogue-script
+// parser, character/voice assignment, mood detection and the plain-story
+// sentence split -- ported line for line from backend/app/planner.py, so a
+// story is split exactly the way the old backend split it.
 
 class LocalCharacter {
   final String name;
@@ -119,7 +109,7 @@ const Map<String, List<String>> enVoicePool = {
 
 String _normalizeName(String name) => name.replaceAll(RegExp(r'\s+'), ' ').trim();
 
-String? _guessGender(String? role) {
+String? guessGender(String? role) {
   if (role == null) return null;
   final low = role.toLowerCase();
   if (_maleHints.any(low.contains)) return 'male';
@@ -158,7 +148,7 @@ List<LocalCharacter> assignCharacterVoices(
   var i = 0;
   final out = <LocalCharacter>[];
   for (final c in characters) {
-    final gender = _guessGender(c.role) ?? nextDefault[i % 2];
+    final gender = guessGender(c.role) ?? nextDefault[i % 2];
     i++;
     String voiceId, rate, pitch;
     if (enPool != null) {
@@ -268,3 +258,83 @@ LocalPlanResult? parseDialogueScript(String story, String language) {
   }
   return LocalPlanResult(scenes, characters);
 }
+
+const Map<String, String> _moodStyle = {
+  'sad': 'Melancholic soft-light animated scene',
+  'action': 'High-energy dynamic animated shot',
+  'suspense': 'Tense atmospheric animated scene with dramatic shadows',
+  'happy': 'Warm bright cheerful animated scene',
+  'surprise': 'Dramatic reveal animated shot',
+  'calm': 'Serene natural-light animated scene',
+};
+
+/// Plain (non-dialogue) story: one scene per sentence, at most 20 --
+/// backend/app/planner.py `_split_fallback`.
+List<LocalScene> splitStory(String story) {
+  var sentences = story
+      .split(RegExp(r'(?<=[.!?।\n])\s*'))
+      .map((s) => s.trim())
+      .where((s) => s.length >= 3)
+      .toList();
+  if (sentences.isEmpty) sentences = [story.trim()];
+  final out = <LocalScene>[];
+  var i = 1;
+  for (final s in sentences.take(20)) {
+    final mood = detectMood(s);
+    final style = _moodStyle[mood] ?? 'Cinematic animated scene';
+    final words = s.split(RegExp(r'\s+')).where((w) => w.isNotEmpty).length;
+    final dur = (3.0 + words / 2.5).clamp(3.0, 10.0);
+    out.add(LocalScene(
+      sceneNumber: i++,
+      narration: s,
+      visualPrompt: '$style, animated short film style. Scene: $s. '
+          'Expressive characters, coherent background, studio Ghibli-inspired lighting, '
+          'smooth animation, 2D cinematic look.',
+      mood: mood,
+      durationSeconds: double.parse(dur.toStringAsFixed(1)),
+      character: null,
+      expression: 'neutral',
+    ));
+  }
+  return out;
+}
+
+/// Same order as the old backend's make_scenes(): a dialogue script is
+/// parsed exactly; anything else is split into sentences. (The backend's
+/// Ollama step never ran on the phone -- there was no Ollama in Termux -- so
+/// the sentence split is what phone projects always got.)
+({List<Map<String, dynamic>> scenes, List<Map<String, dynamic>> characters, String engine})
+    planScenes(String story, String language) {
+  final dialogue = parseDialogueScript(story, language);
+  if (dialogue != null) {
+    return (
+      scenes: dialogue.scenes.map(sceneToJson).toList(),
+      characters: dialogue.characters.map(characterToJson).toList(),
+      engine: 'dialogue-script',
+    );
+  }
+  return (
+    scenes: splitStory(story).map(sceneToJson).toList(),
+    characters: <Map<String, dynamic>>[],
+    engine: 'sentence-split',
+  );
+}
+
+Map<String, dynamic> sceneToJson(LocalScene s) => {
+      'scene_number': s.sceneNumber,
+      'narration': s.narration,
+      'visual_prompt': s.visualPrompt,
+      'mood': s.mood,
+      'duration_seconds': s.durationSeconds,
+      'character': s.character,
+      'expression': s.expression,
+    };
+
+Map<String, dynamic> characterToJson(LocalCharacter c) => {
+      'name': c.name,
+      'role': c.role,
+      'voice_id': c.voiceId,
+      'voice_rate': c.voiceRate,
+      'voice_pitch': c.voicePitch,
+      'description': c.description,
+    };
