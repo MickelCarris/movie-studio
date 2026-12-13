@@ -84,6 +84,7 @@ class _ScriptPageState extends State<ScriptPage> {
     final look = TextEditingController(text: (c['appearance'] ?? '').toString());
     var kind = (c['kind'] ?? 'human').toString();
     if (!['human', 'animal', 'bird', 'other'].contains(kind)) kind = 'human';
+    var humanlike = c['humanlike'] != false;
     var gender = (c['gender'] ?? 'unknown').toString();
     if (!['male', 'female', 'unknown'].contains(gender)) gender = 'unknown';
     final ok = await showDialog<bool>(
@@ -114,6 +115,14 @@ class _ScriptPageState extends State<ScriptPage> {
                 ],
                 onChanged: (v) => setD(() => gender = v ?? gender),
               ),
+              if (kind == 'animal' || kind == 'bird')
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  value: humanlike,
+                  onChanged: (v) => setD(() => humanlike = v),
+                  title: const Text('Human-like'),
+                  subtitle: const Text('Half animal, half human: walks on two legs, wears clothes'),
+                ),
               const SizedBox(height: 8),
               _field(species, 'What it is (English: man, girl, tiger, crow…)'),
               _field(nameEn, 'Name on the badge (English letters)'),
@@ -130,6 +139,7 @@ class _ScriptPageState extends State<ScriptPage> {
     if (ok != true) return;
     setState(() {
       c['kind'] = kind;
+      c['humanlike'] = humanlike;
       c['gender'] = gender;
       c['species'] = species.text.trim();
       c['name_en'] = nameEn.text.trim();

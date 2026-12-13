@@ -183,15 +183,29 @@ String defaultAppearance(Kind? k, String? gender) {
     return 'a South Indian $who with warm brown skin, black hair, '
         'friendly expressive face, simple everyday clothes in one fixed colour scheme';
   }
+  final g = gender == 'female' ? 'female ' : gender == 'male' ? 'male ' : '';
   if (k.kind == 'bird') {
-    return 'a cartoon ${k.species} with clear natural feather colours, bright expressive eyes, '
-        'standing upright like a storybook character';
+    return 'a ${g}${k.species} with its natural feather colours and beak, wings used like arms, '
+        'expressive human-like eyes and face, wearing simple clothes in one fixed colour';
   }
-  return 'a cartoon ${k.species} with natural fur/skin colours and markings, '
-      'big expressive eyes, friendly storybook-animal design';
+  return 'a ${g}${k.species} with its natural fur/skin colours, markings, ears and tail, '
+      'expressive human-like face, wearing simple clothes in one fixed colour';
 }
 
-String badgeFor(String kind, String nameEn) {
+/// Animals and birds look like a mix of the animal and a human, as in
+/// animated movies: the species' head, colours, ears/tail/beak/feathers,
+/// but standing on two legs with a human-like body, hands and clothes.
+/// A character can be switched to a plain (real-looking) animal on the
+/// script page ("humanlike": false).
+String humanlikePrefix(String kind, String species) => kind == 'bird'
+    ? 'anthropomorphic $species, half bird half human, walks upright on two legs, '
+        'wings used as hands, human-like expressions'
+    : 'anthropomorphic $species, half animal half human, $species head and tail, '
+        'walks upright on two legs, human-like hands and expressions';
+
+String badgeFor(String kind, String nameEn, {bool humanlike = true}) {
+  // A human-like animal wears clothes, so the badge goes on its chest too.
+  if (humanlike) kind = 'human';
   switch (kind) {
     case 'animal':
       return 'wearing a collar with a clear name tag reading "$nameEn"';
@@ -315,10 +329,10 @@ Rules:
 1. Keep the story's events, characters and names. Do not add new main characters.
 2. "text" is what the audience HEARS (dialogue or narration). Write it in $lang. Keep each "text" short: one or two sentences, at most 25 words.
 3. For every character decide "kind": "human", "animal", "bird" or "other" (a talking tiger is still an "animal").
-4. Give every character ONE fixed "appearance" in English that is used in every shot: humans - age, skin tone, hair, face, clothes and colours; animals - species, size, fur or skin colours, markings, eyes; birds - species, feather colours, beak. Make different characters look clearly different.
+4. Give every character ONE fixed "appearance" in English that is used in every shot: humans - age, skin tone, hair, face, clothes and colours; animals and birds are ANTHROPOMORPHIC, a mix of the animal and a human like in animated movies: the species' head, fur or feather colours, markings, ears, tail or beak, but standing upright on two legs with a human-like body, hands (wings as hands for birds), human facial expressions, and clothes that fit their role (e.g. a king tiger in a royal robe, a farmer cow in a dhoti and towel). Make different characters look clearly different. Keep each appearance under 35 words.
 5. "name_en" is the character's name in English letters (used on a name badge).
 6. Make 4 to 20 shots in story order. Each shot has exactly one speaker (a character's "name") or null for narration.
-7. "location", "time_of_day", "camera" and "action" are in English and describe what we SEE: the place, the light, the camera shot (wide, medium, close-up, over-the-shoulder, low angle...), and what the characters do. Never put dialogue or on-screen text in "action".
+7. "location", "time_of_day", "camera" and "action" are in English and describe what we SEE: the place, the light, the camera shot (wide, medium, close-up, over-the-shoulder, low angle...), and what the characters do (under 30 words). Never put dialogue or on-screen text in "action".
 8. "mood" is one of: calm, happy, sad, action, suspense, surprise. "emotion" is the speaker's facial expression (one English word).
 9. "music" is a short English description of fitting background music (instruments, tempo, feeling).
 
@@ -360,8 +374,7 @@ Map<String, dynamic>? parseScreenplayJson(String reply) {
 
 // ── Screenplay → the app's characters + scenes (with video prompts) ─────────
 
-const _style = 'Animated short film, 2D cinematic look, expressive characters, '
-    'coherent detailed background, studio Ghibli-inspired lighting, smooth animation';
+const _style = 'Animated film style, cinematic lighting, detailed background, smooth animation';
 
 String _str(dynamic v, [String fallback = '']) {
   final s = (v ?? '').toString().trim();
@@ -420,6 +433,7 @@ double _rateFor(String kind, String size, String age) {
       'age': age,
       'appearance': appearance.isEmpty ? defaultAppearance(detected, gender) : appearance,
       'personality': _str(raw['personality']),
+      'humanlike': raw['humanlike'] is bool ? raw['humanlike'] : true,
       'pitch_factor': _pitchFor(kind, size, gender, age),
       'rate_factor': _rateFor(kind, size, age),
     };
@@ -434,9 +448,16 @@ double _rateFor(String kind, String size, String age) {
     return byName[s];
   }
 
-  String describe(Map<String, dynamic> c) =>
-      '${c['name_en']} (${c['species']}): ${c['appearance']}, '
-      '${badgeFor(c['kind'] as String, c['name_en'] as String)}';
+  String describe(Map<String, dynamic> c) {
+    final kind = c['kind'] as String;
+    final humanlike = kind != 'human' && kind != 'other' && c['humanlike'] != false;
+    final look = c['appearance'].toString();
+    final base = humanlike && !look.toLowerCase().contains('anthropomorphic')
+        ? '${humanlikePrefix(kind, c['species'].toString())}; $look'
+        : look;
+    return '${c['name_en']} (${c['species']}): $base, '
+        '${badgeFor(kind, c['name_en'] as String, humanlike: humanlike)}';
+  }
 
   final scenes = <Map<String, dynamic>>[];
   var n = 1;
@@ -462,19 +483,17 @@ double _rateFor(String kind, String size, String age) {
     // the render notebook translates exactly that part to English.
     final rawAction = _str(raw['action']);
     final action = rawAction == text ? rawAction : _onlyLatin(rawAction);
-    final prompt = StringBuffer('$_style. ${camera.isEmpty ? 'Medium' : camera} shot. '
-        'Location: ${location.isEmpty ? 'a place that fits the story' : location}, '
-        '${time.isEmpty ? 'day' : time}. ');
+    // Most important first: CogVideoX reads only the first ~226 tokens, so
+    // who is in the shot and what they look like come before the style.
+    final prompt = StringBuffer('${camera.isEmpty ? 'Medium' : camera} shot. ');
     if (action.isNotEmpty) prompt.write('$action. ');
-    if (inShot.isNotEmpty) {
-      prompt.write('Characters in this shot: ${inShot.map(describe).join('; ')}. ');
-    }
+    if (inShot.isNotEmpty) prompt.write('${inShot.map(describe).join('. ')}. ');
     if (speaker != null) {
-      prompt.write('${speaker['name_en']} is speaking with a '
-          '${emotion.isEmpty ? 'neutral' : emotion} expression. ');
+      prompt.write('${speaker['name_en']} is speaking, ${emotion.isEmpty ? 'neutral' : emotion} expression. ');
     }
-    prompt.write('Mood: $mood. Keep every character exactly as described, same design in every shot. '
-        'No captions or other text on screen.');
+    prompt.write('${location.isEmpty ? 'A place that fits the story' : location}, '
+        '${time.isEmpty ? 'day' : time}. $mood mood. $_style. '
+        'Same character design in every shot. No captions or other text on screen.');
 
     final words = text.split(RegExp(r'\s+')).where((w) => w.isNotEmpty).length;
     final dur = (3.0 + words / 2.2).clamp(3.0, 10.0);
