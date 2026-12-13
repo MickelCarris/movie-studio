@@ -309,18 +309,28 @@ class _CreateProjectPageState extends State<CreateProjectPage> {
             onChanged: (v) => setState(() => _language = v ?? 'ta'),
           ),
           const SizedBox(height: 12),
+          // Grows with the text (no box-inside-a-page scrolling) and keeps
+          // the line being typed above the keyboard.
           TextField(
             controller: _story,
-            minLines: 6,
-            maxLines: 20,
+            minLines: 8,
+            maxLines: null,
+            keyboardType: TextInputType.multiline,
+            textInputAction: TextInputAction.newline,
+            textCapitalization: TextCapitalization.sentences,
+            scrollPadding: const EdgeInsets.only(bottom: 160),
             decoration: const InputDecoration(
-              labelText: 'Write your story here…',
+              labelText: 'Your story',
               alignLabelWithHint: true,
               border: OutlineInputBorder(),
-              hintText: 'Once upon a time… \n\n'
-                  'Or a dialogue script:\nSteve(Father): Where have you been?\n'
-                  'Alex(Son): None of your business, dad. (Angrily)',
             ),
+          ),
+          const SizedBox(height: 6),
+          const Text(
+            'Write it like a story, or as lines like:\n'
+            'Steve(Father): Where have you been?\n'
+            'அப்பா(தந்தை): எங்கே போனாய்? (கோபமாக)',
+            style: TextStyle(fontSize: 12, color: Colors.grey),
           ),
           const SizedBox(height: 20),
           FilledButton.icon(
@@ -435,6 +445,32 @@ class _ProjectPageState extends State<ProjectPage> {
       _log = msg;
       _busy = busy;
     });
+    // Results and errors also pop up at the bottom, wherever the user is
+    // on the page.
+    if (!busy && (msg.startsWith('❌') || msg.startsWith('✅') || msg.startsWith('⚠️'))) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(msg), duration: const Duration(seconds: 6)));
+    }
+  }
+
+  /// Something needs a setting first: say so and offer to open Settings.
+  Future<void> _needSettings(String title, String text) async {
+    final go = await showDialog<bool>(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: Text(title),
+        content: Text(text),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Later')),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Open Settings')),
+        ],
+      ),
+    );
+    if (go == true && mounted) {
+      await Navigator.push(context, MaterialPageRoute(builder: (_) => const SettingsPage()));
+      await _refresh();
+    }
   }
 
   // 1. Script
@@ -489,6 +525,18 @@ class _ProjectPageState extends State<ProjectPage> {
       return;
     }
     final s = await AppSettings.load();
+    if (s.scriptEngine == 'gemini' && (s.geminiKey ?? '').trim().isEmpty) {
+      await _needSettings('Gemini key needed',
+          'The AI script writer uses your free Gemini key. In Settings → AI script writer, '
+          'tap "Get a free key", sign in with Google, tap "Create API key" and copy it, '
+          'then come back to the app — it fills itself in.');
+      return;
+    }
+    if (s.scriptEngine == 'kaggle' && !s.hasKaggle) {
+      await _needSettings('Kaggle account needed',
+          'The Kaggle script writer uses your free Kaggle account. Add it once in Settings.');
+      return;
+    }
     _setLog(s.scriptEngine == 'gemini' ? 'Gemini is writing the script…' : 'Starting the script writer…',
         busy: true);
     try {
@@ -598,6 +646,12 @@ class _ProjectPageState extends State<ProjectPage> {
 
   // 3. Kaggle
   Future<void> _startRender() async {
+    if (!(await AppSettings.load()).hasKaggle) {
+      await _needSettings('Kaggle account needed',
+          'The video is made on your free Kaggle account. Add it once in Settings: '
+          'tap "Load kaggle.json" or type your Kaggle username and API key.');
+      return;
+    }
     _setLog('Sending the scenes to Kaggle…', busy: true);
     try {
       final kaggle = await Kaggle.fromSettings();
@@ -938,6 +992,27 @@ class _ProjectPageState extends State<ProjectPage> {
             ]),
           ),
         ),
+        if (_log.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: Colors.black38,
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Row(children: [
+                if (_busy)
+                  const Padding(
+                    padding: EdgeInsets.only(right: 8),
+                    child: SizedBox(
+                        width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)),
+                  ),
+                Expanded(child: Text(_log, style: const TextStyle(fontSize: 13))),
+              ]),
+            ),
+          ),
+
         const SizedBox(height: 8),
 
         _StepCard(
@@ -1195,27 +1270,6 @@ class _ProjectPageState extends State<ProjectPage> {
             ],
           ]),
         ),
-
-        if (_log.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 8),
-            child: Container(
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: Colors.black38,
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: Row(children: [
-                if (_busy)
-                  const Padding(
-                    padding: EdgeInsets.only(right: 8),
-                    child: SizedBox(
-                        width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)),
-                  ),
-                Expanded(child: Text(_log, style: const TextStyle(fontSize: 13))),
-              ]),
-            ),
-          ),
 
         if (_characters.isNotEmpty) ...[
           const SizedBox(height: 8),
