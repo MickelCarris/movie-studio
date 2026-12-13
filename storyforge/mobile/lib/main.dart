@@ -59,6 +59,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   bool _backendDown = false;
   bool _starting = false;
   String _startNote = '';
+  bool _autoStartTriedThisRound = false;
 
   @override
   void initState() {
@@ -91,6 +92,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           _loading = false;
           _backendDown = false;
         });
+        _autoStartTriedThisRound = false; // reset so next drop can auto-start again
         return;
       }
     } catch (_) {}
@@ -99,12 +101,20 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       _loading = false;
       _backendDown = true;
     });
+    // Don't make the user find and tap a button: try to start it ourselves,
+    // once, the first time we notice it's down. The button stays as a manual
+    // retry if this doesn't work (e.g. Termux not installed, or it needs a
+    // swipe-away first).
+    if (!_autoStartTriedThisRound && !_starting) {
+      _autoStartTriedThisRound = true;
+      _startBackend();
+    }
   }
 
   Future<void> _startBackend() async {
     setState(() {
       _starting = true;
-      _startNote = 'Opening Termux… come back here once it opens.';
+      _startNote = 'Starting the backend automatically…';
     });
     final opened = await openTermux();
     if (!opened) {
@@ -132,11 +142,16 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           child: Column(mainAxisSize: MainAxisSize.min, children: [
             const Icon(Icons.power_settings_new, size: 64),
             const SizedBox(height: 12),
-            const Text('Backend is not running',
-                style: TextStyle(fontSize: 18), textAlign: TextAlign.center),
+            Text(_starting ? 'Starting the backend…' : 'Backend is not running',
+                style: const TextStyle(fontSize: 18), textAlign: TextAlign.center),
             const SizedBox(height: 6),
-            const Text('Tap below: Termux opens for a moment and starts it.',
-                textAlign: TextAlign.center, style: TextStyle(color: Colors.grey)),
+            Text(
+              _starting
+                  ? 'Termux is opening for a moment to start it — no action needed.'
+                  : 'Automatic start didn\'t work this time. Tap below to retry.',
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: Colors.grey),
+            ),
             const SizedBox(height: 16),
             FilledButton.icon(
               onPressed: _starting ? null : _startBackend,
@@ -488,10 +503,21 @@ class _ProjectPageState extends State<ProjectPage> {
   /// Shows the render's progress. The backend watches Kaggle and imports the
   /// clips itself, so this is only a display: closing the app is fine.
   /// Time shown is real time since the render started (from the backend).
+  ///
+  /// IMPORTANT: this must stay read-only (status checks only). The backend's
+  /// own watcher thread (main.py `_start_watcher`) is the one and only thing
+  /// that calls kaggle/fetch — it polls Kaggle itself every 60s and imports
+  /// clips the moment the kernel completes, even if the app is closed. If
+  /// this loop also calls fetch the instant it sees "complete", two fetches
+  /// race against the same Kaggle kernel output at once, which is what was
+  /// causing clips to sometimes come back missing or the import to fail.
+  /// We only step in as a fallback if the backend watcher seems stuck.
   Future<void> _pollKaggleStatus() async {
     if (_polling) return;
     _polling = true;
     int failures = 0;
+    int completeStreak = 0;
+    bool fallbackFetchTried = false;
     try {
       for (int i = 0; i < 12 * 120 && mounted; i++) {   // up to 12 h
         if (i > 0) await Future.delayed(const Duration(seconds: 30));
@@ -522,9 +548,22 @@ class _ProjectPageState extends State<ProjectPage> {
             await _refresh();
             return;
           } else if (status == 'complete') {
+            completeStreak++;
             setState(() => _kaggleStatus = 'complete');
-            await _kaggleFetch();
-            return;
+            if (completeStreak <= 2) {
+              // Give the backend's own watcher (polls every 60s) a couple of
+              // our 30s cycles to import the clips on its own first.
+              _setLog('🎬 Kaggle render finished — importing clips…',
+                  busy: false);
+            } else if (!fallbackFetchTried) {
+              // Backend watcher hasn't picked it up after ~60-90s. Fetch
+              // ourselves once, as a fallback, not a race.
+              fallbackFetchTried = true;
+              _setLog('Importing clips myself (backend watcher was slow)…',
+                  busy: true);
+              await _kaggleFetch();
+              return;
+            }
           } else if (status == 'error' || status == 'cancelAcknowledged') {
             setState(() => _kaggleStatus = 'error');
             final detail = d['detail'];
@@ -534,6 +573,7 @@ class _ProjectPageState extends State<ProjectPage> {
                 busy: false);
             return;
           } else {
+            completeStreak = 0;
             setState(() {
               _kaggleStatus = status;
               _log = status == 'running'
