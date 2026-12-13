@@ -18,6 +18,9 @@ class AppSettings {
   bool scriptEngineChosen = false; // the user picked one themselves
   String? geminiKey;
   String geminiModel = 'gemini-flash-latest';
+  /// Kaggle video model: 'fast' (LTX-Video 2B distilled) or 'quality'
+  /// (CogVideoX-5B, about 10 min per scene).
+  String videoModel = 'fast';
 
   bool get hasKaggle =>
       (kaggleUsername ?? '').isNotEmpty && (kaggleKey ?? '').isNotEmpty;
@@ -49,6 +52,7 @@ class AppSettings {
         s.scriptEngine = s.scriptEngineChosen ? ((d['script_engine'] as String?) ?? 'gemini') : 'gemini';
         s.geminiKey = d['gemini_key'] as String?;
         s.geminiModel = (d['gemini_model'] as String?) ?? 'gemini-flash-latest';
+        s.videoModel = (d['video_model'] as String?) ?? 'fast';
       }
     } catch (_) {}
     _cached = s;
@@ -67,6 +71,7 @@ class AppSettings {
       'script_engine_chosen': scriptEngineChosen,
       'gemini_key': geminiKey,
       'gemini_model': geminiModel,
+      'video_model': videoModel,
     }));
     _cached = this;
   }

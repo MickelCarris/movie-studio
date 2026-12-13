@@ -154,7 +154,9 @@ class Kaggle {
   /// Pushes the render notebook (job embedded) and starts it on a free GPU.
   /// Returns "username/slug".
   Future<String> startRender(String pid, Map<String, dynamic> project) async {
+    final settings = await AppSettings.load();
     final job = {
+      'video_model': settings.videoModel,
       'project_id': pid,
       'title': project['title'],
       'language': project['language'] ?? 'en',

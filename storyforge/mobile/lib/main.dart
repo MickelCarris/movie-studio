@@ -1054,7 +1054,7 @@ class _ProjectPageState extends State<ProjectPage> {
           title: 'Video on Kaggle (free GPU)',
           subtitle: clips > 0
               ? '✅ $clips/$total clips'
-              : 'CogVideoX-5B renders each scene on Kaggle\'s free GPU',
+              : 'Each scene is rendered on Kaggle\'s free GPU (model: gear icon)',
           done: clips >= total && total > 0,
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             FilledButton.icon(

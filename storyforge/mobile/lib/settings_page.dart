@@ -256,6 +256,35 @@ class _SettingsPageState extends State<SettingsPage> with WidgetsBindingObserver
                 ),
               ]),
               if (_kaggleNote.isNotEmpty) Text(_kaggleNote),
+              const SizedBox(height: 16),
+              Text('Video model on Kaggle', style: Theme.of(context).textTheme.titleSmall),
+              RadioListTile<String>(
+                value: 'fast',
+                groupValue: s.videoModel,
+                onChanged: (v) async {
+                  s.videoModel = v ?? 'fast';
+                  await s.save();
+                  setState(() {});
+                },
+                title: const Text('Fast (default) — LTX-Video'),
+                subtitle: const Text('About a minute per scene once Kaggle starts. '
+                    'If it fails for a scene, the slow model makes that scene instead.'),
+              ),
+              RadioListTile<String>(
+                value: 'quality',
+                groupValue: s.videoModel,
+                onChanged: (v) async {
+                  s.videoModel = v ?? 'quality';
+                  await s.save();
+                  setState(() {});
+                },
+                title: const Text('Best quality — CogVideoX (slow)'),
+                subtitle: const Text('About 10 minutes per scene.'),
+              ),
+              const Text(
+                'Neither changes how long Kaggle\'s waiting line ("Queued") takes.',
+                style: TextStyle(fontSize: 12, color: Colors.grey),
+              ),
               const Divider(height: 32),
               Text('AI script writer', style: Theme.of(context).textTheme.titleMedium),
               const SizedBox(height: 4),
