@@ -113,10 +113,20 @@ Future<(String dir, String family, String file)?> _fontsFor(String text) async {
   await dir.create(recursive: true);
   final dest = File('${dir.path}/$file');
   if (!await dest.exists()) await File('/system/fonts/$file').copy(dest.path);
+  // Latin letters (e.g. an English name above a Tamil line) as fallback.
+  final latin = pick((n) => n == 'Roboto-Regular.ttf');
+  if (latin != null && latin != file && !await File('${dir.path}/$latin').exists()) {
+    await File('/system/fonts/$latin').copy('${dir.path}/$latin');
+  }
   // "NotoSansTamil-Regular.otf" -> "Noto Sans Tamil"
   final stem = file.split('-').first.split('.').first;
   final family = stem.replaceAllMapped(RegExp(r'(?<=[a-z])(?=[A-Z])'), (_) => ' ');
   return (dir.path, family, dest.path);
+}
+
+String _speakerPrefix(Map scene) {
+  final who = (scene['character'] ?? '').toString().trim();
+  return who.isEmpty ? '' : '$who: ';
 }
 
 String _videoCodec = 'libx264';
@@ -143,14 +153,19 @@ Future<void> _processShot({
       'pad=$w:$h:(ow-iw)/2:(oh-ih)/2,fps=24,format=yuv420p';
 
   final text = _cleanText(scene['narration']?.toString());
+  // Who is speaking: shown as a name label above the line, so viewers never
+  // have to remember who is who (AI video can't write a readable badge).
+  final speaker = (scene['character'] ?? '').toString().trim();
   String? subsVf;
   String? drawVf;
   if (text.isNotEmpty) {
-    final fonts = await _fontsFor(text);
+    final fonts = await _fontsFor('$speaker $text');
     final srt = File('${out.path}.srt');
-    await srt.writeAsString('1\n${_srtTime(0)} --> ${_srtTime(duration)}\n${_wrapLines(text)}\n');
+    final label = speaker.isEmpty ? '' : '<font color="#FFD54F">$speaker</font>\n';
+    await srt.writeAsString(
+        '1\n${_srtTime(0)} --> ${_srtTime(duration)}\n$label${_wrapLines(text)}\n');
     final txt = File('${out.path}.txt');
-    await txt.writeAsString(_wrapLines(text));
+    await txt.writeAsString(_wrapLines(speaker.isEmpty ? text : '$speaker: $text'));
     if (fonts != null) {
       final (dir, family, file) = fonts;
       subsVf = "subtitles=filename='${srt.path}':fontsdir='$dir'"
@@ -270,7 +285,7 @@ Future<File> assembleFilm(String pid, {void Function(String note)? onProgress}) 
     final d = await mediaDuration(shots[i].path) ??
         ((scenes[i]['duration_seconds'] ?? 5) as num).toDouble();
     buf.write('${i + 1}\n${_srtTime(t)} --> ${_srtTime(t + d)}\n'
-        '${_wrapLines(_cleanText(scenes[i]['narration']?.toString()), maxLines: 99)}\n\n');
+        '${_speakerPrefix(scenes[i])}${_wrapLines(_cleanText(scenes[i]['narration']?.toString()), maxLines: 99)}\n\n');
     t += d;
   }
   await File('${folder.path}/subtitles/subtitles.srt').writeAsString(buf.toString());
