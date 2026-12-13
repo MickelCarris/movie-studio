@@ -22,6 +22,12 @@ dependencies:
   # xfade/acrossfade and amix are all actually available -- a smaller
   # variant could silently be missing one of those filters.
   ffmpeg_kit_flutter_new: ^4.6.2
+  # Stage 4 of removing the Termux dependency: voice, via Android's own
+  # built-in text-to-speech system (no Microsoft Edge TTS, no server, no
+  # network, no Termux). Lets the user pick ANY TTS engine installed on
+  # their phone -- Google's, or a dedicated one like Hear2Read for Tamil --
+  # from inside the app.
+  flutter_tts: ^4.2.5
 
 flutter:
   uses-material-design: true

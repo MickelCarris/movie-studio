@@ -10,6 +10,7 @@ import 'backend.dart';
 import 'config.dart';
 import 'ffmpeg_probe.dart';
 import 'local_planner.dart';
+import 'local_tts_probe_screen.dart';
 
 const _ytAudioLibrary = 'https://studio.youtube.com/channel/UC/music';
 
@@ -315,6 +316,13 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               icon: const Icon(Icons.record_voice_over_outlined),
               tooltip: 'Test on-device scene/character/voice planner (no Termux, no backend)',
               onPressed: () => _runLocalPlannerProbeDialog(context),
+            ),
+            IconButton(
+              icon: const Icon(Icons.volume_up_outlined),
+              tooltip: 'Test on-device voice (Android TTS, no Termux, no backend)',
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute(builder: (_) => const LocalTtsProbeScreen()),
+              ),
             ),
             IconButton(icon: const Icon(Icons.refresh), onPressed: _load),
           ],
