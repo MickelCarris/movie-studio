@@ -28,6 +28,17 @@ jobs:
           channel: stable
           cache: true
 
+      # Same signing key for every build, so a new APK installs OVER the old
+      # one and keeps the user's films. CI machines are fresh each time, so
+      # without this each build gets a new random debug key and Android
+      # refuses the update ("package conflicts") unless the app is
+      # uninstalled first -- which deletes everything in it.
+      - name: Keep the same debug signing key
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: storyforge-debug-keystore-v1
+
       - name: Bootstrap Android project
         working-directory: storyforge/mobile
         run: |
