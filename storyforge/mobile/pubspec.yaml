@@ -16,6 +16,12 @@ dependencies:
   share_plus: ^9.0.0
   url_launcher: ^6.3.0
   android_intent_plus: ^5.0.0
+  # Stage 1 of removing the Termux dependency: FFmpeg bundled as a native
+  # library inside the app itself (no separate app, no subprocess to
+  # Termux). Full-GPL variant so libass (subtitles), drawtext (titles),
+  # xfade/acrossfade and amix are all actually available -- a smaller
+  # variant could silently be missing one of those filters.
+  ffmpeg_kit_flutter_new: ^4.6.2
 
 flutter:
   uses-material-design: true

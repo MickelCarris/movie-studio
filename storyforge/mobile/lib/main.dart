@@ -8,6 +8,7 @@ import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'backend.dart';
 import 'config.dart';
+import 'ffmpeg_probe.dart';
 
 const _ytAudioLibrary = 'https://studio.youtube.com/channel/UC/music';
 
@@ -170,6 +171,69 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         ),
       );
 
+  /// Stage 1 of removing Termux: proves FFmpeg (bundled in the APK, no
+  /// Termux, no subprocess) can actually burn subtitles + a title + mix two
+  /// audio tracks -- the exact filters the real render pipeline needs.
+  /// Independent of every other screen, so it can't break anything that
+  /// currently works through Termux.
+  Future<void> _runFfmpegProbeDialog(BuildContext context) async {
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => const AlertDialog(
+        content: Row(children: [
+          CircularProgressIndicator(),
+          SizedBox(width: 16),
+          Expanded(child: Text('Running FFmpeg on-device (no Termux)…')),
+        ]),
+      ),
+    );
+    FfmpegProbeResult result;
+    try {
+      result = await runFfmpegProbe();
+    } catch (e) {
+      result = FfmpegProbeResult(false, 'Exception: $e', null);
+    }
+    if (!context.mounted) return;
+    Navigator.of(context, rootNavigator: true).pop(); // close progress dialog
+    final tailLog = result.log.length > 1200
+        ? '…${result.log.substring(result.log.length - 1200)}'
+        : result.log;
+    showDialog(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: Text(result.success
+            ? '✅ On-device FFmpeg works'
+            : '❌ On-device FFmpeg failed'),
+        content: SingleChildScrollView(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(result.success
+                ? 'Subtitles + title + music mixing all ran with no Termux. '
+                  'File: ${result.outputPath}'
+                : 'This is the first thing to fix before anything else in the '
+                  'no-Termux plan. Log below:'),
+            const SizedBox(height: 10),
+            Text(tailLog, style: const TextStyle(fontSize: 11, fontFamily: 'monospace')),
+          ]),
+        ),
+        actions: [
+          if (result.success && result.outputPath != null)
+            TextButton(
+              onPressed: () {
+                Share.shareXFiles([XFile(result.outputPath!)],
+                    text: 'StoryForge on-device FFmpeg probe output');
+              },
+              child: const Text('Share result video'),
+            ),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
+    );
+  }
+
   Future<void> _newProject() async {
     final result = await Navigator.push<bool>(
       context,
@@ -183,6 +247,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         appBar: AppBar(
           title: const Text('StoryForge AI 🎬'),
           actions: [
+            IconButton(
+              icon: const Icon(Icons.science_outlined),
+              tooltip: 'Test on-device FFmpeg (no Termux)',
+              onPressed: () => _runFfmpegProbeDialog(context),
+            ),
             IconButton(icon: const Icon(Icons.refresh), onPressed: _load),
           ],
         ),

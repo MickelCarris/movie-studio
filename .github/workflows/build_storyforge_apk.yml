@@ -38,6 +38,23 @@ jobs:
           sed -i "s/compileSdkVersion 34/compileSdkVersion 35/" android/app/build.gradle || true
           # Fix Kotlin plugin in settings.gradle
           sed -i "s/org.jetbrains.kotlin.android.*$/org.jetbrains.kotlin.android\" version \"1.9.24\" apply false/" android/settings.gradle || true
+          # ffmpeg_kit_flutter_new needs API 24+. flutter create's template
+          # normally points minSdk at `flutter.minSdkVersion` (currently 21
+          # for this Flutter version) -- regex instead of a fixed sed match
+          # since we don't know which exact form this template version uses.
+          python3 - <<'PY'
+          import re, pathlib
+          p = pathlib.Path("android/app/build.gradle")
+          text = p.read_text()
+          text, n = re.subn(r'minSdk(Version)?\s*=?\s*flutter\.minSdkVersion', 'minSdk = 24', text)
+          if n == 0:
+              def bump(m):
+                  return m.group(1) + str(max(int(m.group(2)), 24))
+              text, n = re.subn(r'(minSdk(?:Version)?\s*=?\s*)(\d+)', bump, text)
+          p.write_text(text)
+          print(f"minSdk patch applied ({n} match(es))")
+          assert n > 0, "could not find a minSdk line to patch in build.gradle"
+          PY
           # Android 11+ package visibility: let the app open Termux and https links
           sed -i 's#</manifest>#    <queries>\n        <package android:name="com.termux" />\n        <intent>\n            <action android:name="android.intent.action.VIEW" />\n            <data android:scheme="https" />\n        </intent>\n    </queries>\n</manifest>#' android/app/src/main/AndroidManifest.xml
           grep -q 'com.termux' android/app/src/main/AndroidManifest.xml
