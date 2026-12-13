@@ -37,10 +37,40 @@ jobs:
           # `cp -r dir ./android` nests it as android/android once android/ exists.
           mkdir -p android
           cp -r --update=none /tmp/sf_scaffold/android/. android/
-          # Fix Kotlin version
-          sed -i "s/ext.kotlin_version = .*/ext.kotlin_version = '1.9.24'/" android/build.gradle || true
-          # Fix Kotlin plugin in settings.gradle
-          sed -i "s/org.jetbrains.kotlin.android.*$/org.jetbrains.kotlin.android\" version \"1.9.24\" apply false/" android/settings.gradle || true
+          # Kotlin version: same silent-no-op risk as compileSdk/minSdk below
+          # bit us here too. The 2026-12-13 flutter_tts build failed with
+          # "Class 'kotlin.Unit' was compiled with an incompatible version of
+          # Kotlin... compiler version 1.9.0 can read versions up to 2.0.0" --
+          # meaning the "1.9.24" this sed asked for was never actually applied
+          # (same literal-match problem), the real compiler stayed near
+          # Flutter's template default (~1.9.0), and a transitive dependency
+          # (flutter_tts, pulling in kotlin-stdlib 2.2.20) needs a compiler new
+          # enough to read that. Use a regex, matching whatever the Kotlin
+          # version is actually assigned as, and bump it to 2.2.20 -- the exact
+          # stdlib version seen in the failure, so there's no version skew left
+          # to guess about. Fail loudly if neither file has a match, instead of
+          # silently building with the wrong Kotlin version again.
+          python3 - <<'PY'
+          import re, pathlib
+
+          build_gradle = pathlib.Path("android/build.gradle")
+          text = build_gradle.read_text()
+          text, n = re.subn(
+              r"(ext\.kotlin_version\s*=\s*)['\"][^'\"]*['\"]",
+              r"\g<1>'2.2.20'", text)
+          print(f"build.gradle ext.kotlin_version patch applied ({n} match(es))")
+          build_gradle.write_text(text)
+
+          settings_gradle = pathlib.Path("android/settings.gradle")
+          text = settings_gradle.read_text()
+          text, n2 = re.subn(
+              r'("org\.jetbrains\.kotlin\.android"\s*version\s*)"[^"]*"',
+              r'\g<1>"2.2.20"', text)
+          print(f"settings.gradle kotlin plugin patch applied ({n2} match(es))")
+          settings_gradle.write_text(text)
+
+          assert n > 0 or n2 > 0, "could not find a Kotlin version line to patch in either file"
+          PY
           # compileSdk/minSdk: flutter create's template may reference
           # `flutter.compileSdkVersion`/`flutter.minSdkVersion` (a Flutter-SDK-
           # defined default) rather than a literal number -- a plain sed match
