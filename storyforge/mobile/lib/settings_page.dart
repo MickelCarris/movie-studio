@@ -134,7 +134,11 @@ class _SettingsPageState extends State<SettingsPage> with WidgetsBindingObserver
       await Kaggle(s.kaggleUsername!, s.kaggleKey!).checkAccount();
       setState(() => _kaggleNote = '✅ Kaggle account works (${s.kaggleUsername}).');
     } catch (e) {
-      setState(() => _kaggleNote = '❌ $e');
+      // Saved either way; only a refused account means the details are wrong.
+      final refused = e.toString().contains('refused the account');
+      setState(() => _kaggleNote = refused
+          ? '❌ $e'
+          : '⚠️ Saved, but the check didn\'t get through ($e). Renders may still work — try one.');
     } finally {
       if (mounted) setState(() => _checking = false);
     }

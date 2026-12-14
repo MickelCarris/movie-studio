@@ -72,7 +72,7 @@ class Kaggle {
     }
     if (r.statusCode >= 400 || (code is int && code >= 400)) {
       final msg = (d['message'] ?? r.body).toString();
-      throw KaggleError('Kaggle error ${r.statusCode}: '
+      throw KaggleError('Kaggle error ${r.statusCode} ($method): '
           '${msg.length > 300 ? msg.substring(0, 300) : msg}');
     }
     return d;
@@ -80,13 +80,30 @@ class Kaggle {
 
   /// Cheap call that only succeeds with a valid username + key.
   Future<void> checkAccount() async {
-    await _call('ListKernels', {'user': username, 'pageSize': 1});
+    await _listKernels(pageSize: 1);
   }
+
+  /// The same request the official kaggle CLI sends for `kernels list
+  /// --mine` (it fills in every filter; leaving them out made Kaggle answer
+  /// with error 499).
+  Future<Map<String, dynamic>> _listKernels({String search = '', int pageSize = 20}) => _call('ListKernels', {
+        'group': 'PROFILE',
+        'user': username,
+        'language': 'all',
+        'kernelType': 'all',
+        'outputType': 'all',
+        'sortBy': 'DATE_RUN',
+        'dataset': '',
+        'competition': '',
+        'parentKernel': '',
+        'search': search,
+        'pageSize': pageSize,
+      });
 
   /// The user's StoryForge render notebooks on Kaggle (for recovering
   /// films after the app was reinstalled). Newest first, as Kaggle lists.
   Future<List<({String ref, String title})>> listRenders() async {
-    final d = await _call('ListKernels', {'user': username, 'search': 'StoryForge Render', 'pageSize': 100});
+    final d = await _listKernels(search: 'StoryForge Render', pageSize: 100);
     final out = <({String ref, String title})>[];
     for (final k in ((d['kernels'] as List?) ?? const []).cast<Map>()) {
       final title = (k['title'] ?? '').toString();
