@@ -379,7 +379,7 @@ class _SettingsPageState extends State<SettingsPage> with WidgetsBindingObserver
                       ? s.voiceByLanguage[_lang]
                       : null,
                   isExpanded: true,
-                  decoration: const InputDecoration(labelText: 'Voice'),
+                  decoration: const InputDecoration(labelText: 'Narrator voice'),
                   items: [
                     const DropdownMenuItem<String?>(value: null, child: Text('Automatic')),
                     ..._voices.map((v) => DropdownMenuItem<String?>(
@@ -393,6 +393,50 @@ class _SettingsPageState extends State<SettingsPage> with WidgetsBindingObserver
                     _setVoice(v);
                   },
                 ),
+              if (_voices.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                const Text(
+                  'Male or female? Android doesn\'t tell the app, so listen to each voice and mark '
+                  'it. Then men get male voices and women get female voices.',
+                  style: TextStyle(fontSize: 12, color: Colors.grey),
+                ),
+                ..._voices.map((v) => Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: Row(children: [
+                        IconButton(
+                          icon: const Icon(Icons.play_circle_outline),
+                          tooltip: 'Listen',
+                          onPressed: () async {
+                            await _tts.useVoice(v);
+                            await _tts.speak(sampleTextByLanguage[_lang] ?? 'Hello');
+                          },
+                        ),
+                        Expanded(
+                          child: Text(v.name, style: const TextStyle(fontSize: 12),
+                              overflow: TextOverflow.ellipsis),
+                        ),
+                        SegmentedButton<String>(
+                          showSelectedIcon: false,
+                          emptySelectionAllowed: true,
+                          style: const ButtonStyle(visualDensity: VisualDensity.compact),
+                          segments: const [
+                            ButtonSegment(value: 'male', label: Text('M')),
+                            ButtonSegment(value: 'female', label: Text('F')),
+                          ],
+                          selected: {if (s.voiceGender[v.name] != null) s.voiceGender[v.name]!},
+                          onSelectionChanged: (sel) async {
+                            if (sel.isEmpty) {
+                              s.voiceGender.remove(v.name);
+                            } else {
+                              s.voiceGender[v.name] = sel.first;
+                            }
+                            await s.save();
+                            setState(() {});
+                          },
+                        ),
+                      ]),
+                    )),
+              ],
               if (_voiceNote.isNotEmpty) ...[
                 const SizedBox(height: 8),
                 Text(_voiceNote, style: const TextStyle(color: Colors.orange)),

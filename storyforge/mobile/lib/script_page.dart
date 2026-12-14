@@ -6,7 +6,10 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 
+import 'core/app_settings.dart';
 import 'core/project_store.dart';
+import 'core/voice.dart';
+import 'local_tts.dart';
 import 'core/screenplay.dart';
 import 'core/script_writer.dart';
 
@@ -22,6 +25,8 @@ class _ScriptPageState extends State<ScriptPage> {
   Map<String, dynamic>? _sp;
   bool _dirty = false;
   String? _folder;
+  List<PhoneVoice> _voices = [];
+  final LocalTts _tts = LocalTts();
 
   @override
   void initState() {
@@ -32,6 +37,12 @@ class _ScriptPageState extends State<ScriptPage> {
   Future<void> _load() async {
     final d = await ProjectStore.load(widget.pid);
     _folder = (await ProjectStore.folder(widget.pid)).path;
+    if (_voices.isEmpty) {
+      final lang = (d['voice_language'] ?? d['language'] ?? 'en').toString();
+      final s = await AppSettings.load();
+      if (s.ttsEngine != null) await _tts.useEngine(s.ttsEngine!);
+      _voices = await SceneVoiceMaker().voicesFor(lang);
+    }
     var sp = d['screenplay'];
     if (sp is! Map) {
       sp = quickScreenplay((d['story'] ?? '').toString(), (d['language'] ?? 'en').toString());
@@ -107,6 +118,9 @@ class _ScriptPageState extends State<ScriptPage> {
     var kind = (c['kind'] ?? 'human').toString();
     if (!['human', 'animal', 'bird', 'other'].contains(kind)) kind = 'human';
     var humanlike = c['humanlike'] != false;
+    String? voiceName = c['voice_name']?.toString();
+    if (!_voices.any((v) => v.name == voiceName)) voiceName = null;
+    final genders = (await AppSettings.load()).voiceGender;
     var gender = (c['gender'] ?? 'unknown').toString();
     if (!['male', 'female', 'unknown'].contains(gender)) gender = 'unknown';
     final ok = await showDialog<bool>(
@@ -129,7 +143,7 @@ class _ScriptPageState extends State<ScriptPage> {
               ),
               DropdownButtonFormField<String>(
                 value: gender,
-                decoration: const InputDecoration(labelText: 'Voice'),
+                decoration: const InputDecoration(labelText: 'Gender'),
                 items: const [
                   DropdownMenuItem(value: 'male', child: Text('Male')),
                   DropdownMenuItem(value: 'female', child: Text('Female')),
@@ -137,6 +151,43 @@ class _ScriptPageState extends State<ScriptPage> {
                 ],
                 onChanged: (v) => setD(() => gender = v ?? gender),
               ),
+              if (_voices.isNotEmpty)
+                Row(children: [
+                  Expanded(
+                    child: DropdownButtonFormField<String?>(
+                      value: voiceName,
+                      isExpanded: true,
+                      decoration: const InputDecoration(labelText: 'Phone voice'),
+                      items: [
+                        const DropdownMenuItem<String?>(value: null, child: Text('Automatic')),
+                        ..._voices.map((v) => DropdownMenuItem<String?>(
+                              value: v.name,
+                              child: Text('${v.name}'
+                                  '${genders[v.name] == 'male' ? ' (M)' : genders[v.name] == 'female' ? ' (F)' : ''}'),
+                            )),
+                      ],
+                      onChanged: (v) => setD(() => voiceName = v),
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.play_circle_outline),
+                    tooltip: 'Listen',
+                    onPressed: () async {
+                      PhoneVoice? v;
+                      for (final x in _voices) {
+                        if (x.name == voiceName) v = x;
+                      }
+                      v ??= _voices.first;
+                      await _tts.useVoice(TtsVoiceInfo(v.name, v.locale));
+                      await _tts.speak(sampleTextByLanguage[v.locale.split('-').first] ?? 'Hello',
+                          pitch: gender == 'male' && genders[v.name] != 'male'
+                              ? 0.72
+                              : gender == 'female' && genders[v.name] == 'male'
+                                  ? 1.25
+                                  : 1.0);
+                    },
+                  ),
+                ]),
               if (kind == 'animal' || kind == 'bird')
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
@@ -162,6 +213,7 @@ class _ScriptPageState extends State<ScriptPage> {
     setState(() {
       c['kind'] = kind;
       c['humanlike'] = humanlike;
+      c['voice_name'] = voiceName;
       c['gender'] = gender;
       c['species'] = species.text.trim();
       c['name_en'] = nameEn.text.trim();

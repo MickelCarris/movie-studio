@@ -446,7 +446,12 @@ double _rateFor(String kind, String size, String age) {
       'appearance': appearance.isEmpty ? defaultAppearance(detected, gender) : appearance,
       'personality': _str(raw['personality']),
       'humanlike': raw['humanlike'] is bool ? raw['humanlike'] : true,
+      // A phone voice the user picked for this character (script page).
+      'voice_name': _str(raw['voice_name']).isEmpty ? null : _str(raw['voice_name']),
       'pitch_factor': _pitchFor(kind, size, gender, age),
+      // Pitch from kind/size/age only; the male/female part depends on
+      // which phone voice the character gets (voice.dart).
+      'kind_pitch': _pitchFor(kind, size, 'unknown', age),
       // filled in below: the prompt for this character's reference picture
       'rate_factor': _rateFor(kind, size, age),
     };

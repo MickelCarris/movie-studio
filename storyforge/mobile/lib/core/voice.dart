@@ -159,24 +159,57 @@ class SceneVoiceMaker {
 
     final byCharacter = <String, (PhoneVoice?, double rate, double pitch)>{};
     final characters = ((data['characters'] as List?) ?? const []).cast<Map>();
-    final others = voices.where((v) => v.name != chosen?.name).toList();
+    String? tag(PhoneVoice? v) => v == null ? null : s.voiceGender[v.name];
+    final used = <String, int>{};
     for (var i = 0; i < characters.length; i++) {
       final c = characters[i];
       final g = c['gender']?.toString();
       final gender = (g == 'male' || g == 'female')
           ? g!
           : guessGender(c['role'] as String?) ?? (i.isEven ? 'female' : 'male');
-      // First character: the chosen voice; the next ones: other installed
-      // voices for this language, when the phone has them.
-      final v = i == 0 || others.isEmpty ? chosen : others[(i - 1) % others.length];
-      final basePitch = gender == 'male' ? 0.85 : 1.1;
-      // Screenplay characters carry their own voice (deeper for a tiger,
-      // higher and quicker for a squirrel or a bird, older = slower).
-      final pf = c['pitch_factor'], rf = c['rate_factor'];
+
+      // 1) the voice picked for this character on the script page;
+      // 2) else a phone voice marked with the character's gender in
+      //    Settings, least used first (so two men get different voices);
+      // 3) else any voice not used yet, else the narrator voice.
+      PhoneVoice? v;
+      final picked = c['voice_name']?.toString();
+      for (final x in voices) {
+        if (x.name == picked) v = x;
+      }
+      if (v == null) {
+        final sameGender = voices.where((x) => tag(x) == gender).toList();
+        final pool = sameGender.isNotEmpty
+            ? sameGender
+            : voices.where((x) => tag(x) == null || tag(x) == gender).toList();
+        if (pool.isNotEmpty) {
+          pool.sort((a, b) => (used[a.name] ?? 0).compareTo(used[b.name] ?? 0));
+          v = pool.first;
+        } else {
+          v = chosen;
+        }
+      }
+      if (v != null) used[v.name] = (used[v.name] ?? 0) + 1;
+
+      // Male/female through pitch only when the voice itself isn't of that
+      // gender: a woman's voice pitched well down for a man, and up for a
+      // woman's part read by a man's voice.
+      final vt = tag(v);
+      final genderPitch = vt == gender
+          ? 1.0
+          : gender == 'male'
+              ? 0.72
+              : 1.25;
+      final kp = c['kind_pitch'], pf = c['pitch_factor'], rf = c['rate_factor'];
+      final pitch = kp is num
+          ? kp.toDouble() * genderPitch
+          : pf is num
+              ? pf.toDouble() * (gender == 'male' && vt != 'male' ? 0.85 : 1.0)
+              : (gender == 'male' ? 0.72 : 1.1) * _pitchFrom(c['voice_pitch'] as String?);
       byCharacter[c['name'].toString()] = (
         v,
         rf is num ? rf.toDouble() : _rateFrom(c['voice_rate'] as String?),
-        pf is num ? pf.toDouble() : basePitch * _pitchFrom(c['voice_pitch'] as String?),
+        pitch,
       );
     }
 

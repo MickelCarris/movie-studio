@@ -21,6 +21,9 @@ class AppSettings {
   /// Kaggle video model: 'fast' (LTX-Video 2B distilled) or 'quality'
   /// (CogVideoX-5B, about 10 min per scene).
   String videoModel = 'fast';
+  /// Which phone voices are male / female (Android doesn't say; the user
+  /// marks them in Settings after listening). voice name -> 'male'|'female'.
+  Map<String, String> voiceGender = {};
 
   bool get hasKaggle =>
       (kaggleUsername ?? '').isNotEmpty && (kaggleKey ?? '').isNotEmpty;
@@ -53,6 +56,7 @@ class AppSettings {
         s.geminiKey = d['gemini_key'] as String?;
         s.geminiModel = (d['gemini_model'] as String?) ?? 'gemini-flash-latest';
         s.videoModel = (d['video_model'] as String?) ?? 'fast';
+        s.voiceGender = Map<String, String>.from((d['voice_gender'] as Map?) ?? {});
       }
     } catch (_) {}
     _cached = s;
@@ -72,6 +76,7 @@ class AppSettings {
       'gemini_key': geminiKey,
       'gemini_model': geminiModel,
       'video_model': videoModel,
+      'voice_gender': voiceGender,
     }));
     _cached = this;
   }
