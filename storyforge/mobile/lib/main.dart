@@ -693,22 +693,70 @@ class _ProjectPageState extends State<ProjectPage> {
           'tap "Load kaggle.json" or type your Kaggle username and API key.');
       return;
     }
-    _setLog('Sending the scenes to Kaggle…', busy: true);
+    // Lip sync and AI music go into the same Kaggle job, so the film waits
+    // in Kaggle's queue only once. Lip sync needs the voice: make it first.
+    final notes = <String>[];
+    var lip = <Map<String, dynamic>>[];
+    if (_lipOn) {
+      try {
+        var talking = await LipSync.voicedTalkingScenes(_pid);
+        final speaking = _scenes.where((s) => s['character'] != null).length;
+        if (talking.length < speaking) {
+          await _generateVoice();
+          talking = await LipSync.voicedTalkingScenes(_pid);
+        }
+        _setLog('Preparing the voices for lip sync…', busy: true);
+        lip = await LipSync.voicePayload(_pid, talking);
+      } catch (e) {
+        notes.add('⚠️ Without lip sync: $e');
+        lip = [];
+      }
+    }
+    // AI music already made for this script is kept; otherwise it's made in the same job.
+    final music = (_musicMode == 'ai' && _musicState != 'done')
+        ? musicTracksFor(_scenes)
+        : <Map<String, dynamic>>[];
+    _setLog('Sending the film job to Kaggle…', busy: true);
     try {
       final kaggle = await Kaggle.fromSettings();
-      final ref = await kaggle.startRender(_pid, _data!);
+      final ref = await kaggle.startRender(_pid, (await ProjectStore.load(_pid)),
+          lipsync: lip, musicTracks: music);
       final d = await ProjectStore.load(_pid);
+      final now = DateTime.now().millisecondsSinceEpoch;
       d['kaggle_kernel_ref'] = ref;
-      d['kaggle_started_at'] = DateTime.now().millisecondsSinceEpoch;
+      d['kaggle_started_at'] = now;
       d['kaggle_state'] = 'queued';
       d['kaggle_fetched'] = false;
       d.remove('kaggle_error');
+      for (final k in ['lipsync_kernel_ref', 'lipsync_state', 'lipsynced', 'lipsync_skipped',
+          'lipsync_error', 'lipsync_errors', 'lipsync_combined', 'lipsync_running_since']) {
+        d.remove(k);
+      }
+      if (lip.isNotEmpty) {
+        d['lipsync_kernel_ref'] = ref;
+        d['lipsync_combined'] = true;
+        d['lipsync_state'] = 'making';
+        d['lipsync_started_at'] = now;
+        d['lipsync_kaggle_state'] = 'queued';
+      }
+      if (music.isNotEmpty) {
+        d['music_kernel_ref'] = ref;
+        d['music_state'] = 'making';
+        d['music_started_at'] = now;
+        d.remove('music_error');
+      }
+      // Nothing left to start separately after the clips arrive.
+      d['auto_music_pending'] = false;
       await ProjectStore.save(_pid, d);
-      _setLog('✅ Kaggle accepted the render ($ref). It takes a while '
-          '(about 10 min per scene). You can close the app — the clips are '
-          'fetched when you open it again.');
+      final parts = ['video', if (lip.isNotEmpty) 'lip sync', if (music.isNotEmpty) 'AI music'];
+      _setLog('✅ Kaggle accepted the film job: ${parts.join(' + ')} in one go. '
+          'It waits once for a free GPU, then takes about 1–2 hours. You can close '
+          'the app — everything is fetched when you open it again.'
+          '${notes.isEmpty ? '' : '\n${notes.join('\n')}'}');
       await _refresh();
       _startPolling();
+      if (_lipState == 'making') _startLipPolling();
+      if (_musicState == 'making') _startMusicPolling();
     } catch (e) {
       _setLog('❌ Render not started: $e');
     }
@@ -911,6 +959,9 @@ class _ProjectPageState extends State<ProjectPage> {
     final d = _data ?? const {};
     int mins(Object? t) => t is int ? DateTime.now().difference(DateTime.fromMillisecondsSinceEpoch(t)).inMinutes : 0;
     final total = mins(d['lipsync_started_at']);
+    if (d['lipsync_combined'] == true && d['kaggle_fetched'] != true) {
+      return '👄 Part of the film job on Kaggle (step 3) — comes back with the video.';
+    }
     switch (d['lipsync_kaggle_state']) {
       case 'running':
         final run = mins(d['lipsync_running_since']);
@@ -1197,13 +1248,13 @@ class _ProjectPageState extends State<ProjectPage> {
           title: 'Video on Kaggle (free GPU)',
           subtitle: clips > 0
               ? '✅ $clips/$total clips'
-              : 'Each scene is rendered on Kaggle\'s free GPU (model: gear icon)',
+              : 'Video, lip sync and AI music in one Kaggle job (free GPU)',
           done: clips >= total && total > 0,
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             FilledButton.icon(
               onPressed: (total == 0 || _busy || rendering) ? null : _startRender,
               icon: const Icon(Icons.rocket_launch),
-              label: Text(_renderState.isEmpty ? 'Start render on Kaggle' : 'Render again on Kaggle'),
+              label: Text(_renderState.isEmpty ? 'Make film on Kaggle' : 'Make film again on Kaggle'),
             ),
             if (_data?['kaggle_kernel_ref'] != null) ...[
               const SizedBox(height: 6),
@@ -1253,10 +1304,12 @@ class _ProjectPageState extends State<ProjectPage> {
           title: 'Background music',
           subtitle: switch (_musicMode) {
             'ai' => _musicState == 'making'
-                ? '🎵 Kaggle is composing music for each mood…'
+                ? (_data?['music_kernel_ref'] == _data?['kaggle_kernel_ref']
+                    ? '🎵 Part of the film job on Kaggle (step 3) — comes with the video.'
+                    : '🎵 Kaggle is composing music for each mood…')
                 : _data?['ai_music'] is Map && (_data!['ai_music'] as Map).isNotEmpty
                     ? '✅ AI music by mood: ${(_data!['ai_music'] as Map).keys.join(', ')}'
-                    : 'AI music by mood (made on Kaggle after the video)',
+                    : 'AI music by mood (made on Kaggle with the video)',
             'file' => d['music_name'] != null ? '✅ Your track: ${d['music_name']}' : 'Your own track',
             _ => 'No music',
           },

@@ -146,6 +146,7 @@ jobs:
           cp ../kaggle/storyforge_script_writer.ipynb assets/storyforge_script_writer.ipynb
           cp ../kaggle/storyforge_music.ipynb assets/storyforge_music.ipynb
           cp ../kaggle/storyforge_lipsync.ipynb assets/storyforge_lipsync.ipynb
+          cp ../kaggle/storyforge_film.ipynb assets/storyforge_film.ipynb
           flutter pub get
 
       - name: Analyze (fails on real errors only)

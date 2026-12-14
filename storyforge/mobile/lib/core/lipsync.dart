@@ -37,17 +37,22 @@ class LipSync {
     return out;
   }
 
-  static Future<String> start(String pid) async {
+  /// Talking scenes whose voice exists (before any clip is rendered): what
+  /// goes into the one-job film render.
+  static Future<List<int>> voicedTalkingScenes(String pid) async {
     final d = await ProjectStore.load(pid);
-    final renderRef = d['kaggle_kernel_ref'] as String?;
-    if (renderRef == null || d['kaggle_fetched'] != true) {
-      throw LipSyncError('Lip sync needs the Kaggle video clips first.');
+    final out = <int>[];
+    for (final s in ((d['scenes'] as List?) ?? const []).cast<Map>()) {
+      final n = s['scene_number'] as int;
+      if (s['character'] == null) continue;
+      if (!await (await ProjectStore.voiceFile(pid, n)).exists()) continue;
+      out.add(n);
     }
-    final scenes = await candidates(pid);
-    if (scenes.isEmpty) {
-      throw LipSyncError('No talking scenes to lip sync. Make the voice first (step 2).');
-    }
-    // Small voice files (AAC 48 kb/s mono) go inside the notebook.
+    return out;
+  }
+
+  /// The voices of [scenes], small enough to go inside the notebook.
+  static Future<List<Map<String, dynamic>>> voicePayload(String pid, List<int> scenes) async {
     final folder = await ProjectStore.folder(pid);
     final payload = <Map<String, dynamic>>[];
     for (final n in scenes) {
@@ -61,6 +66,21 @@ class LipSync {
       payload.add({'scene_number': n, 'voice_b64': base64Encode(await small.readAsBytes())});
       await small.delete();
     }
+    return payload;
+  }
+
+  static Future<String> start(String pid) async {
+    final d = await ProjectStore.load(pid);
+    final renderRef = d['kaggle_kernel_ref'] as String?;
+    if (renderRef == null || d['kaggle_fetched'] != true) {
+      throw LipSyncError('Lip sync needs the Kaggle video clips first.');
+    }
+    final scenes = await candidates(pid);
+    if (scenes.isEmpty) {
+      throw LipSyncError('No talking scenes to lip sync. Make the voice first (step 2).');
+    }
+    // Small voice files (AAC 48 kb/s mono) go inside the notebook.
+    final payload = await voicePayload(pid, scenes);
     final k = await Kaggle.fromSettings();
     final ref = await k.startLipSync(pid, renderRef, payload);
     final fresh = await ProjectStore.load(pid);
@@ -70,6 +90,7 @@ class LipSync {
     fresh['lipsync_kaggle_state'] = 'queued';
     fresh.remove('lipsync_running_since');
     fresh.remove('lipsync_error');
+    fresh.remove('lipsync_combined');
     await ProjectStore.save(pid, fresh);
     return ref;
   }
@@ -96,6 +117,8 @@ class LipSync {
       }
       return null;
     }
+    // Same job as the video: swap clips only after the video clips are in.
+    if (d['lipsync_combined'] == true && d['kaggle_fetched'] != true) return null;
 
     final text = await k.fetchText(ref, 'lipsync.json');
     final manifest = text == null ? <String, dynamic>{} : Map<String, dynamic>.from(jsonDecode(text) as Map);

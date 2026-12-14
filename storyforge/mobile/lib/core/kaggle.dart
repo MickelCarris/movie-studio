@@ -196,7 +196,11 @@ class Kaggle {
 
   /// Pushes the render notebook (job embedded) and starts it on a free GPU.
   /// Returns "username/slug".
-  Future<String> startRender(String pid, Map<String, dynamic> project) async {
+  /// [lipsync] (talking scenes' voices) and [musicTracks] go into the same
+  /// Kaggle job (storyforge_film.ipynb), so the film waits in the queue once.
+  Future<String> startRender(String pid, Map<String, dynamic> project,
+      {List<Map<String, dynamic>> lipsync = const [],
+      List<Map<String, dynamic>> musicTracks = const []}) async {
     final settings = await AppSettings.load();
     final job = {
       'video_model': settings.videoModel,
@@ -209,9 +213,11 @@ class Kaggle {
       },
       'scenes': project['scenes'],
       'characters': project['characters'] ?? [],
+      if (lipsync.isNotEmpty) 'lipsync': {'scenes': lipsync},
+      if (musicTracks.isNotEmpty) 'music': {'tracks': musicTracks},
     };
     return _push(
-      asset: 'assets/storyforge_render.ipynb',
+      asset: 'assets/storyforge_film.ipynb',
       slug: kernelSlugFor(pid),
       title: 'StoryForge Render ${pid.substring(0, 8).toLowerCase()}',
       job: job,
@@ -345,7 +351,11 @@ class Kaggle {
     final files = await _outputs(ref);
     final re = RegExp(r'(?:^|/)scene_(\d+)\.mp4$');
     final imported = <int>[];
-    final wanted = files.where((f) => re.hasMatch((f['fileName'] ?? '').toString())).toList();
+    // Not the lip-synced copies (lipsync/scene_NNN.mp4) of the same job.
+    final wanted = files.where((f) {
+      final name = (f['fileName'] ?? '').toString();
+      return re.hasMatch(name) && !name.contains('lipsync/');
+    }).toList();
     for (var i = 0; i < wanted.length; i++) {
       final f = wanted[i];
       final name = f['fileName'].toString();

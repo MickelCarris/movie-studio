@@ -15,6 +15,20 @@ Future<String?> afterClipsArrived(String pid, List<int> got) async {
   await _fetchCharacterPictures(pid);
   final d = await ProjectStore.load(pid);
   d['kaggle_clips'] = got;
+  if (d['lipsync_combined'] == true && d['lipsync_kernel_ref'] == d['kaggle_kernel_ref']) {
+    // Lip sync ran in the same Kaggle job: its clips are ready to swap in.
+    for (final k in ['lipsynced', 'lipsync_skipped', 'lipsync_error']) {
+      d.remove(k);
+    }
+    d['lipsync_state'] = 'making';
+    d['auto_music_pending'] = false;
+    await ProjectStore.save(pid, d);
+    final folder = await ProjectStore.folder(pid);
+    await for (final f in Directory('${folder.path}/clips').list()) {
+      if (f is File && f.path.contains('/orig_scene_')) await f.delete();
+    }
+    return '👄 Getting the lip-synced scenes from the same Kaggle job…';
+  }
   // New clips: any earlier lip sync belonged to the old ones.
   for (final k in ['lipsync_kernel_ref', 'lipsync_state', 'lipsynced', 'lipsync_skipped', 'lipsync_error']) {
     d.remove(k);
