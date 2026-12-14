@@ -327,11 +327,12 @@ Write a screenplay for this story. Answer with ONE JSON object and nothing else.
 
 Rules:
 1. Keep the story's events, characters and names. Do not add new main characters.
-2. "text" is what the audience HEARS (dialogue or narration). Write it in $lang. Keep each "text" short: one or two sentences, at most 25 words.
+2. TELL THE STORY THROUGH DIALOGUE. Do NOT copy or read out the story's sentences. Write new, natural lines that the characters SAY to each other, so the audience understands what happens from their conversation and actions (show, don't tell). Example: story "The tiger was hungry and saw a goat near the river." -> shots: Tiger: "My stomach is growling... what is that by the river?"; Goat: "Who's there? I can hear someone in the bushes!". A narrator line (speaker null) is allowed only to open the film or bridge time/place, and at most 1 in 5 shots. If the story has only one character, they may talk to themselves or to the audience.
+2b. "text" is the spoken line, in $lang, natural spoken style (not book style). Keep each "text" short: one or two sentences, at most 20 words.
 3. For every character decide "kind": "human", "animal", "bird" or "other" (a talking tiger is still an "animal").
 4. Give every character ONE fixed "appearance" in English that is used in every shot: humans - age, skin tone, hair, face, clothes and colours; animals and birds are ANTHROPOMORPHIC, a mix of the animal and a human like in animated movies: the species' head, fur or feather colours, markings, ears, tail or beak, but standing upright on two legs with a human-like body, hands (wings as hands for birds), human facial expressions, and clothes that fit their role (e.g. a king tiger in a royal robe, a farmer cow in a dhoti and towel). Make different characters look clearly different. Keep each appearance under 35 words.
 5. "name_en" is the character's name in English letters (used on a name badge).
-6. Make 4 to 20 shots in story order. Each shot has exactly one speaker (a character's "name") or null for narration.
+6. Make 6 to 20 shots in story order. Each shot has exactly one speaker (a character's "name") or null for narration. Characters may also be named in "characters_in_shot" when they are seen but not speaking.
 7. "location", "time_of_day", "camera" and "action" are in English and describe what we SEE: the place, the light, the camera shot (wide, medium, close-up, over-the-shoulder, low angle...), and what the characters do (under 30 words). Never put dialogue or on-screen text in "action".
 8. "mood" is one of: calm, happy, sad, action, suspense, surprise. "emotion" is the speaker's facial expression (one English word).
 9. "music" is a short English description of fitting background music (instruments, tempo, feeling).
@@ -373,6 +374,17 @@ Map<String, dynamic>? parseScreenplayJson(String reply) {
 }
 
 // ── Screenplay → the app's characters + scenes (with video prompts) ─────────
+
+/// A character's look without the badge (used for its reference picture).
+String _refDescribe(Map<String, dynamic> c) {
+  final kind = c['kind'] as String;
+  final humanlike = kind != 'human' && kind != 'other' && c['humanlike'] != false;
+  final look = c['appearance'].toString();
+  final base = humanlike && !look.toLowerCase().contains('anthropomorphic')
+      ? '${humanlikePrefix(kind, c['species'].toString())}; $look'
+      : look;
+  return '$base, ${badgeFor(kind, c['name_en'] as String, humanlike: humanlike)}';
+}
 
 const _style = 'Animated film style, cinematic lighting, detailed background, smooth animation';
 
@@ -435,6 +447,7 @@ double _rateFor(String kind, String size, String age) {
       'personality': _str(raw['personality']),
       'humanlike': raw['humanlike'] is bool ? raw['humanlike'] : true,
       'pitch_factor': _pitchFor(kind, size, gender, age),
+      // filled in below: the prompt for this character's reference picture
       'rate_factor': _rateFor(kind, size, age),
     };
     chars.add(c);
@@ -446,6 +459,11 @@ double _rateFor(String kind, String size, String age) {
     final s = _str(n).toLowerCase();
     if (s.isEmpty || s == 'narrator' || s == 'narration') return null;
     return byName[s];
+  }
+
+  for (final c in chars) {
+    c['ref_prompt'] = '${_refDescribe(c)}, full body, standing, facing the camera, '
+        'neutral pose, plain light background, character design, $_style';
   }
 
   String describe(Map<String, dynamic> c) {
@@ -509,6 +527,8 @@ double _rateFor(String kind, String size, String age) {
       'time_of_day': time,
       'camera': camera,
       'music': _onlyLatin(_str(raw['music'])),
+      // Whose reference picture this shot's first frame is drawn with.
+      'ref_character': (speaker ?? (inShot.isNotEmpty ? inShot.first : null))?['name'],
     });
   }
   return (scenes: scenes, characters: chars);

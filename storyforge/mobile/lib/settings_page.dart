@@ -313,7 +313,8 @@ class _SettingsPageState extends State<SettingsPage> with WidgetsBindingObserver
                 groupValue: s.scriptEngine,
                 onChanged: _setScriptEngine,
                 title: const Text('Quick (no AI)'),
-                subtitle: const Text('Instant: your lines and sentences as written.'),
+                subtitle: const Text('Instant, but no dialogue: your story is read out as narration '
+                    '(your own "Name(Role): line" lines stay dialogue).'),
               ),
               if (s.scriptEngine == 'gemini') ...[
                 TextField(

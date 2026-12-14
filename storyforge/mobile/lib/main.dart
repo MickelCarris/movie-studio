@@ -1025,7 +1025,8 @@ class _ProjectPageState extends State<ProjectPage> {
                       ' · ${switch ((d['scene_engine'] ?? '').toString()) {
                           'kaggle' => 'written by AI (Kaggle)',
                           'gemini' => 'written by AI (Gemini)',
-                          _ => 'quick script (no AI)',
+                          _ => 'quick script (no AI): your story read as narration — tap '
+                              '"Write script with AI" for real dialogue',
                         }}'
                   : 'Turn the story into a screenplay',
           done: total > 0 && _scriptState != 'writing',

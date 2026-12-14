@@ -2,6 +2,8 @@
 // badge) and every shot (who speaks, what is heard, where, camera, what we
 // see, mood). Everything can be corrected here; saving rebuilds the video
 // prompts Kaggle gets.
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 
 import 'core/project_store.dart';
@@ -19,6 +21,7 @@ class _ScriptPageState extends State<ScriptPage> {
   Map<String, dynamic>? _data;
   Map<String, dynamic>? _sp;
   bool _dirty = false;
+  String? _folder;
 
   @override
   void initState() {
@@ -28,6 +31,7 @@ class _ScriptPageState extends State<ScriptPage> {
 
   Future<void> _load() async {
     final d = await ProjectStore.load(widget.pid);
+    _folder = (await ProjectStore.folder(widget.pid)).path;
     var sp = d['screenplay'];
     if (sp is! Map) {
       sp = quickScreenplay((d['story'] ?? '').toString(), (d['language'] ?? 'en').toString());
@@ -66,6 +70,24 @@ class _ScriptPageState extends State<ScriptPage> {
     );
     if (r == 'save') await _save();
     return r != null;
+  }
+
+  /// The picture Kaggle drew of this character (after a render), tap to enlarge.
+  Widget? _picture(Map c) {
+    final rel = c['image']?.toString();
+    if (rel == null || _folder == null) return null;
+    final f = File('$_folder/$rel');
+    if (!f.existsSync()) return null;
+    return GestureDetector(
+      onTap: () => showDialog(
+        context: context,
+        builder: (_) => Dialog(child: Image.file(f, fit: BoxFit.contain)),
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(6),
+        child: Image.file(f, width: 48, height: 64, fit: BoxFit.cover),
+      ),
+    );
   }
 
   Widget _field(TextEditingController c, String label, {int lines = 1}) => Padding(
@@ -249,11 +271,12 @@ class _ScriptPageState extends State<ScriptPage> {
                       style: TextStyle(color: Colors.grey)),
                 ..._chars.map((c) => Card(
                       child: ListTile(
-                        leading: Icon(switch ((c['kind'] ?? '').toString()) {
-                          'animal' => Icons.pets,
-                          'bird' => Icons.flutter_dash,
-                          _ => Icons.person,
-                        }),
+                        leading: _picture(c) ??
+                            Icon(switch ((c['kind'] ?? '').toString()) {
+                              'animal' => Icons.pets,
+                              'bird' => Icons.flutter_dash,
+                              _ => Icons.person,
+                            }),
                         title: Text('${c['name']}'
                             '${(c['name_en'] ?? '') != c['name'] ? '  ·  badge: ${c['name_en']}' : ''}'),
                         subtitle: Text('${c['species'] ?? c['kind']} — ${c['appearance'] ?? ''}',

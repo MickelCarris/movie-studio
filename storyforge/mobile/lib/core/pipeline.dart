@@ -1,8 +1,10 @@
 // What happens by itself after each Kaggle job, so the user doesn't have to
 // press every button: video clips arrive -> lip sync (if on and the voice
 // exists) -> AI music by mood (if chosen) -> ready to assemble.
+import 'dart:convert';
 import 'dart:io';
 
+import 'kaggle.dart';
 import 'lipsync.dart';
 import 'music.dart';
 import 'project_store.dart';
@@ -10,6 +12,7 @@ import 'project_store.dart';
 /// Call right after the render's clips were downloaded. Returns a note for
 /// the user about what started next (or null).
 Future<String?> afterClipsArrived(String pid, List<int> got) async {
+  await _fetchCharacterPictures(pid);
   final d = await ProjectStore.load(pid);
   d['kaggle_clips'] = got;
   // New clips: any earlier lip sync belonged to the old ones.
@@ -36,6 +39,39 @@ Future<String?> afterClipsArrived(String pid, List<int> got) async {
     }
   }
   return _startPendingMusic(pid);
+}
+
+/// The reference picture Kaggle drew for each character (used to keep them
+/// looking the same): saved under assets/characters/ and shown on the script
+/// page. Optional: a failure here changes nothing else.
+Future<void> _fetchCharacterPictures(String pid) async {
+  try {
+    final d = await ProjectStore.load(pid);
+    final ref = d['kaggle_kernel_ref'] as String?;
+    if (ref == null) return;
+    final k = await Kaggle.fromSettings();
+    final text = await k.fetchText(ref, 'characters.json');
+    if (text == null) return;
+    final names = Map<String, dynamic>.from(jsonDecode(text) as Map);
+    final folder = await ProjectStore.folder(pid);
+    final got = <String, String>{};
+    await k.downloadOutputs(ref, RegExp(r'(?:^|/)characters/(char_\d+\.png)$'), (name) async {
+      final file = RegExp(r'(char_\d+\.png)$').firstMatch(name)!.group(1)!;
+      final who = names[file]?.toString();
+      if (who == null) return null;
+      got[who] = 'assets/characters/$file';
+      return File('${folder.path}/assets/characters/$file');
+    });
+    if (got.isEmpty) return;
+    final fresh = await ProjectStore.load(pid);
+    for (final list in [fresh['characters'], (fresh['screenplay'] as Map?)?['characters']]) {
+      for (final c in ((list as List?) ?? const []).cast<Map>()) {
+        final img = got[c['name']?.toString()];
+        if (img != null) c['image'] = img;
+      }
+    }
+    await ProjectStore.save(pid, fresh);
+  } catch (_) {}
 }
 
 /// Call after the lip sync job ended (done or failed).
