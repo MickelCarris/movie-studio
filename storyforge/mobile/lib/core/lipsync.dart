@@ -67,6 +67,8 @@ class LipSync {
     fresh['lipsync_kernel_ref'] = ref;
     fresh['lipsync_state'] = 'making';
     fresh['lipsync_started_at'] = DateTime.now().millisecondsSinceEpoch;
+    fresh['lipsync_kaggle_state'] = 'queued';
+    fresh.remove('lipsync_running_since');
     fresh.remove('lipsync_error');
     await ProjectStore.save(pid, fresh);
     return ref;
@@ -84,7 +86,16 @@ class LipSync {
       await _fail(pid, 'The lip sync job on Kaggle ${st.state == 'error' ? 'failed' : 'was cancelled'}'
           '${st.failureMessage != null ? ': ${st.failureMessage}' : ''}. The clips stay as they were.');
     }
-    if (st.state != 'complete') return null;
+    if (st.state != 'complete') {
+      // Remember what Kaggle says, so the app can show waiting vs working.
+      final cur = await ProjectStore.load(pid);
+      if (cur['lipsync_kaggle_state'] != st.state) {
+        cur['lipsync_kaggle_state'] = st.state;
+        if (st.state == 'running') cur['lipsync_running_since'] = DateTime.now().millisecondsSinceEpoch;
+        await ProjectStore.save(pid, cur);
+      }
+      return null;
+    }
 
     final text = await k.fetchText(ref, 'lipsync.json');
     final manifest = text == null ? <String, dynamic>{} : Map<String, dynamic>.from(jsonDecode(text) as Map);

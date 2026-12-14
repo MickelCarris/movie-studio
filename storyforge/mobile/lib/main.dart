@@ -906,6 +906,22 @@ class _ProjectPageState extends State<ProjectPage> {
     _lipPoll = Timer.periodic(const Duration(seconds: 30), (_) => _checkLip());
   }
 
+  /// Plain words for where the lip sync job is on Kaggle, with minutes.
+  String _lipWaitText() {
+    final d = _data ?? const {};
+    int mins(Object? t) => t is int ? DateTime.now().difference(DateTime.fromMillisecondsSinceEpoch(t)).inMinutes : 0;
+    final total = mins(d['lipsync_started_at']);
+    switch (d['lipsync_kaggle_state']) {
+      case 'running':
+        final run = mins(d['lipsync_running_since']);
+        return '🟢 Working on Kaggle for $run min (usually 30–50 min). Started $total min ago.';
+      case 'queued':
+        return '⏳ Waiting for a free Kaggle GPU — $total min so far. It starts by itself.';
+      default:
+        return '👄 Kaggle is doing the lip sync… ($total min so far)';
+    }
+  }
+
   bool _checkingLip = false;
   Future<void> _checkLip({bool manual = false}) async {
     if (_checkingLip) return;
@@ -913,7 +929,7 @@ class _ProjectPageState extends State<ProjectPage> {
     try {
       final r = await LipSync.check(_pid, onProgress: (n) => _setLog('👄 $n', busy: true));
       if (r == null) {
-        if (manual) _setLog('👄 Kaggle is still doing the lip sync…');
+        if (manual) { await _refresh(); _setLog(_lipWaitText()); }
         return;
       }
       _lipPoll?.cancel();
@@ -1204,7 +1220,7 @@ class _ProjectPageState extends State<ProjectPage> {
               onChanged: _busy ? null : _setLipOn,
               title: const Text('Lip sync talking characters'),
               subtitle: Text(switch (_lipState) {
-                'making' => '👄 Kaggle is doing the lip sync…',
+                'making' => _lipWaitText(),
                 'done' => '✅ Lip synced: ${((_data?['lipsynced'] as List?) ?? const []).length} scenes',
                 'error' => '❌ ${_data?['lipsync_error'] ?? 'Lip sync failed'}',
                 _ => 'Starts by itself after the video. Needs the voice (step 2).',
