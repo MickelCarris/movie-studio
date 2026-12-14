@@ -250,6 +250,19 @@ class _CreateProjectPageState extends State<CreateProjectPage> {
   String _language = 'ta';
   bool _busy = false;
   String _status = '';
+  bool _isScript = false;
+  bool _isScriptTouched = false;
+
+  @override
+  void initState() {
+    super.initState();
+    // Pasting a finished script ticks "already a script" by itself.
+    _story.addListener(() {
+      if (_isScriptTouched) return;
+      final looks = looksLikeScript(_story.text);
+      if (looks != _isScript) setState(() => _isScript = looks);
+    });
+  }
 
   Future<void> _create() async {
     if (_story.text.trim().length < 5) {
@@ -263,6 +276,10 @@ class _CreateProjectPageState extends State<CreateProjectPage> {
         story: _story.text.trim(),
         language: _language,
       );
+      if (_isScript) {
+        data['script_mode'] = 'faithful';
+        await ProjectStore.save(data['id'] as String, data);
+      }
       final pid = data['id'] as String;
       // A quick script straight away, so the film is never empty; then the
       // AI script writer replaces it when it's set up.
@@ -327,12 +344,23 @@ class _CreateProjectPageState extends State<CreateProjectPage> {
           ),
           const SizedBox(height: 6),
           const Text(
-            'Write it like a story, or as lines like:\n'
+            'Write a story, paste a finished script, or write lines like:\n'
             'Steve(Father): Where have you been?\n'
             'அப்பா(தந்தை): எங்கே போனாய்? (கோபமாக)',
             style: TextStyle(fontSize: 12, color: Colors.grey),
           ),
-          const SizedBox(height: 20),
+          CheckboxListTile(
+            contentPadding: EdgeInsets.zero,
+            value: _isScript,
+            onChanged: (v) => setState(() {
+              _isScript = v ?? false;
+              _isScriptTouched = true;
+            }),
+            title: const Text('This is already a script — keep its dialogue'),
+            subtitle: const Text('The AI keeps every line and speaker, takes the looks and '
+                'scene notes from it, and only translates if needed.'),
+          ),
+          const SizedBox(height: 12),
           FilledButton.icon(
             onPressed: _busy ? null : _create,
             icon: _busy

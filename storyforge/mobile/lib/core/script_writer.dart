@@ -21,7 +21,8 @@ class ScriptError implements Exception {
 }
 
 class ScriptWriter {
-  static Future<Map<String, dynamic>> withGemini(String story, String language) async {
+  static Future<Map<String, dynamic>> withGemini(String story, String language,
+      {bool faithful = false}) async {
     final s = await AppSettings.load();
     final key = (s.geminiKey ?? '').trim();
     if (key.isEmpty) {
@@ -38,11 +39,15 @@ class ScriptWriter {
         {
           'role': 'user',
           'parts': [
-            {'text': writerUserPrompt(story, language)}
+            {'text': writerUserPrompt(story, language, faithful: faithful)}
           ]
         }
       ],
-      'generationConfig': {'responseMimeType': 'application/json', 'temperature': 0.7},
+      'generationConfig': {
+        'responseMimeType': 'application/json',
+        'temperature': faithful ? 0.3 : 0.7,
+        'maxOutputTokens': 32768,
+      },
     };
     for (var attempt = 1; attempt <= 2; attempt++) {
       http.Response r;
@@ -75,10 +80,13 @@ class ScriptWriter {
   }
 
   /// Starts the Kaggle writer; returns the notebook ref to poll.
-  static Future<String> startOnKaggle(String pid, String story, String language) async {
+  static Future<String> startOnKaggle(String pid, String story, String language,
+      {bool faithful = false}) async {
     final k = await Kaggle.fromSettings();
     return k.startScriptWriter(pid,
-        system: writerSystemPrompt(), user: writerUserPrompt(story, language), language: language);
+        system: writerSystemPrompt(),
+        user: writerUserPrompt(story, language, faithful: faithful),
+        language: language);
   }
 
   /// null while still writing; the screenplay when done; throws on failure.
@@ -122,15 +130,17 @@ Future<String> startScriptWriting(String pid) async {
   final s = await AppSettings.load();
   final d = await ProjectStore.load(pid);
   final story = (d['story'] ?? '').toString();
+  // A pasted finished script keeps its own dialogue (set on the New Film page).
+  final faithful = d['script_mode'] == 'faithful';
   final lang = (d['language'] ?? 'en').toString();
   final engine = s.scriptEngine;
   if (engine == 'gemini') {
-    final sp = await ScriptWriter.withGemini(story, lang);
+    final sp = await ScriptWriter.withGemini(story, lang, faithful: faithful);
     await applyScreenplay(pid, sp, 'gemini');
     return '✅ Gemini wrote the script. Check it with "View / edit script".';
   }
   if (engine == 'kaggle') {
-    final ref = await ScriptWriter.startOnKaggle(pid, story, lang);
+    final ref = await ScriptWriter.startOnKaggle(pid, story, lang, faithful: faithful);
     final fresh = await ProjectStore.load(pid);
     fresh['script_kernel_ref'] = ref;
     fresh['script_state'] = 'writing';

@@ -320,8 +320,50 @@ String writerSystemPrompt() => '''
 You are an expert screenwriter for short animated films for YouTube.
 You turn a story into a shot-by-shot screenplay and answer with JSON only.''';
 
-String writerUserPrompt(String story, String language) {
+/// The user pasted a finished script (dialogue, scene notes, character
+/// descriptions): keep it, only structure it into shots.
+String _faithfulPrompt(String script, String lang) => '''
+This text is ALREADY A FINISHED SCRIPT. Convert it into the JSON below, shot by shot. Do NOT rewrite the story or invent new jokes. Answer with ONE JSON object and nothing else.
+
+Rules:
+1. Keep EVERY dialogue line, in the same order, with the same speaker. One line = one shot. If a line is not in $lang, translate it into natural spoken $lang and keep its meaning and humour.
+2. "Narrator", "Loudspeaker", "Phone", "Villager" and similar voices are spoken lines: use speaker null for Narrator/Loudspeaker/Phone/on-screen text, or a minor character for a named villager. Text shown on a phone screen (e.g. "PHONE TEXT:") becomes a narrator line.
+3. Characters: use the script's own character descriptions (appearance, clothes, colours, body) for "appearance" in English, under 35 words, identical in every shot. Decide "kind" (human, animal, bird) and "gender" from the description; "name_en" is the name in English letters.
+4. For each shot take "location", "time_of_day", "camera" and "action" (English, what we SEE) from the script's scene setting and Visual / action notes around that line, e.g. "Bunny jumps up as if he won the lottery". Never put dialogue in "action".
+5. "mood" is one of: calm, happy, sad, action, suspense, surprise. "emotion" is the speaker's expression (one English word). "music" from the scene's sound/music notes if any.
+6. Ignore images, links, timestamps, sound-effect lists, YouTube titles/descriptions, production tips and anything that is not part of the film.
+7. Up to 80 shots. Merge two very short lines by the same speaker in a row into one shot.
+
+JSON format:
+{
+  "title": "short film title in $lang",
+  "characters": [
+    {"name": "name as in the story", "name_en": "Name", "kind": "human|animal|bird|other",
+     "species": "e.g. man, girl, tiger, crow", "gender": "male|female|unknown",
+     "age": "child|young|adult|old", "appearance": "English visual description",
+     "personality": "a few English words"}
+  ],
+  "shots": [
+    {"speaker": "character name or null", "text": "in $lang", "emotion": "happy",
+     "location": "English", "time_of_day": "morning|day|evening|night", "camera": "medium close-up",
+     "action": "English, what we see", "characters_in_shot": ["names"], "mood": "calm",
+     "music": "English"}
+  ]
+}
+
+Script:
+$script''';
+
+/// Does the text already look like a script (many "Name: line" lines)?
+bool looksLikeScript(String text) {
+  final re = RegExp(r'^\s*\**\s*(\p{L}[\p{L}\p{M} .\-]{0,24}?)\s*(\([^)]{0,40}\))?\s*:\s*\S',
+      unicode: true, multiLine: true);
+  return re.allMatches(text).length >= 6;
+}
+
+String writerUserPrompt(String story, String language, {bool faithful = false}) {
   final lang = languageNames[language] ?? 'English';
+  if (faithful) return _faithfulPrompt(story, lang);
   return '''
 Write a screenplay for this story. Answer with ONE JSON object and nothing else.
 
