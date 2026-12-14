@@ -114,6 +114,7 @@ class LipSync {
     fresh['lipsync_state'] = 'done';
     fresh['lipsynced'] = synced..sort();
     fresh['lipsync_skipped'] = skipped;
+    fresh['lipsync_errors'] = manifest['errors'] ?? {};
     await ProjectStore.save(pid, fresh);
     return (synced, skipped);
   }

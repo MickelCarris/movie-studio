@@ -921,7 +921,17 @@ class _ProjectPageState extends State<ProjectPage> {
       final skippedText = skipped.isEmpty
           ? ''
           : '\nNot lip synced: ${skipped.entries.map((e) => 'scene ${e.key} (${e.value})').join(', ')}.';
-      _setLog('✅ Lip sync done for ${synced.length} scenes.$skippedText');
+      if (synced.isEmpty) {
+        // Show the end of Kaggle's error for the first failed scene.
+        final d = await ProjectStore.load(_pid);
+        final errs = (d['lipsync_errors'] as Map?) ?? const {};
+        final first = errs.values.isEmpty ? '' : errs.values.first.toString().trim();
+        final lastLine = first.split('\n').where((l) => l.trim().isNotEmpty).lastOrNull ?? '';
+        _setLog('❌ Lip sync didn\'t work for any scene.$skippedText'
+            '${lastLine.isEmpty ? '' : '\nKaggle said: $lastLine'}');
+      } else {
+        _setLog('✅ Lip sync done for ${synced.length} scenes.$skippedText');
+      }
       final next = await afterLipSync(_pid);
       if (next != null) _setLog('$_log\n$next');
       await _refresh();
