@@ -39,6 +39,24 @@ jobs:
           path: ~/.android/debug.keystore
           key: storyforge-debug-keystore-v1
 
+      # The cache alone never worked: the build didn't leave a key at that
+      # path, so nothing was saved. Make the key ourselves when the cache has
+      # none, and point the Android build at this folder.
+      - name: Make the debug key if missing
+        run: |
+          mkdir -p "$HOME/.android"
+          if [ ! -f "$HOME/.android/debug.keystore" ]; then
+            keytool -genkeypair -keystore "$HOME/.android/debug.keystore" \
+              -storepass android -keypass android -alias androiddebugkey \
+              -keyalg RSA -keysize 2048 -validity 30000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+            echo "New debug key made"
+          else
+            echo "Reusing the saved debug key"
+          fi
+          echo "ANDROID_USER_HOME=$HOME/.android" >> "$GITHUB_ENV"
+          keytool -list -keystore "$HOME/.android/debug.keystore" -storepass android | grep -i fingerprint
+
       - name: Bootstrap Android project
         working-directory: storyforge/mobile
         run: |

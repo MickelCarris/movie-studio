@@ -20,6 +20,7 @@ import 'core/project_store.dart';
 import 'core/screenplay.dart';
 import 'core/script_writer.dart';
 import 'core/voice.dart';
+import 'recover_page.dart';
 import 'script_page.dart';
 import 'settings_page.dart';
 
@@ -168,6 +169,18 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         appBar: AppBar(
           title: const Text('StoryForge AI 🎬'),
           actions: [
+            IconButton(
+              icon: const Icon(Icons.cloud_download_outlined),
+              tooltip: 'Recover films from Kaggle',
+              onPressed: () async {
+                final pid = await Navigator.push<String>(
+                    context, MaterialPageRoute(builder: (_) => const RecoverPage()));
+                if (pid == null || !mounted) return;
+                await _load();
+                await Navigator.push(context, MaterialPageRoute(builder: (_) => ProjectPage(pid: pid)));
+                await _load();
+              },
+            ),
             IconButton(
               icon: const Icon(Icons.settings),
               tooltip: 'Settings (Kaggle account, voice)',

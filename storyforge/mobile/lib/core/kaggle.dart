@@ -83,6 +83,32 @@ class Kaggle {
     await _call('ListKernels', {'user': username, 'pageSize': 1});
   }
 
+  /// The user's StoryForge render notebooks on Kaggle (for recovering
+  /// films after the app was reinstalled). Newest first, as Kaggle lists.
+  Future<List<({String ref, String title})>> listRenders() async {
+    final d = await _call('ListKernels', {'user': username, 'search': 'StoryForge Render', 'pageSize': 100});
+    final out = <({String ref, String title})>[];
+    for (final k in ((d['kernels'] as List?) ?? const []).cast<Map>()) {
+      final title = (k['title'] ?? '').toString();
+      var ref = (k['ref'] ?? '').toString().replaceFirst(RegExp(r'^/?(code/)?'), '');
+      if (!ref.contains('/')) ref = '$username/${k['slug'] ?? ref}';
+      if (title.startsWith('StoryForge Render')) out.add((ref: ref, title: title));
+    }
+    return out;
+  }
+
+  /// The job the app embedded in a render notebook: title, language,
+  /// scenes, characters and the film's own id.
+  Future<Map<String, dynamic>?> renderJob(String ref) async {
+    final (user, slug) = _split(ref);
+    final d = await _call('GetKernel', {'userName': user, 'kernelSlug': slug});
+    final src = (((d['blob'] as Map?) ?? const {})['source'] ?? '').toString();
+    final m = RegExp(r"EMBEDDED_JOB_B64 = '([A-Za-z0-9+/=\\]+)'").firstMatch(src);
+    if (m == null) return null;
+    final b64 = m.group(1)!.replaceAll('\\', '');
+    return Map<String, dynamic>.from(jsonDecode(utf8.decode(base64Decode(b64))) as Map);
+  }
+
   static String kernelSlugFor(String pid) => 'storyforge-render-${pid.substring(0, 8).toLowerCase()}';
   static String scriptSlugFor(String pid) => 'storyforge-script-${pid.substring(0, 8).toLowerCase()}';
   static String musicSlugFor(String pid) => 'storyforge-music-${pid.substring(0, 8).toLowerCase()}';

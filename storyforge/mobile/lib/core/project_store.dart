@@ -59,6 +59,53 @@ class ProjectStore {
     return data;
   }
 
+  static Future<bool> exists(String pid) async =>
+      File('${(await root()).path}/$pid/project.json').exists();
+
+  /// Rebuilds a film from the job inside its Kaggle render notebook (same
+  /// id, so its Kaggle jobs and clips belong to it again). Voices are made
+  /// again on the phone; the clips are downloaded from Kaggle.
+  static Future<String> recover(Map<String, dynamic> job, String renderRef) async {
+    final pid = job['project_id'].toString();
+    final scenes = ((job['scenes'] as List?) ?? const []).cast<Map>();
+    final characters = (job['characters'] as List?) ?? const [];
+    final data = <String, dynamic>{
+      'id': pid,
+      'title': job['title'] ?? 'Recovered film',
+      'story': scenes.map((s) => (s['narration'] ?? '').toString()).join('\n'),
+      'language': job['language'] ?? 'en',
+      'scenes': scenes,
+      'characters': characters,
+      'scene_engine': 'recovered',
+      // The script page works from a screenplay: rebuild one from the shots.
+      'screenplay': {
+        'title': job['title'] ?? '',
+        'characters': characters,
+        'shots': [
+          for (final s in scenes)
+            {
+              'speaker': s['character'],
+              'text': s['narration'],
+              'emotion': s['expression'],
+              'location': s['location'],
+              'time_of_day': s['time_of_day'],
+              'camera': s['camera'],
+              'action': '',
+              'characters_in_shot': [if (s['character'] != null) s['character']],
+              'mood': s['mood'],
+              'music': s['music'],
+            }
+        ],
+      },
+      'kaggle_kernel_ref': renderRef,
+      'kaggle_state': 'complete',
+      'kaggle_fetched': false,
+      'created_at': DateTime.now().toIso8601String(),
+    };
+    await save(pid, data);
+    return pid;
+  }
+
   static Future<Map<String, dynamic>> load(String pid) async {
     final f = File('${(await folder(pid)).path}/project.json');
     if (!await f.exists()) throw StateError('Project not found');
