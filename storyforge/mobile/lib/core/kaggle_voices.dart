@@ -52,10 +52,51 @@ String voiceDescription(Map c, int i, String language, {int femaleIndex = -1}) {
 const narratorDescription = 'A male speaker with a deep, clear voice narrates slowly and '
     'dramatically, like a film trailer. Very clear audio with no background noise.';
 
+// English: Chatterbox (Resemble AI, MIT) speaks every line with emotion,
+// cloning a distinct Kokoro (Apache-2.0) voice per character, so each one
+// sounds like a different real person. No Hugging Face key needed.
+const _kokoroMale = ['am_michael', 'bm_george', 'am_fenrir', 'bm_lewis', 'am_eric', 'am_puck', 'bm_daniel', 'am_liam', 'am_onyx', 'am_echo'];
+const _kokoroFemale = ['af_heart', 'bf_emma', 'af_bella', 'bf_isabella', 'af_nicole', 'af_sky', 'bf_alice', 'af_sarah', 'af_nova', 'bf_lily'];
+const _kokoroAll = [..._kokoroMale, ..._kokoroFemale, 'bm_fable', 'am_adam', 'af_kore', 'af_river'];
+const narratorVoice = 'bm_fable';
+
+/// Strong feelings get more expressive speech.
+double exaggerationFor(Object? emotion) {
+  final e = (emotion ?? '').toString().toLowerCase();
+  if (RegExp(r'angr|shock|scare|fear|excit|surpris|panic|shout|terrif|happy|joy|laugh').hasMatch(e)) return 0.75;
+  if (RegExp(r'sad|calm|whisper|tired|soft|quiet|gentle|serious').hasMatch(e)) return 0.35;
+  return 0.5;
+}
+
+/// A different Kokoro voice for every character (old men get the deeper
+/// British voices first, children the lighter ones).
+Map<String, String> englishVoices(List<Map> chars) {
+  final used = <String>{narratorVoice};
+  final out = <String, String>{};
+  for (final c in chars) {
+    final own = (c['ai_voice'] ?? '').toString().trim();
+    if (_kokoroAll.contains(own)) {
+      out[c['name'].toString()] = own;
+      used.add(own);
+      continue;
+    }
+    final female = c['gender'] == 'female';
+    var pool = female ? _kokoroFemale : _kokoroMale;
+    final age = c['age']?.toString();
+    if (age == 'old') pool = female ? ['bf_isabella', 'bf_alice', ...pool] : ['bm_george', 'bm_lewis', ...pool];
+    if (age == 'child' || age == 'young') pool = female ? ['af_sky', 'af_nova', ...pool] : ['am_puck', 'am_echo', ...pool];
+    final v = pool.firstWhere((x) => !used.contains(x), orElse: () => pool[out.length % pool.length]);
+    used.add(v);
+    out[c['name'].toString()] = v;
+  }
+  return out;
+}
+
 /// The lines for the film job, or null when there is nothing to say.
 Future<Map<String, dynamic>?> buildTtsJob(String pid, String hfToken) async {
   final d = await ProjectStore.load(pid);
   final language = (d['voice_language'] ?? d['language'] ?? 'ta').toString();
+  if (language == 'en') return _englishJob(d);
   final chars = ((d['characters'] as List?) ?? const []).cast<Map>();
   final desc = <String, (String, int)>{};
   var females = 0;
@@ -79,6 +120,25 @@ Future<Map<String, dynamic>?> buildTtsJob(String pid, String hfToken) async {
   }
   if (lines.isEmpty) return null;
   return {'hf_token': hfToken, 'language': language, 'lines': lines};
+}
+
+Map<String, dynamic>? _englishJob(Map d) {
+  final chars = ((d['characters'] as List?) ?? const []).cast<Map>();
+  final voices = englishVoices(chars);
+  final lines = <Map<String, dynamic>>[];
+  for (final sc in ((d['scenes'] as List?) ?? const []).cast<Map>()) {
+    final text = (sc['speech_text'] ?? sc['narration'] ?? '').toString().trim();
+    if (text.isEmpty) continue;
+    final who = sc['character']?.toString();
+    lines.add({
+      'scene_number': sc['scene_number'],
+      'text': text,
+      'voice': (who != null ? voices[who] : null) ?? narratorVoice,
+      'exaggeration': who == null ? 0.45 : exaggerationFor(sc['emotion']),
+    });
+  }
+  if (lines.isEmpty) return null;
+  return {'engine': 'chatterbox', 'language': 'en', 'lines': lines};
 }
 
 /// After the film job: put the AI voices in place of the phone voices.

@@ -24,10 +24,22 @@ Path('/kaggle/temp').mkdir(parents=True, exist_ok=True)
 TENV = Path('/kaggle/temp/ttsenv')
 TPY = str(TENV / 'bin' / 'python')
 tts_ok = vsh('pip install -q uv') == 0 and vsh(f'uv venv -q -p 3.11 {TENV}') == 0
-tts_ok = tts_ok and vsh(f'uv pip install -q -p {TPY} "torch==2.6.0" "torchaudio==2.6.0" "numpy<2" '
-                        'soundfile "parler-tts @ git+https://github.com/huggingface/parler-tts.git"') == 0
+ENGINE = tts.get('engine', 'parler')
+if ENGINE == 'chatterbox':
+    # English: Chatterbox (Resemble AI, MIT) + Kokoro (Apache-2.0) for each
+    # character's base voice. Versions checked to install together on 3.11.
+    vsh('apt-get -qq -y install espeak-ng > /dev/null 2>&1')
+    tts_ok = tts_ok and vsh(f'uv pip install -q -p {TPY} "torch==2.6.0" "torchaudio==2.6.0" '
+                            '"chatterbox-tts @ git+https://github.com/resemble-ai/chatterbox.git" '
+                            '"kokoro>=0.9.4" soundfile '
+                            # misaki needs this spaCy model and would try to pip-install it at
+                            # run time, but a uv env has no pip: install it now.
+                            '"en-core-web-sm @ https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl"') == 0
+else:
+    tts_ok = tts_ok and vsh(f'uv pip install -q -p {TPY} "torch==2.6.0" "torchaudio==2.6.0" "numpy<2" '
+                            'soundfile "parler-tts @ git+https://github.com/huggingface/parler-tts.git"') == 0
 if not tts_ok:
-    vres['error'] = 'Could not install Indic Parler-TTS on Kaggle. ' + globals().get('LAST_ERROR', '')
+    vres['error'] = f'Could not install the AI voices ({ENGINE}) on Kaggle. ' + globals().get('LAST_ERROR', '')
     vsave()
 '''
 
@@ -59,7 +71,65 @@ for l in job['lines']:
         print('voice', n, 'failed:', e, flush=True)
 json.dump(res, open(sys.argv[3], 'w'))
 """
+CB_GEN = r"""
+import json, sys, numpy as np, soundfile as sf, torch, torchaudio as ta
+from kokoro import KPipeline
+job = json.load(open(sys.argv[1], encoding='utf-8'))
+out = sys.argv[2]
+dev = 'cuda' if torch.cuda.is_available() else 'cpu'
+res = {'done': [], 'errors': {}}
+pipes = {}
+def kokoro(text, voice):
+    lc = voice[0]  # 'a' American, 'b' British
+    if lc not in pipes:
+        pipes[lc] = KPipeline(lang_code=lc)
+    parts = [a for _, _, a in pipes[lc](text, voice=voice, speed=1.0)]
+    return np.concatenate([p.numpy() if hasattr(p, 'numpy') else p for p in parts])
+# 1) a ~10 s reference clip per voice, spoken by Kokoro
+REF = ('Some secrets are hidden in plain sight. Listen closely, because tonight, '
+       'everything is going to change, and nothing will ever be the same again.')
+refs = {}
+for v in sorted({l['voice'] for l in job['lines']}):
+    try:
+        path = f'/kaggle/temp/ref_{v}.wav'
+        sf.write(path, kokoro(REF, v), 24000)
+        refs[v] = path
+    except Exception as e:
+        print('ref failed', v, e, flush=True)
+# 2) every line with Chatterbox, cloning that voice, with emotion
+cb = None
+try:
+    from chatterbox.tts import ChatterboxTTS
+    cb = ChatterboxTTS.from_pretrained(device=dev)
+except Exception as e:
+    print('Chatterbox not loaded, Kokoro only:', repr(e), flush=True)
+for l in job['lines']:
+    n = int(l['scene_number'])
+    dest = f'{out}/scene_{n:03d}.wav'
+    try:
+        if cb is not None and l['voice'] in refs:
+            torch.manual_seed(1234)
+            ex = float(l.get('exaggeration', 0.5))
+            wav = cb.generate(l['text'], audio_prompt_path=refs[l['voice']], exaggeration=ex,
+                              cfg_weight=0.3 if ex >= 0.7 else 0.5)
+            ta.save(dest, wav.cpu(), cb.sr)
+        else:
+            sf.write(dest, kokoro(l['text'], l['voice']), 24000)
+        res['done'].append(n)
+        print('voice', n, 'ok', flush=True)
+    except Exception as e:
+        try:  # a line Chatterbox can't say: Kokoro alone
+            sf.write(dest, kokoro(l['text'], l['voice']), 24000)
+            res['done'].append(n)
+            print('voice', n, 'ok (Kokoro)', flush=True)
+        except Exception as e2:
+            res['errors'][str(n)] = repr(e)[:200] + ' / ' + repr(e2)[:100]
+            print('voice', n, 'failed:', e, e2, flush=True)
+json.dump(res, open(sys.argv[3], 'w'))
+"""
 if tts_ok:
+    if globals().get('ENGINE') == 'chatterbox':
+        GEN = CB_GEN
     Path('/kaggle/temp/tts_gen.py').write_text(GEN, encoding='utf-8')
     Path('/kaggle/temp/tts_job.json').write_text(
         json.dumps({'lines': tts.get('lines', [])}, ensure_ascii=False), encoding='utf-8')

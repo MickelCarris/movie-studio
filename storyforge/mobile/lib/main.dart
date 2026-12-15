@@ -707,11 +707,12 @@ class _ProjectPageState extends State<ProjectPage> {
     final settings = await AppSettings.load();
     Map<String, dynamic>? tts;
     if (settings.voiceSource == 'kaggle') {
-      if ((settings.hfToken ?? '').isEmpty) {
+      final english = (_data?['voice_language'] ?? _voiceLang ?? _data?['language']) == 'en';
+      if (!english && (settings.hfToken ?? '').isEmpty) {
         notes.add('⚠️ AI voices need a Hugging Face key (Settings) — using the phone voices.');
       } else {
         if (_voiced.length < _scenes.length) await _generateVoice();
-        tts = await buildTtsJob(_pid, settings.hfToken!);
+        tts = await buildTtsJob(_pid, settings.hfToken ?? '');
       }
     }
     if (_lipOn) {

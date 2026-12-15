@@ -27,7 +27,7 @@ class AppSettings {
   /// Who speaks the lines: 'phone' (Android voices, instant) or 'kaggle'
   /// (Indic Parler-TTS on Kaggle, a described voice per character, made in
   /// the film job; the phone voices stay as the backup).
-  String voiceSource = 'phone';
+  String voiceSource = 'kaggle';
   String? hfToken; // Hugging Face key: Indic Parler-TTS is a gated model
 
   bool get hasKaggle =>
@@ -62,7 +62,7 @@ class AppSettings {
         s.geminiModel = (d['gemini_model'] as String?) ?? 'gemini-flash-latest';
         s.videoModel = (d['video_model'] as String?) ?? 'fast';
         s.voiceGender = Map<String, String>.from((d['voice_gender'] as Map?) ?? {});
-        s.voiceSource = (d['voice_source'] as String?) ?? 'phone';
+        s.voiceSource = (d['voice_source'] as String?) ?? 'kaggle';
         s.hfToken = d['hf_token'] as String?;
       }
     } catch (_) {}

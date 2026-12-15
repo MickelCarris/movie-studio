@@ -377,14 +377,15 @@ class _SettingsPageState extends State<SettingsPage> with WidgetsBindingObserver
                 value: 'kaggle',
                 groupValue: s.voiceSource,
                 onChanged: _setVoiceSource,
-                title: const Text('AI voices on Kaggle — many Tamil voices'),
-                subtitle: const Text('Indic Parler-TTS (free, open). Each character gets their own '
-                    'voice from a description (deep, calm, fast, old…). Made in the same Kaggle job '
-                    'as the video. Phone voices stay as the backup.'),
+                title: const Text('AI voices on Kaggle — human-like (default)'),
+                subtitle: const Text('Made in the same Kaggle job as the video; phone voices stay as '
+                    'the backup. English: Chatterbox, a different real-sounding voice for every '
+                    'character, with emotion (no key needed). Tamil and other Indian languages: '
+                    'Indic Parler-TTS (needs the free Hugging Face key below).'),
               ),
               if (s.voiceSource == 'kaggle') ...[
                 const Text(
-                  'Once: make a free Hugging Face account, open the model page and tap "Agree and '
+                  'Only for Tamil / Indian-language voices. Once: make a free Hugging Face account, open the model page and tap "Agree and '
                   'access", then create a key (type: Read) and paste it here.',
                   style: TextStyle(fontSize: 12, color: Colors.grey),
                 ),
