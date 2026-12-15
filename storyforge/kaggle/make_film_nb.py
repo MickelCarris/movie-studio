@@ -34,7 +34,7 @@ def section(name, title, parts, on_fail, guard='True'):
     md(f'## {title}')
     files = []
     for i, p in enumerate(parts, 1):
-        f = f'/kaggle/temp/sf_{name}_{i}.py'
+        f = f'/tmp/sf_{name}_{i}.py'  # /tmp always exists; /kaggle/temp may not yet
         files.append(f)
         code(f'%%writefile {f}\n{p}')
     code(f"""_ok = run_part({name!r}, {files!r}) if {guard} else True
