@@ -1,12 +1,15 @@
 // Final film assembly with FFmpeg built into the app (no Termux). Same steps
 // as the old backend's media.py, plus one improvement:
 //   per scene: clip (looped to fit the voice) scaled/padded to 1280x720,
-//              voice added, subtitle burned in (libass -- shapes Tamil and
-//              other Indian scripts correctly);
+//              voice added, subtitle burned in (drawn by Flutter, which shapes
+//              Tamil correctly; libass/drawtext as fallback);
 //   a scene whose clip has not come back from Kaggle (yet) gets a plain
 //              coloured card in its mood instead of blocking the whole film;
 //   join all scenes, then mix background music under the voice.
 import 'dart:io';
+import 'dart:ui' as ui;
+
+import 'package:flutter/painting.dart';
 
 import 'package:ffmpeg_kit_flutter_new/ffmpeg_kit.dart';
 import 'package:ffmpeg_kit_flutter_new/ffprobe_kit.dart';
@@ -135,6 +138,53 @@ List<String> _videoCodecArgs() => _videoCodec == 'libx264'
     ? ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23']
     : ['-c:v', 'mpeg4', '-q:v', '4'];
 
+/// The subtitle (speaker's name in yellow, then the line) drawn by Flutter's
+/// own text engine into a transparent PNG the size of the video. FFmpeg's
+/// libass/drawtext in this build don't shape Tamil (vowel signs land in the
+/// wrong place); Flutter shapes every script the phone can show.
+Future<File?> _subtitlePng(String speaker, String text, int w, int h, File out) async {
+  try {
+    final size = h / 22;
+    final painter = TextPainter(
+      textAlign: TextAlign.center,
+      textDirection: TextDirection.ltr,
+      text: TextSpan(children: [
+        if (speaker.isNotEmpty)
+          TextSpan(
+              text: '$speaker\n',
+              style: TextStyle(
+                  color: const Color(0xFFFFD54F),
+                  fontSize: size * 0.9,
+                  fontWeight: FontWeight.w700,
+                  height: 1.3)),
+        TextSpan(
+            text: text,
+            style: TextStyle(color: const Color(0xFFFFFFFF), fontSize: size, height: 1.35)),
+      ]),
+    )..layout(maxWidth: w * 0.86);
+    final recorder = ui.PictureRecorder();
+    final canvas = Canvas(recorder);
+    const pad = 14.0;
+    final left = (w - painter.width) / 2;
+    final top = h - painter.height - h * 0.05;
+    canvas.drawRRect(
+        RRect.fromRectAndRadius(
+            Rect.fromLTWH(left - pad, top - pad * 0.6, painter.width + pad * 2,
+                painter.height + pad * 1.2),
+            const Radius.circular(10)),
+        Paint()..color = const Color(0x99000000));
+    painter.paint(canvas, Offset(left, top));
+    final image = await recorder.endRecording().toImage(w, h);
+    final png = await image.toByteData(format: ui.ImageByteFormat.png);
+    image.dispose();
+    if (png == null) return null;
+    await out.writeAsBytes(png.buffer.asUint8List());
+    return out;
+  } catch (_) {
+    return null; // FFmpeg's own subtitles are the fallback
+  }
+}
+
 Future<void> _processShot({
   required File? clip,
   required File? voice,
@@ -158,7 +208,9 @@ Future<void> _processShot({
   final speaker = (scene['character'] ?? '').toString().trim();
   String? subsVf;
   String? drawVf;
+  File? overlay;
   if (text.isNotEmpty) {
+    overlay = await _subtitlePng(speaker, text, w, h, File('${out.path}.png'));
     final fonts = await _fontsFor('$speaker $text');
     final srt = File('${out.path}.srt');
     final label = speaker.isEmpty ? '' : '<font color="#FFD54F">$speaker</font>\n';
@@ -179,7 +231,7 @@ Future<void> _processShot({
     }
   }
 
-  List<String> build(String vf) {
+  List<String> build(String vf, {File? png}) {
     final args = <String>['-y'];
     if (clip != null) {
       args.addAll(['-stream_loop', '-1', '-i', clip.path]);
@@ -192,19 +244,25 @@ Future<void> _processShot({
     } else {
       args.addAll(['-f', 'lavfi', '-i', 'anullsrc=r=44100:cl=stereo']);
     }
-    args.addAll(['-map', '0:v', '-map', '1:a', '-vf', vf, '-t', duration.toStringAsFixed(2)]);
+    if (png != null) {
+      args.addAll(['-i', png.path, '-filter_complex',
+          '[0:v]$vf[b];[b][2:v]overlay=0:0,format=yuv420p[v]',
+          '-map', '[v]', '-map', '1:a', '-t', duration.toStringAsFixed(2)]);
+    } else {
+      args.addAll(['-map', '0:v', '-map', '1:a', '-vf', vf, '-t', duration.toStringAsFixed(2)]);
+    }
     args.addAll(_videoCodecArgs());
     args.addAll(['-c:a', 'aac', '-ar', '44100', '-ac', '2', out.path]);
     return args;
   }
 
-  Future<void> tryRun(String vf) async {
+  Future<void> tryRun(String vf, {File? png}) async {
     try {
-      await _ffmpeg(build(vf));
+      await _ffmpeg(build(vf, png: png));
     } on FilmError catch (e) {
       if (_videoCodec == 'libx264' && e.message.toLowerCase().contains('libx264')) {
         _videoCodec = 'mpeg4'; // this FFmpeg build has no x264: use mpeg4
-        await _ffmpeg(build(vf));
+        await _ffmpeg(build(vf, png: png));
       } else {
         rethrow;
       }
@@ -212,6 +270,14 @@ Future<void> _processShot({
   }
 
   // Subtitles if at all possible, but never lose the scene over them.
+  if (overlay != null) {
+    try {
+      await tryRun(base, png: overlay);
+      return;
+    } on FilmError {
+      // fall back to FFmpeg's own subtitles below
+    }
+  }
   for (final vf in [
     if (subsVf != null) '$base,$subsVf',
     if (drawVf != null) '$base,$drawVf',
