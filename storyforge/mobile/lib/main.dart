@@ -14,6 +14,7 @@ import 'core/app_settings.dart';
 import 'core/film.dart';
 import 'core/kaggle.dart';
 import 'core/kaggle_voices.dart';
+import 'core/language_copy.dart';
 import 'core/lipsync.dart';
 import 'core/music.dart';
 import 'core/pipeline.dart';
@@ -741,6 +742,34 @@ class _ProjectPageState extends State<ProjectPage> {
     }
   }
 
+  /// A second version of this film in another language (e.g. Tamil for a
+  /// second channel): same video, lines translated, then new voices.
+  Future<void> _copyLanguage() async {
+    final here = (_data?['language'] ?? 'en').toString();
+    final dst = await showDialog<String>(
+      context: context,
+      builder: (ctx) => SimpleDialog(
+        title: const Text('Make a copy in…'),
+        children: [
+          for (final e in languageLabels.entries)
+            if (e.key != here)
+              SimpleDialogOption(onPressed: () => Navigator.pop(ctx, e.key), child: Text(e.value)),
+        ],
+      ),
+    );
+    if (dst == null) return;
+    _setLog('Making the ${languageLabels[dst] ?? dst} copy…', busy: true);
+    try {
+      final nid = await copyInLanguage(_pid, dst, onProgress: (n) => _setLog(n, busy: true));
+      _setLog('✅ Copy made. In the copy: step 2 → "New AI voices (keeps the video)" (or Make voice), '
+          'then Assemble film. This film stays as it is.');
+      if (!mounted) return;
+      await Navigator.push(context, MaterialPageRoute(builder: (_) => ProjectPage(pid: nid)));
+    } catch (e) {
+      _setLog('❌ Copy not made: $e');
+    }
+  }
+
   Future<void> _setMusicVolume(double v) async {
     final d = await ProjectStore.load(_pid);
     d['music_volume'] = v;
@@ -1349,6 +1378,11 @@ class _ProjectPageState extends State<ProjectPage> {
                 onPressed: (total == 0 || _busy) ? null : _generateVoice,
                 icon: const Icon(Icons.record_voice_over),
                 label: Text(voiced > 0 ? 'Re-make phone voice' : 'Make voice'),
+              ),
+              OutlinedButton.icon(
+                onPressed: (total == 0 || _busy) ? null : _copyLanguage,
+                icon: const Icon(Icons.translate),
+                label: const Text('Copy in another language'),
               ),
               if (_data?['kaggle_fetched'] == true)
                 OutlinedButton.icon(
