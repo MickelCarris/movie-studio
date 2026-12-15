@@ -206,10 +206,20 @@ class SceneVoiceMaker {
           : pf is num
               ? pf.toDouble() * (gender == 'male' && vt != 'male' ? 0.85 : 1.0)
               : (gender == 'male' ? 0.72 : 1.1) * _pitchFrom(c['voice_pitch'] as String?);
+      // The phone may have only one or two voices per gender. When a voice
+      // is already speaking for another character, this character gets a
+      // clearly different pitch and pace, so two men (or two women) never
+      // sound the same.
+      const pitchSteps = [1.0, 0.86, 1.14, 0.78, 1.24, 0.92, 1.08];
+      const rateSteps = [1.0, 1.08, 0.92, 1.12, 0.88, 1.04, 0.96];
+      final reuse = v == null ? 0 : (used[v.name]! - 1) % pitchSteps.length;
+      // Pick names used by the user's own choice keep their exact sound.
+      final vary = picked == null || picked.isEmpty;
+      final rate0 = rf is num ? rf.toDouble() : _rateFrom(c['voice_rate'] as String?);
       byCharacter[c['name'].toString()] = (
         v,
-        rf is num ? rf.toDouble() : _rateFrom(c['voice_rate'] as String?),
-        pitch,
+        vary ? rate0 * rateSteps[reuse] : rate0,
+        vary ? pitch * pitchSteps[reuse] : pitch,
       );
     }
 
