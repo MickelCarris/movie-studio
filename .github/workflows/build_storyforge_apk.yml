@@ -6,6 +6,11 @@ on:
     paths: ['storyforge/mobile/**', 'storyforge/kaggle/**', '.github/workflows/build_storyforge_apk.yml']
   workflow_dispatch:
 
+# The APK goes to the "storyforge-latest" release (one stable link, a plain
+# .apk, and releases don't use the artifact storage quota, which filled up).
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -158,9 +163,24 @@ jobs:
         run: |
           flutter build apk --debug
 
-      - name: Upload APK
+      - name: Publish APK to the storyforge-latest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp storyforge/mobile/build/app/outputs/flutter-apk/app-debug.apk storyforge-debug.apk
+          if ! gh release view storyforge-latest -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create storyforge-latest -R "$GITHUB_REPOSITORY" --prerelease \
+              --target "$GITHUB_SHA" --title "StoryForge — latest test app" \
+              --notes "Newest StoryForge debug APK. Download storyforge-debug.apk and install it over the old app."
+          fi
+          gh release upload storyforge-latest storyforge-debug.apk --clobber -R "$GITHUB_REPOSITORY"
+          gh release edit storyforge-latest -R "$GITHUB_REPOSITORY" \
+            --notes "Newest StoryForge debug APK, built from ${GITHUB_SHA::7} on $(date -u '+%Y-%m-%d %H:%M') UTC. Download storyforge-debug.apk and install it over the old app."
+
+      - name: Upload APK (also as a run artifact, if storage allows)
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: storyforge-debug
           path: storyforge/mobile/build/app/outputs/flutter-apk/app-debug.apk
-          retention-days: 30
+          retention-days: 3
