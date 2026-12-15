@@ -24,6 +24,11 @@ class AppSettings {
   /// Which phone voices are male / female (Android doesn't say; the user
   /// marks them in Settings after listening). voice name -> 'male'|'female'.
   Map<String, String> voiceGender = {};
+  /// Who speaks the lines: 'phone' (Android voices, instant) or 'kaggle'
+  /// (Indic Parler-TTS on Kaggle, a described voice per character, made in
+  /// the film job; the phone voices stay as the backup).
+  String voiceSource = 'phone';
+  String? hfToken; // Hugging Face key: Indic Parler-TTS is a gated model
 
   bool get hasKaggle =>
       (kaggleUsername ?? '').isNotEmpty && (kaggleKey ?? '').isNotEmpty;
@@ -57,6 +62,8 @@ class AppSettings {
         s.geminiModel = (d['gemini_model'] as String?) ?? 'gemini-flash-latest';
         s.videoModel = (d['video_model'] as String?) ?? 'fast';
         s.voiceGender = Map<String, String>.from((d['voice_gender'] as Map?) ?? {});
+        s.voiceSource = (d['voice_source'] as String?) ?? 'phone';
+        s.hfToken = d['hf_token'] as String?;
       }
     } catch (_) {}
     _cached = s;
@@ -77,6 +84,8 @@ class AppSettings {
       'gemini_model': geminiModel,
       'video_model': videoModel,
       'voice_gender': voiceGender,
+      'voice_source': voiceSource,
+      'hf_token': hfToken,
     }));
     _cached = this;
   }

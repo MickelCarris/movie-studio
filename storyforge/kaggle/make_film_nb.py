@@ -5,6 +5,8 @@ notebooks next to this file. Run: python3 make_film_nb.py
 import json
 from pathlib import Path
 
+from film_voices_parts import TTS_SETUP, TTS_GEN, LIPSYNC_USES_AI_VOICES
+
 HERE = Path(__file__).parent
 cells = []
 
@@ -51,6 +53,7 @@ md("""# StoryForge AI — Film (video + lip sync + music in one Kaggle job)
 Pushed and run automatically by the StoryForge app. One GPU session does
 everything, so the film waits in Kaggle's queue only once:
 
+0. **AI voices** (Indic Parler-TTS) when the app asks → `voices/scene_NNN.wav`
 1. **Video**: character pictures (SDXL + IP-Adapter), then each shot
    (LTX-Video fast, or CogVideoX/Wan) → `rendered_clips/scene_NNN.mp4`
 2. **Lip sync** for talking scenes (LatentSync 1.5) → `lipsync/scene_NNN.mp4`
@@ -78,6 +81,11 @@ def run_part(section, files):
     return True
 """)
 
+code("DO_TTS = bool((FULL.get('tts') or {}).get('lines'))\nprint('AI voices:', DO_TTS)")
+section('voices', '0. AI voices (Indic Parler-TTS)', [TTS_SETUP, TTS_GEN], guard='DO_TTS', on_fail=
+        "    Path('/kaggle/working/voices.json').write_text(json.dumps({'ok': False, 'done': [], "
+        "'error': 'AI voices stopped on Kaggle: ' + PART_ERROR}))")
+
 section('video', '1. Video', render[2:],
         "    print('Video step stopped early; the clips made so far are kept.')")
 
@@ -104,7 +112,8 @@ l1 = must_replace(l1, "job = json.loads(base64.b64decode(EMBEDDED_JOB_B64).decod
                   "job = FULL.get('lipsync') or {'scenes': []}")
 l1 = must_replace(l1, "Path('/kaggle/input').rglob('scene_*.mp4')",
                   "Path('/kaggle/working/rendered_clips').glob('scene_*.mp4')")
-md('Lip sync runs only when the app sent voices for it.')
+md('Lip sync runs only when the app sent voices for it. AI voices (step 0) replace the phone voices.')
+code(LIPSYNC_USES_AI_VOICES)
 code("DO_LIPSYNC = bool((FULL.get('lipsync') or {}).get('scenes'))\nprint('Lip sync:', DO_LIPSYNC)")
 section('lipsync', '2. Lip sync', [l1] + lips[1:], guard='DO_LIPSYNC', on_fail=
         "    Path('/kaggle/working/lipsync.json').write_text(json.dumps({'ok': False, 'done': [], "

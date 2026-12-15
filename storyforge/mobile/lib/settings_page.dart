@@ -40,6 +40,7 @@ class _SettingsPageState extends State<SettingsPage> with WidgetsBindingObserver
   final _key = TextEditingController();
   final _gemKey = TextEditingController();
   final _gemModel = TextEditingController();
+  final _hf = TextEditingController();
   final LocalTts _tts = LocalTts();
   AppSettings? _s;
   String _kaggleNote = '';
@@ -82,6 +83,7 @@ class _SettingsPageState extends State<SettingsPage> with WidgetsBindingObserver
     _key.text = s.kaggleKey ?? '';
     _gemKey.text = s.geminiKey ?? '';
     _gemModel.text = s.geminiModel;
+    _hf.text = s.hfToken ?? '';
     final engines = await _tts.listEngines();
     if (!mounted) return;
     setState(() {
@@ -163,6 +165,24 @@ class _SettingsPageState extends State<SettingsPage> with WidgetsBindingObserver
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('✅ Gemini key saved')));
     }
+  }
+
+  Future<void> _setVoiceSource(String? v) async {
+    if (v == null) return;
+    _s!.voiceSource = v;
+    await _s!.save();
+    setState(() {});
+  }
+
+  Future<void> _saveHf() async {
+    final t = _hf.text.trim();
+    _s!.hfToken = t;
+    await _s!.save();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(t.startsWith('hf_')
+            ? '✅ Hugging Face key saved'
+            : '⚠️ Saved, but Hugging Face keys start with "hf_". Check it.')));
   }
 
   // ── Voice ─────────────────────────────────────────────────────────────────
@@ -342,6 +362,50 @@ class _SettingsPageState extends State<SettingsPage> with WidgetsBindingObserver
                     child: const Text('Get a free key'),
                   ),
                   TextButton(onPressed: _pasteGeminiKey, child: const Text('Paste')),
+                ]),
+              ],
+              const Divider(height: 32),
+              Text('Who speaks the lines', style: Theme.of(context).textTheme.titleMedium),
+              RadioListTile<String>(
+                value: 'phone',
+                groupValue: s.voiceSource,
+                onChanged: _setVoiceSource,
+                title: const Text('Phone voices (instant)'),
+                subtitle: const Text('The voices installed on this phone (below).'),
+              ),
+              RadioListTile<String>(
+                value: 'kaggle',
+                groupValue: s.voiceSource,
+                onChanged: _setVoiceSource,
+                title: const Text('AI voices on Kaggle — many Tamil voices'),
+                subtitle: const Text('Indic Parler-TTS (free, open). Each character gets their own '
+                    'voice from a description (deep, calm, fast, old…). Made in the same Kaggle job '
+                    'as the video. Phone voices stay as the backup.'),
+              ),
+              if (s.voiceSource == 'kaggle') ...[
+                const Text(
+                  'Once: make a free Hugging Face account, open the model page and tap "Agree and '
+                  'access", then create a key (type: Read) and paste it here.',
+                  style: TextStyle(fontSize: 12, color: Colors.grey),
+                ),
+                TextField(
+                  controller: _hf,
+                  obscureText: true,
+                  decoration: const InputDecoration(labelText: 'Hugging Face key (hf_…)'),
+                ),
+                const SizedBox(height: 8),
+                Wrap(spacing: 8, children: [
+                  FilledButton(onPressed: _saveHf, child: const Text('Save key')),
+                  TextButton(
+                    onPressed: () => launchUrl(Uri.parse('https://huggingface.co/ai4bharat/indic-parler-tts'),
+                        mode: LaunchMode.externalApplication),
+                    child: const Text('1. Model page (Agree)'),
+                  ),
+                  TextButton(
+                    onPressed: () => launchUrl(Uri.parse('https://huggingface.co/settings/tokens'),
+                        mode: LaunchMode.externalApplication),
+                    child: const Text('2. Get a key'),
+                  ),
                 ]),
               ],
               const Divider(height: 32),

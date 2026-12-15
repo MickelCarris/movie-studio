@@ -115,6 +115,7 @@ class _ScriptPageState extends State<ScriptPage> {
     final nameEn = TextEditingController(text: (c['name_en'] ?? '').toString());
     final species = TextEditingController(text: (c['species'] ?? '').toString());
     final look = TextEditingController(text: (c['appearance'] ?? '').toString());
+    final voiceDesc = TextEditingController(text: (c['voice_desc'] ?? '').toString());
     var kind = (c['kind'] ?? 'human').toString();
     if (!['human', 'animal', 'bird', 'other'].contains(kind)) kind = 'human';
     var humanlike = c['humanlike'] != false;
@@ -200,6 +201,8 @@ class _ScriptPageState extends State<ScriptPage> {
               _field(species, 'What it is (English: man, girl, tiger, crow…)'),
               _field(nameEn, 'Name on the badge (English letters)'),
               _field(look, 'Appearance (English, same in every shot)', lines: 6),
+              _field(voiceDesc, 'AI voice on Kaggle (English, optional: e.g. deep, slow, '
+                  'serious old man)', lines: 3),
             ]),
           ),
           actions: [
@@ -218,6 +221,7 @@ class _ScriptPageState extends State<ScriptPage> {
       c['species'] = species.text.trim();
       c['name_en'] = nameEn.text.trim();
       c['appearance'] = look.text.trim();
+      c['voice_desc'] = voiceDesc.text.trim();
       _dirty = true;
     });
   }

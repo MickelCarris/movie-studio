@@ -200,7 +200,8 @@ class Kaggle {
   /// Kaggle job (storyforge_film.ipynb), so the film waits in the queue once.
   Future<String> startRender(String pid, Map<String, dynamic> project,
       {List<Map<String, dynamic>> lipsync = const [],
-      List<Map<String, dynamic>> musicTracks = const []}) async {
+      List<Map<String, dynamic>> musicTracks = const [],
+      Map<String, dynamic>? tts}) async {
     final settings = await AppSettings.load();
     final job = {
       'video_model': settings.videoModel,
@@ -215,6 +216,7 @@ class Kaggle {
       'characters': project['characters'] ?? [],
       if (lipsync.isNotEmpty) 'lipsync': {'scenes': lipsync},
       if (musicTracks.isNotEmpty) 'music': {'tracks': musicTracks},
+      if (tts != null) 'tts': tts,
     };
     return _push(
       asset: 'assets/storyforge_film.ipynb',

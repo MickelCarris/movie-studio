@@ -5,6 +5,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'kaggle.dart';
+import 'kaggle_voices.dart';
 import 'lipsync.dart';
 import 'music.dart';
 import 'project_store.dart';
@@ -13,6 +14,17 @@ import 'project_store.dart';
 /// the user about what started next (or null).
 Future<String?> afterClipsArrived(String pid, List<int> got) async {
   await _fetchCharacterPictures(pid);
+  // AI voices from the same job replace the phone voices first, so the
+  // lip-synced clips and the film use the same voice.
+  if ((await ProjectStore.load(pid))['kaggle_voices'] == 'making') {
+    try {
+      await applyKaggleVoices(pid);
+    } catch (_) {
+      final d0 = await ProjectStore.load(pid);
+      d0['kaggle_voices'] = 'error';
+      await ProjectStore.save(pid, d0);
+    }
+  }
   final d = await ProjectStore.load(pid);
   d['kaggle_clips'] = got;
   if (d['lipsync_combined'] == true && d['lipsync_kernel_ref'] == d['kaggle_kernel_ref']) {

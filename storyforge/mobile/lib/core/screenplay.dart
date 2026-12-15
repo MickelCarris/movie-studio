@@ -490,6 +490,7 @@ double _rateFor(String kind, String size, String age) {
       'humanlike': raw['humanlike'] is bool ? raw['humanlike'] : true,
       // A phone voice the user picked for this character (script page).
       'voice_name': _str(raw['voice_name']).isEmpty ? null : _str(raw['voice_name']),
+      if (_str(raw['voice_desc']).isNotEmpty) 'voice_desc': _str(raw['voice_desc']),
       'pitch_factor': _pitchFor(kind, size, gender, age),
       // Pitch from kind/size/age only; the male/female part depends on
       // which phone voice the character gets (voice.dart).

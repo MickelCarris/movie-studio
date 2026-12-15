@@ -13,6 +13,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'core/app_settings.dart';
 import 'core/film.dart';
 import 'core/kaggle.dart';
+import 'core/kaggle_voices.dart';
 import 'core/lipsync.dart';
 import 'core/music.dart';
 import 'core/pipeline.dart';
@@ -663,6 +664,10 @@ class _ProjectPageState extends State<ProjectPage> {
   Future<void> _generateVoice() async {
     final lang = _voiceLang ?? 'en';
     _setLog('Making the voice…', busy: true);
+    // Phone voices from now on (AI voices come back with the next film job).
+    for (final k in ['kaggle_voices', 'kaggle_voices_count', 'kaggle_voices_error']) {
+      _data!.remove(k);
+    }
     try {
       final n = await _voiceMaker.voiceProject(_pid, _data!, lang,
           onProgress: (done, total) => _setLog('Making the voice: scene $done/$total…', busy: true));
@@ -697,6 +702,18 @@ class _ProjectPageState extends State<ProjectPage> {
     // in Kaggle's queue only once. Lip sync needs the voice: make it first.
     final notes = <String>[];
     var lip = <Map<String, dynamic>>[];
+    // AI voices on Kaggle: the phone voices are made first (they give the
+    // translated lines and stay as the backup), then sent with the job.
+    final settings = await AppSettings.load();
+    Map<String, dynamic>? tts;
+    if (settings.voiceSource == 'kaggle') {
+      if ((settings.hfToken ?? '').isEmpty) {
+        notes.add('⚠️ AI voices need a Hugging Face key (Settings) — using the phone voices.');
+      } else {
+        if (_voiced.length < _scenes.length) await _generateVoice();
+        tts = await buildTtsJob(_pid, settings.hfToken!);
+      }
+    }
     if (_lipOn) {
       try {
         var talking = await LipSync.voicedTalkingScenes(_pid);
@@ -720,7 +737,7 @@ class _ProjectPageState extends State<ProjectPage> {
     try {
       final kaggle = await Kaggle.fromSettings();
       final ref = await kaggle.startRender(_pid, (await ProjectStore.load(_pid)),
-          lipsync: lip, musicTracks: music);
+          lipsync: lip, musicTracks: music, tts: tts);
       final d = await ProjectStore.load(_pid);
       final now = DateTime.now().millisecondsSinceEpoch;
       d['kaggle_kernel_ref'] = ref;
@@ -745,10 +762,17 @@ class _ProjectPageState extends State<ProjectPage> {
         d['music_started_at'] = now;
         d.remove('music_error');
       }
+      if (tts != null) {
+        d['kaggle_voices'] = 'making';
+      } else {
+        d.remove('kaggle_voices');
+      }
+      d.remove('kaggle_voices_error');
       // Nothing left to start separately after the clips arrive.
       d['auto_music_pending'] = false;
       await ProjectStore.save(_pid, d);
-      final parts = ['video', if (lip.isNotEmpty) 'lip sync', if (music.isNotEmpty) 'AI music'];
+      final parts = ['video', if (tts != null) 'AI voices', if (lip.isNotEmpty) 'lip sync',
+        if (music.isNotEmpty) 'AI music'];
       _setLog('✅ Kaggle accepted the film job: ${parts.join(' + ')} in one go. '
           'It waits once for a free GPU, then takes about 1–2 hours. You can close '
           'the app — everything is fetched when you open it again.'
@@ -1180,7 +1204,12 @@ class _ProjectPageState extends State<ProjectPage> {
         _StepCard(
           step: '2',
           title: 'Voice',
-          subtitle: voiced > 0 ? '✅ $voiced scenes voiced' : 'Spoken by your phone\'s voice — works offline',
+          subtitle: switch (_data?['kaggle_voices']) {
+            'making' => '🗣 AI voices are being made in the film job on Kaggle (phone voices as backup)',
+            'done' => '✅ AI voices from Kaggle for ${_data?['kaggle_voices_count']} scenes',
+            'error' => '⚠️ AI voices didn\'t work${_data?['kaggle_voices_error'] != null ? ': ${_data?['kaggle_voices_error']}' : ''} — phone voices used',
+            _ => voiced > 0 ? '✅ $voiced scenes voiced' : 'Spoken by your phone\'s voice — works offline',
+          },
           done: voiced >= total && total > 0,
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             DropdownButtonFormField<String>(
