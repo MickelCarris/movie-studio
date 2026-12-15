@@ -130,6 +130,28 @@ class Kaggle {
   static String scriptSlugFor(String pid) => 'storyforge-script-${pid.substring(0, 8).toLowerCase()}';
   static String musicSlugFor(String pid) => 'storyforge-music-${pid.substring(0, 8).toLowerCase()}';
   static String lipSlugFor(String pid) => 'storyforge-lipsync-${pid.substring(0, 8).toLowerCase()}';
+  static String voiceSlugFor(String pid) => 'storyforge-voices-${pid.substring(0, 8).toLowerCase()}';
+
+  /// New AI voices (and lip sync to them) for a film whose video is already
+  /// made: the film notebook with the video step off, reading the clips from
+  /// the render notebook's output ([renderRef]).
+  Future<String> startRevoice(String pid, String renderRef,
+      {Map<String, dynamic>? tts, List<Map<String, dynamic>> lipsync = const []}) {
+    return _push(
+      asset: 'assets/storyforge_film.ipynb',
+      slug: voiceSlugFor(pid),
+      title: 'StoryForge Voices ${pid.substring(0, 8).toLowerCase()}',
+      job: {
+        'video': false,
+        'title': 'voices',
+        'scenes': <Map<String, dynamic>>[],
+        'characters': <Map<String, dynamic>>[],
+        if (tts != null) 'tts': tts,
+        if (lipsync.isNotEmpty) 'lipsync': {'scenes': lipsync},
+      },
+      kernelSources: [renderRef],
+    );
+  }
 
   /// Pushes the lip-sync notebook. It reads the clips from the render
   /// notebook's output ([renderRef]); [scenes]: [{scene_number, voice_b64}].

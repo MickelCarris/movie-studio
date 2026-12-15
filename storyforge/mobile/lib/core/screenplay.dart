@@ -329,7 +329,7 @@ Rules:
 1. Keep EVERY dialogue line, in the same order, with the same speaker. One line = one shot. If a line is not in $lang, translate it into natural spoken $lang and keep its meaning and humour.
 2. "Narrator", "Loudspeaker", "Phone", "Villager" and similar voices are spoken lines: use speaker null for Narrator/Loudspeaker/Phone/on-screen text, or a minor character for a named villager. Text shown on a phone screen (e.g. "PHONE TEXT:") becomes a narrator line.
 3. Characters: use the script's own character descriptions (appearance, clothes, colours, body) for "appearance" in English, under 35 words, identical in every shot. Decide "kind" (human, animal, bird) and "gender" from the description; "name_en" is the name in English letters.
-4. For each shot take "location", "time_of_day", "camera" and "action" (English, what we SEE) from the script's scene setting and Visual / action notes around that line, e.g. "Bunny jumps up as if he won the lottery". Never put dialogue in "action".
+4. When a character speaks, use a close-up or medium close-up of the speaker facing the camera, unless the script asks for another shot. For each shot take "location", "time_of_day", "camera" and "action" (English, what we SEE) from the script's scene setting and Visual / action notes around that line, e.g. "Bunny jumps up as if he won the lottery". Never put dialogue in "action".
 5. "mood" is one of: calm, happy, sad, action, suspense, surprise. "emotion" is the speaker's expression (one English word). "music" from the scene's sound/music notes if any.
 6. Ignore images, links, timestamps, sound-effect lists, YouTube titles/descriptions, production tips and anything that is not part of the film.
 7. Up to 80 shots. Merge two very short lines by the same speaker in a row into one shot.
@@ -375,6 +375,7 @@ Rules:
 4. Give every character ONE fixed "appearance" in English that is used in every shot: humans - age, skin tone, hair, face, clothes and colours; animals and birds are ANTHROPOMORPHIC, a mix of the animal and a human like in animated movies: the species' head, fur or feather colours, markings, ears, tail or beak, but standing upright on two legs with a human-like body, hands (wings as hands for birds), human facial expressions, and clothes that fit their role (e.g. a king tiger in a royal robe, a farmer cow in a dhoti and towel). Make different characters look clearly different. Keep each appearance under 35 words.
 5. "name_en" is the character's name in English letters (used on a name badge).
 6. Make 6 to 20 shots in story order. Each shot has exactly one speaker (a character's "name") or null for narration. Characters may also be named in "characters_in_shot" when they are seen but not speaking.
+6b. When a character speaks, the camera is a close-up or medium close-up of the speaker facing the camera (face and mouth clearly visible), except the first shot in a new place, which may be wide.
 7. "location", "time_of_day", "camera" and "action" are in English and describe what we SEE: the place, the light, the camera shot (wide, medium, close-up, over-the-shoulder, low angle...), and what the characters do (under 30 words). Never put dialogue or on-screen text in "action".
 8. "mood" is one of: calm, happy, sad, action, suspense, surprise. "emotion" is the speaker's facial expression (one English word).
 9. "music" is a short English description of fitting background music (instruments, tempo, feeling).
@@ -491,6 +492,7 @@ double _rateFor(String kind, String size, String age) {
       // A phone voice the user picked for this character (script page).
       'voice_name': _str(raw['voice_name']).isEmpty ? null : _str(raw['voice_name']),
       if (_str(raw['voice_desc']).isNotEmpty) 'voice_desc': _str(raw['voice_desc']),
+      if (_str(raw['ai_voice']).isNotEmpty) 'ai_voice': _str(raw['ai_voice']),
       'pitch_factor': _pitchFor(kind, size, gender, age),
       // Pitch from kind/size/age only; the male/female part depends on
       // which phone voice the character gets (voice.dart).
@@ -527,6 +529,7 @@ double _rateFor(String kind, String size, String age) {
 
   final scenes = <Map<String, dynamic>>[];
   var n = 1;
+  String? lastLocation;
   for (final raw in ((sp['shots'] as List?) ?? const [])) {
     if (raw is! Map) continue;
     final text = _str(raw['text']);
@@ -544,7 +547,16 @@ double _rateFor(String kind, String size, String age) {
 
     final location = _onlyLatin(_str(raw['location'], 'a place that fits the story'));
     final time = _onlyLatin(_str(raw['time_of_day'], 'day'));
-    final camera = _onlyLatin(_str(raw['camera'], 'medium'));
+    var camera = _onlyLatin(_str(raw['camera'], 'medium'));
+    // A character who speaks is shown in close-up, facing the camera, so the
+    // audience sees who talks (and lip sync finds the face) -- except the
+    // first shot of a new place, which may stay wide to show where we are.
+    final newPlace = _str(raw['location']) != lastLocation;
+    lastLocation = _str(raw['location']);
+    final lc = camera.toLowerCase();
+    if (speaker != null && !newPlace && !lc.contains('close') && !lc.contains('over')) {
+      camera = 'medium close-up';
+    }
     // An action that is the spoken line itself (quick writer) is kept as is:
     // the render notebook translates exactly that part to English.
     final rawAction = _str(raw['action']);
@@ -555,7 +567,8 @@ double _rateFor(String kind, String size, String age) {
     if (action.isNotEmpty) prompt.write('$action. ');
     if (inShot.isNotEmpty) prompt.write('${inShot.map(describe).join('. ')}. ');
     if (speaker != null) {
-      prompt.write('${speaker['name_en']} is speaking, ${emotion.isEmpty ? 'neutral' : emotion} expression. ');
+      prompt.write('${speaker['name_en']} is speaking, ${emotion.isEmpty ? 'neutral' : emotion} expression'
+          '${camera.toLowerCase().contains('close') ? ', face clearly visible, facing the camera, mouth visible' : ''}. ');
     }
     prompt.write('${location.isEmpty ? 'A place that fits the story' : location}, '
         '${time.isEmpty ? 'day' : time}. $mood mood. $_style. '

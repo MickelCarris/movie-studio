@@ -86,8 +86,20 @@ section('voices', '0. AI voices (Indic Parler-TTS)', [TTS_SETUP, TTS_GEN], guard
         "    Path('/kaggle/working/voices.json').write_text(json.dumps({'ok': False, 'done': [], "
         "'error': 'AI voices stopped on Kaggle: ' + PART_ERROR}))")
 
+code('''# A "new voices" job (video already made) reads the clips from the render
+# notebook's output, attached as input; a full film job makes them in step 1.
+DO_VIDEO = FULL.get('video', True) is not False
+CLIPS_DIR = Path('/kaggle/working/rendered_clips')
+if not DO_VIDEO:
+    import shutil
+    CLIPS_DIR = Path('/kaggle/temp/clips_in'); CLIPS_DIR.mkdir(parents=True, exist_ok=True)
+    for _p in Path('/kaggle/input').rglob('scene_*.mp4'):
+        if 'rendered_clips' in _p.parts:
+            shutil.copy(_p, CLIPS_DIR / _p.name)
+    print('Clips from the earlier render:', sorted(p.name for p in CLIPS_DIR.glob('*.mp4')))
+''')
 section('video', '1. Video', render[2:],
-        "    print('Video step stopped early; the clips made so far are kept.')")
+        "    print('Video step stopped early; the clips made so far are kept.')", guard='DO_VIDEO')
 
 md('## Free the GPU and disk for the next steps')
 code("""import gc, shutil, subprocess
@@ -111,7 +123,7 @@ l1 = must_replace(l1, "# The StoryForge app embeds the job here when it pushes t
 l1 = must_replace(l1, "job = json.loads(base64.b64decode(EMBEDDED_JOB_B64).decode('utf-8'))",
                   "job = FULL.get('lipsync') or {'scenes': []}")
 l1 = must_replace(l1, "Path('/kaggle/input').rglob('scene_*.mp4')",
-                  "Path('/kaggle/working/rendered_clips').glob('scene_*.mp4')")
+                  "CLIPS_DIR.glob('scene_*.mp4')")
 md('Lip sync runs only when the app sent voices for it. AI voices (step 0) replace the phone voices.')
 code(LIPSYNC_USES_AI_VOICES)
 code("DO_LIPSYNC = bool((FULL.get('lipsync') or {}).get('scenes'))\nprint('Lip sync:', DO_LIPSYNC)")

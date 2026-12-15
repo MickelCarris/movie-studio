@@ -12,6 +12,7 @@ import 'package:ffmpeg_kit_flutter_new/ffmpeg_kit.dart';
 import 'package:ffmpeg_kit_flutter_new/return_code.dart';
 
 import 'kaggle.dart';
+import 'kaggle_voices.dart';
 import 'project_store.dart';
 
 class LipSyncError implements Exception {
@@ -119,6 +120,24 @@ class LipSync {
     }
     // Same job as the video: swap clips only after the video clips are in.
     if (d['lipsync_combined'] == true && d['kaggle_fetched'] != true) return null;
+    // New AI voices from this same job go in first, so lips and voice match.
+    if (d['kaggle_voices'] == 'making' && d['kaggle_voices_ref'] == ref) {
+      try {
+        await applyKaggleVoices(pid);
+      } catch (_) {
+        final e = await ProjectStore.load(pid);
+        e['kaggle_voices'] = 'error';
+        await ProjectStore.save(pid, e);
+      }
+    }
+    if (d['lipsync_requested'] == false) {
+      // A voices-only job (lip sync switched off): nothing to swap.
+      final fresh = await ProjectStore.load(pid);
+      fresh['lipsync_state'] = 'done';
+      fresh.remove('lipsync_requested');
+      await ProjectStore.save(pid, fresh);
+      return (<int>[], <String, String>{});
+    }
 
     final text = await k.fetchText(ref, 'lipsync.json');
     final manifest = text == null ? <String, dynamic>{} : Map<String, dynamic>.from(jsonDecode(text) as Map);

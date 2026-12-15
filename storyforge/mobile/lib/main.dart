@@ -678,6 +678,76 @@ class _ProjectPageState extends State<ProjectPage> {
     await _refresh();
   }
 
+  /// New AI voices for a film whose video is already made: one Kaggle job
+  /// makes the voices (each character as set on the script page) and lip
+  /// syncs the clips to them again. The video itself is kept.
+  Future<void> _revoice() async {
+    final d0 = await ProjectStore.load(_pid);
+    final renderRef = d0['kaggle_kernel_ref'] as String?;
+    if (renderRef == null || d0['kaggle_fetched'] != true) {
+      _setLog('❌ This needs the video clips from Kaggle first (step 3).');
+      return;
+    }
+    final settings = await AppSettings.load();
+    if (!settings.hasKaggle) {
+      _setLog('❌ Add your Kaggle account first (gear icon).');
+      return;
+    }
+    final english = (_voiceLang ?? d0['voice_language'] ?? d0['language']) == 'en';
+    if (!english && (settings.hfToken ?? '').isEmpty) {
+      await _needSettings('Hugging Face key needed',
+          'AI voices for Tamil and other Indian languages need a free Hugging Face key. '
+          'English voices need none. Open Settings → Who speaks the lines.');
+      return;
+    }
+    // Phone voices first: they give the (translated) lines and stay as the backup.
+    if (_voiced.length < _scenes.length) await _generateVoice();
+    _setLog('Sending the new voices job to Kaggle…', busy: true);
+    try {
+      // Put the original (not lip-synced) clips back: lips follow the new voices.
+      final folder = await ProjectStore.folder(_pid);
+      await for (final f in Directory('${folder.path}/clips').list()) {
+        final m = RegExp(r'orig_scene_(\d+)\.mp4$').firstMatch(f.path);
+        if (f is! File || m == null) continue;
+        await f.rename((await ProjectStore.clipFile(_pid, int.parse(m.group(1)!))).path);
+      }
+      final tts = await buildTtsJob(_pid, settings.hfToken ?? '');
+      if (tts == null) throw 'There are no lines to speak.';
+      var lip = <Map<String, dynamic>>[];
+      if (_lipOn) lip = await LipSync.voicePayload(_pid, await LipSync.candidates(_pid));
+      final k = await Kaggle.fromSettings();
+      final ref = await k.startRevoice(_pid, renderRef, tts: tts, lipsync: lip);
+      final d = await ProjectStore.load(_pid);
+      final now = DateTime.now().millisecondsSinceEpoch;
+      for (final key in ['lipsynced', 'lipsync_skipped', 'lipsync_error', 'lipsync_errors',
+          'kaggle_voices_error', 'lipsync_running_since']) {
+        d.remove(key);
+      }
+      d['kaggle_voices'] = 'making';
+      d['kaggle_voices_ref'] = ref;
+      d['lipsync_kernel_ref'] = ref;
+      d['lipsync_combined'] = true;
+      d['lipsync_state'] = 'making';
+      d['lipsync_requested'] = lip.isNotEmpty;
+      d['lipsync_started_at'] = now;
+      d['lipsync_kaggle_state'] = 'queued';
+      await ProjectStore.save(_pid, d);
+      _setLog('✅ Kaggle is making the new voices${lip.isNotEmpty ? ' and lip syncing to them' : ''}. '
+          'The video stays as it is. You can close the app; when it is done, tap Assemble film.');
+      await _refresh();
+      _startLipPolling();
+    } catch (e) {
+      _setLog('❌ New voices not started: $e');
+    }
+  }
+
+  Future<void> _setMusicVolume(double v) async {
+    final d = await ProjectStore.load(_pid);
+    d['music_volume'] = v;
+    await ProjectStore.save(_pid, d);
+    await _refresh();
+  }
+
   Future<void> _pickVoice(String? name) async {
     final s = await AppSettings.load();
     final lang = _voiceLang ?? 'en';
@@ -765,6 +835,7 @@ class _ProjectPageState extends State<ProjectPage> {
       }
       if (tts != null) {
         d['kaggle_voices'] = 'making';
+        d['kaggle_voices_ref'] = ref;
       } else {
         d.remove('kaggle_voices');
       }
@@ -1013,7 +1084,15 @@ class _ProjectPageState extends State<ProjectPage> {
       final skippedText = skipped.isEmpty
           ? ''
           : '\nNot lip synced: ${skipped.entries.map((e) => 'scene ${e.key} (${e.value})').join(', ')}.';
-      if (synced.isEmpty) {
+      final dv = await ProjectStore.load(_pid);
+      final voiceNote = switch (dv['kaggle_voices']) {
+        'done' => '🗣 New AI voices for ${dv['kaggle_voices_count']} scenes.\n',
+        'error' => '⚠️ AI voices didn\'t work${dv['kaggle_voices_error'] != null ? ': ${dv['kaggle_voices_error']}' : ''} — phone voices kept.\n',
+        _ => '',
+      };
+      if (synced.isEmpty && skipped.isEmpty) {
+        _setLog('${voiceNote}Tap Assemble film to hear it.');
+      } else if (synced.isEmpty) {
         // Show the end of Kaggle's error for the first failed scene.
         final d = await ProjectStore.load(_pid);
         final errs = (d['lipsync_errors'] as Map?) ?? const {};
@@ -1022,7 +1101,7 @@ class _ProjectPageState extends State<ProjectPage> {
         _setLog('❌ Lip sync didn\'t work for any scene.$skippedText'
             '${lastLine.isEmpty ? '' : '\nKaggle said: $lastLine'}');
       } else {
-        _setLog('✅ Lip sync done for ${synced.length} scenes.$skippedText');
+        _setLog('$voiceNote✅ Lip sync done for ${synced.length} scenes.$skippedText');
       }
       final next = await afterLipSync(_pid);
       if (next != null) _setLog('$_log\n$next');
@@ -1265,11 +1344,29 @@ class _ProjectPageState extends State<ProjectPage> {
               style: TextStyle(fontSize: 12, color: Colors.grey),
             ),
             const SizedBox(height: 8),
-            FilledButton.icon(
-              onPressed: (total == 0 || _busy) ? null : _generateVoice,
-              icon: const Icon(Icons.record_voice_over),
-              label: Text(voiced > 0 ? 'Re-make voice' : 'Make voice'),
-            ),
+            Wrap(spacing: 8, runSpacing: 4, children: [
+              FilledButton.icon(
+                onPressed: (total == 0 || _busy) ? null : _generateVoice,
+                icon: const Icon(Icons.record_voice_over),
+                label: Text(voiced > 0 ? 'Re-make phone voice' : 'Make voice'),
+              ),
+              if (_data?['kaggle_fetched'] == true)
+                OutlinedButton.icon(
+                  onPressed: (_busy || _data?['kaggle_voices'] == 'making') ? null : _revoice,
+                  icon: const Icon(Icons.auto_awesome),
+                  label: const Text('New AI voices (keeps the video)'),
+                ),
+            ]),
+            if (_data?['kaggle_fetched'] == true)
+              const Padding(
+                padding: EdgeInsets.only(top: 4),
+                child: Text(
+                  'Change who sounds like what on the script page (tap a character → AI voice), '
+                  'then tap "New AI voices". Kaggle makes the voices and lip syncs again; the video '
+                  'is not made again. Then tap Assemble film.',
+                  style: TextStyle(fontSize: 11, color: Colors.grey),
+                ),
+              ),
           ]),
         ),
 
@@ -1392,6 +1489,26 @@ class _ProjectPageState extends State<ProjectPage> {
                 if (d['music_name'] != null)
                   TextButton(onPressed: _busy ? null : _removeMusic, child: const Text('Remove')),
               ]),
+            if (_musicMode != 'none') ...[
+              const SizedBox(height: 8),
+              Row(children: [
+                const Icon(Icons.volume_down, size: 18),
+                Expanded(
+                  child: Slider(
+                    value: ((d['music_volume'] as num?) ?? 0.5).toDouble().clamp(0.0, 1.0),
+                    divisions: 10,
+                    label: '${(((d['music_volume'] as num?) ?? 0.5) * 100).round()}%',
+                    onChanged: _busy ? null : _setMusicVolume,
+                  ),
+                ),
+                const Icon(Icons.volume_up, size: 18),
+              ]),
+              const Text(
+                'Music volume. It dips under the voices by itself. Change it any time, then '
+                'tap Assemble film again: no Kaggle needed.',
+                style: TextStyle(fontSize: 11, color: Colors.grey),
+              ),
+            ],
           ]),
         ),
 

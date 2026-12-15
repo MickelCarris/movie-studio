@@ -60,6 +60,34 @@ const _kokoroFemale = ['af_heart', 'bf_emma', 'af_bella', 'bf_isabella', 'af_nic
 const _kokoroAll = [..._kokoroMale, ..._kokoroFemale, 'bm_fable', 'am_adam', 'af_kore', 'af_river'];
 const narratorVoice = 'bm_fable';
 
+/// For the script page: every English AI voice with a plain label.
+const kokoroChoices = <String, String>{
+  'am_michael': 'Michael (US man, warm)',
+  'am_fenrir': 'Fenrir (US man, deep)',
+  'am_eric': 'Eric (US man, confident)',
+  'am_liam': 'Liam (US young man)',
+  'am_puck': 'Puck (US young man, playful)',
+  'am_echo': 'Echo (US man, light)',
+  'am_onyx': 'Onyx (US man, low)',
+  'am_adam': 'Adam (US man)',
+  'bm_george': 'George (British older man, deep)',
+  'bm_lewis': 'Lewis (British man, serious)',
+  'bm_daniel': 'Daniel (British man)',
+  'bm_fable': 'Fable (British storyteller)',
+  'af_heart': 'Heart (US woman, warm)',
+  'af_bella': 'Bella (US woman, lively)',
+  'af_nicole': 'Nicole (US woman, soft)',
+  'af_sarah': 'Sarah (US woman)',
+  'af_sky': 'Sky (US young woman, light)',
+  'af_nova': 'Nova (US young woman)',
+  'af_kore': 'Kore (US woman, calm)',
+  'af_river': 'River (US woman)',
+  'bf_emma': 'Emma (British woman, clear)',
+  'bf_isabella': 'Isabella (British woman, mature)',
+  'bf_alice': 'Alice (British woman)',
+  'bf_lily': 'Lily (British young woman)',
+};
+
 /// Strong feelings get more expressive speech.
 double exaggerationFor(Object? emotion) {
   final e = (emotion ?? '').toString().toLowerCase();
@@ -145,7 +173,7 @@ Map<String, dynamic>? _englishJob(Map d) {
 /// Returns a note for the user.
 Future<String> applyKaggleVoices(String pid) async {
   final d = await ProjectStore.load(pid);
-  final ref = d['kaggle_kernel_ref'] as String?;
+  final ref = (d['kaggle_voices_ref'] ?? d['kaggle_kernel_ref']) as String?;
   if (ref == null) return '';
   final k = await Kaggle.fromSettings();
   String? error;

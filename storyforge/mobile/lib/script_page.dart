@@ -6,6 +6,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 
+import 'core/kaggle_voices.dart';
 import 'core/app_settings.dart';
 import 'core/project_store.dart';
 import 'core/voice.dart';
@@ -116,6 +117,8 @@ class _ScriptPageState extends State<ScriptPage> {
     final species = TextEditingController(text: (c['species'] ?? '').toString());
     final look = TextEditingController(text: (c['appearance'] ?? '').toString());
     final voiceDesc = TextEditingController(text: (c['voice_desc'] ?? '').toString());
+    String? aiVoice = c['ai_voice']?.toString();
+    if (!kokoroChoices.containsKey(aiVoice)) aiVoice = null;
     var kind = (c['kind'] ?? 'human').toString();
     if (!['human', 'animal', 'bird', 'other'].contains(kind)) kind = 'human';
     var humanlike = c['humanlike'] != false;
@@ -201,8 +204,20 @@ class _ScriptPageState extends State<ScriptPage> {
               _field(species, 'What it is (English: man, girl, tiger, crow…)'),
               _field(nameEn, 'Name on the badge (English letters)'),
               _field(look, 'Appearance (English, same in every shot)', lines: 6),
-              _field(voiceDesc, 'AI voice on Kaggle (English, optional: e.g. deep, slow, '
-                  'serious old man)', lines: 3),
+              DropdownButtonFormField<String?>(
+                value: aiVoice,
+                isExpanded: true,
+                decoration: const InputDecoration(labelText: 'AI voice (English films)'),
+                items: [
+                  const DropdownMenuItem<String?>(value: null, child: Text('Automatic (by gender & age)')),
+                  ...kokoroChoices.entries.map((e) =>
+                      DropdownMenuItem<String?>(value: e.key, child: Text(e.value))),
+                ],
+                onChanged: (v) => setD(() => aiVoice = v),
+              ),
+              const SizedBox(height: 8),
+              _field(voiceDesc, 'AI voice for Tamil / Indian languages (English words, optional: '
+                  'e.g. deep, slow, serious old man)', lines: 3),
             ]),
           ),
           actions: [
@@ -222,6 +237,7 @@ class _ScriptPageState extends State<ScriptPage> {
       c['name_en'] = nameEn.text.trim();
       c['appearance'] = look.text.trim();
       c['voice_desc'] = voiceDesc.text.trim();
+      c['ai_voice'] = aiVoice;
       _dirty = true;
     });
   }

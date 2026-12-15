@@ -393,13 +393,26 @@ Future<File> assembleFilm(String pid, {void Function(String note)? onProgress}) 
   }
   if (music != null) {
     onProgress?.call('Adding background music…');
-    await _ffmpeg([
-      '-y', '-i', silent.path, '-stream_loop', '-1', '-i', music.path,
-      '-filter_complex',
-      '[0:a]volume=1.0[va];[1:a]volume=0.18[mu];[va][mu]amix=inputs=2:duration=first:normalize=0[a]',
-      '-map', '0:v', '-map', '[a]', '-c:v', 'copy', '-c:a', 'aac', '-shortest',
-      '-movflags', '+faststart', out.path,
-    ]);
+    // Music volume from step 4 (0..1 on the slider; 0.5 = default). The music
+    // dips under the voices by itself (ducking) and comes up in the pauses.
+    final level = ((data['music_volume'] as num?) ?? 0.5).toDouble().clamp(0.0, 1.0);
+    final vol = (0.08 + level * 0.72).toStringAsFixed(2);
+    List<String> mix(String graph) => [
+          '-y', '-i', silent.path, '-stream_loop', '-1', '-i', music!.path,
+          '-filter_complex', graph,
+          '-map', '0:v', '-map', '[a]', '-c:v', 'copy', '-c:a', 'aac', '-shortest',
+          '-movflags', '+faststart', out.path,
+        ];
+    try {
+      await _ffmpeg(mix('[0:a]asplit=2[va][sc];[1:a]volume=$vol[mu];'
+          '[mu][sc]sidechaincompress=threshold=0.03:ratio=6:attack=20:release=400[md];'
+          '[va][md]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95[a]'));
+    } on FilmError {
+      // No ducking filter in this FFmpeg build: plain quieter music.
+      final plain = (0.06 + level * 0.3).toStringAsFixed(2);
+      await _ffmpeg(mix('[0:a]volume=1.0[va];[1:a]volume=$plain[mu];'
+          '[va][mu]amix=inputs=2:duration=first:normalize=0[a]'));
+    }
     await silent.delete();
   } else {
     if (await out.exists()) await out.delete();
