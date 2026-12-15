@@ -4,7 +4,9 @@
 //             the video render; takes a few minutes (default);
 //   gemini -- Google's Gemini free tier with the user's own free key; fast;
 //   quick  -- no AI: dialogue lines and sentences as written, instant.
+import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:http/http.dart' as http;
 
@@ -58,9 +60,18 @@ class ScriptWriter {
               headers: {'Content-Type': 'application/json', 'x-goog-api-key': key},
               body: jsonEncode(body),
             )
-            .timeout(const Duration(minutes: 3));
+            // A long finished script (40+ lines, translated) can take Gemini
+            // several minutes: 3 minutes was too short and looked like
+            // "no internet".
+            .timeout(const Duration(minutes: 10));
+      } on TimeoutException {
+        if (attempt < 2) continue;
+        throw ScriptError('Gemini took more than 10 minutes and gave up. '
+            'Try again, or split the script into shorter parts.');
+      } on SocketException catch (e) {
+        throw ScriptError('Could not reach Gemini: ${e.message}. Check the internet and try again.');
       } catch (e) {
-        throw ScriptError('Could not reach Gemini (no internet?).');
+        throw ScriptError('Could not reach Gemini: $e');
       }
       Map<String, dynamic> d = {};
       try {
