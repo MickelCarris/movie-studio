@@ -167,7 +167,10 @@ Map<String, dynamic>? _englishJob(Map d) {
     });
   }
   if (lines.isEmpty) return null;
-  return {'engine': 'chatterbox', 'language': 'en', 'lines': lines};
+  // Kokoro speaks each character with its own preset voice, so every
+  // character sounds clearly different. (Chatterbox cloning made the men
+  // sound alike, and the women alike.)
+  return {'engine': 'kokoro', 'language': 'en', 'lines': lines};
 }
 
 /// After the film job: put the AI voices in place of the phone voices.

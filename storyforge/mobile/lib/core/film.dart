@@ -247,10 +247,12 @@ Future<void> _processShot({
     }
     if (png != null) {
       args.addAll(['-i', png.path, '-filter_complex',
-          '[0:v]$vf[b];[b][2:v]overlay=0:0,format=yuv420p[v]',
-          '-map', '[v]', '-map', '1:a', '-t', duration.toStringAsFixed(2)]);
+          '[0:v]$vf[b];[b][2:v]overlay=0:0,format=yuv420p[v];[1:a]apad[a]',
+          '-map', '[v]', '-map', '[a]', '-t', duration.toStringAsFixed(2)]);
     } else {
-      args.addAll(['-map', '0:v', '-map', '1:a', '-vf', vf, '-t', duration.toStringAsFixed(2)]);
+      // apad: the sound runs the whole shot (silence after the line), so the
+      // joined film has no holes where the music would drop out.
+      args.addAll(['-map', '0:v', '-map', '1:a', '-vf', vf, '-af', 'apad', '-t', duration.toStringAsFixed(2)]);
     }
     args.addAll(_videoCodecArgs());
     args.addAll(['-c:a', 'aac', '-ar', '44100', '-ac', '2', out.path]);

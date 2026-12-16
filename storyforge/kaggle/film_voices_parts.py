@@ -25,12 +25,13 @@ TENV = Path('/kaggle/temp/ttsenv')
 TPY = str(TENV / 'bin' / 'python')
 tts_ok = vsh('pip install -q uv') == 0 and vsh(f'uv venv -q -p 3.11 {TENV}') == 0
 ENGINE = tts.get('engine', 'parler')
-if ENGINE == 'chatterbox':
+if ENGINE in ('chatterbox', 'kokoro'):
     # English: Chatterbox (Resemble AI, MIT) + Kokoro (Apache-2.0) for each
     # character's base voice. Versions checked to install together on 3.11.
     vsh('apt-get -qq -y install espeak-ng > /dev/null 2>&1')
     tts_ok = tts_ok and vsh(f'uv pip install -q -p {TPY} "torch==2.6.0" "torchaudio==2.6.0" '
-                            '"chatterbox-tts @ git+https://github.com/resemble-ai/chatterbox.git" '
+                            + ('"chatterbox-tts @ git+https://github.com/resemble-ai/chatterbox.git" '
+                               if ENGINE == 'chatterbox' else '') +
                             '"kokoro>=0.9.4" soundfile '
                             # misaki needs this spaCy model and would try to pip-install it at
                             # run time, but a uv env has no pip: install it now.
@@ -83,7 +84,7 @@ def kokoro(text, voice):
     lc = voice[0]  # 'a' American, 'b' British
     if lc not in pipes:
         pipes[lc] = KPipeline(lang_code=lc)
-    parts = [a for _, _, a in pipes[lc](text, voice=voice, speed=1.0)]
+    parts = [a for _, _, a in pipes[lc](text, voice=voice, speed=0.95)]
     return np.concatenate([p.numpy() if hasattr(p, 'numpy') else p for p in parts])
 # 1) a ~10 s reference clip per voice, spoken by Kokoro
 REF = ('Some secrets are hidden in plain sight. Listen closely, because tonight, '
@@ -98,11 +99,12 @@ for v in sorted({l['voice'] for l in job['lines']}):
         print('ref failed', v, e, flush=True)
 # 2) every line with Chatterbox, cloning that voice, with emotion
 cb = None
-try:
-    from chatterbox.tts import ChatterboxTTS
-    cb = ChatterboxTTS.from_pretrained(device=dev)
-except Exception as e:
-    print('Chatterbox not loaded, Kokoro only:', repr(e), flush=True)
+if job.get('engine') == 'chatterbox':
+    try:
+        from chatterbox.tts import ChatterboxTTS
+        cb = ChatterboxTTS.from_pretrained(device=dev)
+    except Exception as e:
+        print('Chatterbox not loaded, Kokoro only:', repr(e), flush=True)
 for l in job['lines']:
     n = int(l['scene_number'])
     dest = f'{out}/scene_{n:03d}.wav'
@@ -128,11 +130,11 @@ for l in job['lines']:
 json.dump(res, open(sys.argv[3], 'w'))
 """
 if tts_ok:
-    if globals().get('ENGINE') == 'chatterbox':
+    if globals().get('ENGINE') in ('chatterbox', 'kokoro'):
         GEN = CB_GEN
     Path('/kaggle/temp/tts_gen.py').write_text(GEN, encoding='utf-8')
     Path('/kaggle/temp/tts_job.json').write_text(
-        json.dumps({'lines': tts.get('lines', [])}, ensure_ascii=False), encoding='utf-8')
+        json.dumps({'lines': tts.get('lines', []), 'engine': ENGINE}, ensure_ascii=False), encoding='utf-8')
     vsh(f'{TPY} /kaggle/temp/tts_gen.py /kaggle/temp/tts_job.json {VOUT} /kaggle/temp/tts_res.json',
         env={'HF_TOKEN': tts.get('hf_token', '')})
     try:

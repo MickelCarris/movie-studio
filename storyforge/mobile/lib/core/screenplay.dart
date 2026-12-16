@@ -571,6 +571,10 @@ double _rateFor(String kind, String size, String age) {
     if (speaker != null) {
       prompt.write('${speaker['name_en']} is speaking, ${emotion.isEmpty ? 'neutral' : emotion} expression'
           '${camera.toLowerCase().contains('close') ? ', face clearly visible, facing the camera, mouth visible' : ''}. ');
+      // AI video makes everyone in the shot move their mouth: tell it plainly.
+      if (inShot.length > 1) {
+        prompt.write('Only ${speaker['name_en']} talks; everyone else listens silently with closed mouths. ');
+      }
     }
     prompt.write('${location.isEmpty ? 'A place that fits the story' : location}, '
         '${time.isEmpty ? 'day' : time}. $mood mood. $_style. '
