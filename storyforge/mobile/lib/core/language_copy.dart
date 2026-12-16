@@ -20,6 +20,7 @@ class CopyError implements Exception {
 }
 
 /// Gemini translates all lines in one go (keeps names, natural spoken style).
+/// Tries 3 times; returns the lines, or throws with Gemini's own reason.
 Future<List<String>?> _geminiTranslate(List<String> lines, String dst) async {
   final s = await AppSettings.load();
   final key = (s.geminiKey ?? '').trim();
@@ -28,36 +29,56 @@ Future<List<String>?> _geminiTranslate(List<String> lines, String dst) async {
   final lang = languageNames[dst] ?? dst;
   final prompt = 'Translate each line of this animated film\'s dialogue into natural, spoken $lang '
       '(how people really talk, not book style). Keep every character name as it is. '
-      '${dst == 'en' ? 'Use English words for family/address words (brother, sister, grandma) and money in rupees or millions/billions, no Indian-language words. ' : ''}'
+      '${dst == 'en' ? 'Use English words for family/address words (brother, sister, grandma) and money in millions/billions, no Indian-language words. ' : ''}'
       'Answer with ONE JSON array of strings, exactly ${lines.length} items, same order, nothing else.\n\n'
       '${jsonEncode(lines)}';
-  try {
-    final r = await http
-        .post(
-          Uri.parse('https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent'),
-          headers: {'Content-Type': 'application/json', 'x-goog-api-key': key},
-          body: jsonEncode({
-            'contents': [
-              {
-                'role': 'user',
-                'parts': [
-                  {'text': prompt}
-                ]
-              }
-            ],
-            'generationConfig': {'responseMimeType': 'application/json', 'temperature': 0.3},
-          }),
-        )
-        .timeout(const Duration(minutes: 5));
-    if (r.statusCode != 200) return null;
-    final d = jsonDecode(utf8.decode(r.bodyBytes)) as Map;
-    final parts = (((d['candidates'] as List?)?.first as Map?)?['content'] as Map?)?['parts'] as List?;
-    final text = (parts ?? const []).map((p) => (p as Map)['text'] ?? '').join();
-    final out = (jsonDecode(text) as List).map((e) => e.toString()).toList();
-    return out.length == lines.length ? out : null;
-  } catch (_) {
-    return null;
+  var why = '';
+  for (var attempt = 0; attempt < 3; attempt++) {
+    if (attempt > 0) await Future.delayed(Duration(seconds: 5 * attempt));
+    try {
+      final r = await http
+          .post(
+            Uri.parse('https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent'),
+            headers: {'Content-Type': 'application/json', 'x-goog-api-key': key},
+            body: jsonEncode({
+              'contents': [
+                {
+                  'role': 'user',
+                  'parts': [
+                    {'text': prompt}
+                  ]
+                }
+              ],
+              'generationConfig': {'responseMimeType': 'application/json', 'temperature': 0.3},
+            }),
+          )
+          .timeout(const Duration(minutes: 5));
+      final body = utf8.decode(r.bodyBytes);
+      if (r.statusCode != 200) {
+        var msg = 'HTTP ${r.statusCode}';
+        try {
+          msg = '$msg: ${((jsonDecode(body) as Map)['error'] as Map)['message']}';
+        } catch (_) {}
+        why = msg;
+        continue;
+      }
+      final d = jsonDecode(body) as Map;
+      final parts = (((d['candidates'] as List?)?.first as Map?)?['content'] as Map?)?['parts'] as List?;
+      var text = (parts ?? const []).map((p) => (p as Map)['text'] ?? '').join();
+      final i = text.indexOf('['), j = text.lastIndexOf(']');
+      if (i < 0 || j <= i) {
+        why = 'Gemini gave no list';
+        continue;
+      }
+      text = text.substring(i, j + 1);
+      final out = (jsonDecode(text) as List).map((e) => e.toString()).toList();
+      if (out.length == lines.length) return out;
+      why = 'Gemini gave ${out.length} lines instead of ${lines.length}';
+    } catch (e) {
+      why = e.toString();
+    }
   }
+  throw CopyError('Gemini could not translate ($why).');
 }
 
 Future<void> _copyDir(Directory src, Directory dst, bool Function(String rel) keep, String root) async {
@@ -83,12 +104,24 @@ Future<String> copyInLanguage(String pid, String dst, {void Function(String)? on
   final lines = [for (final s in scenes) (s['narration'] ?? '').toString()];
 
   onProgress?.call('Translating ${lines.length} lines into ${languageNames[dst] ?? dst}…');
-  var out = await _geminiTranslate(lines, dst);
+  List<String>? out;
+  String? geminiWhy;
+  try {
+    out = await _geminiTranslate(lines, dst);
+  } on CopyError catch (e) {
+    geminiWhy = e.message;
+  }
   if (out == null) {
     out = <String>[];
-    for (var i = 0; i < lines.length; i++) {
-      onProgress?.call('Translating line ${i + 1}/${lines.length}…');
-      out.add(lines[i].trim().isEmpty ? '' : await translateText(lines[i], src, dst));
+    try {
+      for (var i = 0; i < lines.length; i++) {
+        onProgress?.call('Translating line ${i + 1}/${lines.length}…');
+        out.add(lines[i].trim().isEmpty ? '' : await translateText(lines[i], src, dst));
+      }
+    } catch (e) {
+      throw CopyError(geminiWhy != null
+          ? '$geminiWhy The free backup translator also failed ($e). Try again in a few minutes.'
+          : 'Add your Gemini key in Settings for translation. The free backup translator failed ($e).');
     }
   }
 

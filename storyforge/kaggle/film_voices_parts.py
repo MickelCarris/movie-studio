@@ -80,11 +80,11 @@ out = sys.argv[2]
 dev = 'cuda' if torch.cuda.is_available() else 'cpu'
 res = {'done': [], 'errors': {}}
 pipes = {}
-def kokoro(text, voice):
+def kokoro(text, voice, speed=0.95):
     lc = voice[0]  # 'a' American, 'b' British
     if lc not in pipes:
         pipes[lc] = KPipeline(lang_code=lc)
-    parts = [a for _, _, a in pipes[lc](text, voice=voice, speed=0.95)]
+    parts = [a for _, _, a in pipes[lc](text, voice=voice, speed=speed)]
     return np.concatenate([p.numpy() if hasattr(p, 'numpy') else p for p in parts])
 # 1) a ~10 s reference clip per voice, spoken by Kokoro
 REF = ('Some secrets are hidden in plain sight. Listen closely, because tonight, '
@@ -116,12 +116,12 @@ for l in job['lines']:
                               cfg_weight=0.3 if ex >= 0.7 else 0.5)
             ta.save(dest, wav.cpu(), cb.sr)
         else:
-            sf.write(dest, kokoro(l['text'], l['voice']), 24000)
+            sf.write(dest, kokoro(l['text'], l['voice'], float(l.get('speed', 0.95))), 24000)
         res['done'].append(n)
         print('voice', n, 'ok', flush=True)
     except Exception as e:
         try:  # a line Chatterbox can't say: Kokoro alone
-            sf.write(dest, kokoro(l['text'], l['voice']), 24000)
+            sf.write(dest, kokoro(l['text'], l['voice'], float(l.get('speed', 0.95))), 24000)
             res['done'].append(n)
             print('voice', n, 'ok (Kokoro)', flush=True)
         except Exception as e2:

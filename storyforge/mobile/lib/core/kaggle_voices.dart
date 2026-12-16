@@ -111,6 +111,8 @@ Map<String, String> englishVoices(List<Map> chars) {
     }
     final female = c['gender'] == 'female';
     var pool = female ? _kokoroFemale : _kokoroMale;
+    // A funny character gets the lively, bright voice first.
+    if (isFunny(c)) pool = female ? ['af_sky', 'af_nova', ...pool] : ['am_puck', 'am_echo', ...pool];
     final age = c['age']?.toString();
     if (age == 'old') pool = female ? ['bf_isabella', 'bf_alice', ...pool] : ['bm_george', 'bm_lewis', ...pool];
     if (age == 'child' || age == 'young') pool = female ? ['af_sky', 'af_nova', ...pool] : ['am_puck', 'am_echo', ...pool];
@@ -151,6 +153,10 @@ Future<Map<String, dynamic>?> buildTtsJob(String pid, String hfToken) async {
   return {'hf_token': hfToken, 'language': language, 'lines': lines};
 }
 
+/// Comedian / joker of the story (from the character's description).
+bool isFunny(Map c) => RegExp(r'funn|comic|comed|joke|humou?r|clown|silly|playful|witty|cheeky')
+    .hasMatch([c['role'], c['personality'], c['description'], c['voice_desc']].join(' ').toLowerCase());
+
 Map<String, dynamic>? _englishJob(Map d) {
   final chars = ((d['characters'] as List?) ?? const []).cast<Map>();
   final voices = englishVoices(chars);
@@ -164,6 +170,8 @@ Map<String, dynamic>? _englishJob(Map d) {
       'text': text,
       'voice': (who != null ? voices[who] : null) ?? narratorVoice,
       'exaggeration': who == null ? 0.45 : exaggerationFor(sc['emotion']),
+      // A funny character talks a little quicker and brighter; the rest slow and clear.
+      'speed': who != null && chars.any((c) => c['name'] == who && isFunny(c)) ? 1.08 : 0.92,
     });
   }
   if (lines.isEmpty) return null;
