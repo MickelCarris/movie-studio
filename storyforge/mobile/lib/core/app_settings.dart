@@ -29,6 +29,7 @@ class AppSettings {
   /// the film job; the phone voices stay as the backup).
   String voiceSource = 'kaggle';
   String? hfToken; // Hugging Face key: Indic Parler-TTS is a gated model
+  String? sarvamKey; // Sarvam AI key: native Tamil / Indian-language voices
 
   bool get hasKaggle =>
       (kaggleUsername ?? '').isNotEmpty && (kaggleKey ?? '').isNotEmpty;
@@ -64,6 +65,7 @@ class AppSettings {
         s.voiceGender = Map<String, String>.from((d['voice_gender'] as Map?) ?? {});
         s.voiceSource = (d['voice_source'] as String?) ?? 'kaggle';
         s.hfToken = d['hf_token'] as String?;
+        s.sarvamKey = d['sarvam_key'] as String?;
       }
     } catch (_) {}
     _cached = s;
@@ -86,6 +88,7 @@ class AppSettings {
       'voice_gender': voiceGender,
       'voice_source': voiceSource,
       'hf_token': hfToken,
+      'sarvam_key': sarvamKey,
     }));
     _cached = this;
   }

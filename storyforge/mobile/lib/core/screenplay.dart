@@ -500,6 +500,7 @@ double _rateFor(String kind, String size, String age) {
       'voice_name': _str(raw['voice_name']).isEmpty ? null : _str(raw['voice_name']),
       if (_str(raw['voice_desc']).isNotEmpty) 'voice_desc': _str(raw['voice_desc']),
       if (_str(raw['ai_voice']).isNotEmpty) 'ai_voice': _str(raw['ai_voice']),
+      if (_str(raw['sarvam_voice']).isNotEmpty) 'sarvam_voice': _str(raw['sarvam_voice']),
       'pitch_factor': _pitchFor(kind, size, gender, age),
       // Pitch from kind/size/age only; the male/female part depends on
       // which phone voice the character gets (voice.dart).

@@ -41,6 +41,7 @@ class _SettingsPageState extends State<SettingsPage> with WidgetsBindingObserver
   final _gemKey = TextEditingController();
   final _gemModel = TextEditingController();
   final _hf = TextEditingController();
+  final _sarvam = TextEditingController();
   final LocalTts _tts = LocalTts();
   AppSettings? _s;
   String _kaggleNote = '';
@@ -84,6 +85,7 @@ class _SettingsPageState extends State<SettingsPage> with WidgetsBindingObserver
     _gemKey.text = s.geminiKey ?? '';
     _gemModel.text = s.geminiModel;
     _hf.text = s.hfToken ?? '';
+    _sarvam.text = s.sarvamKey ?? '';
     final engines = await _tts.listEngines();
     if (!mounted) return;
     setState(() {
@@ -172,6 +174,13 @@ class _SettingsPageState extends State<SettingsPage> with WidgetsBindingObserver
     _s!.voiceSource = v;
     await _s!.save();
     setState(() {});
+  }
+
+  Future<void> _saveSarvam() async {
+    _s!.sarvamKey = _sarvam.text.trim();
+    await _s!.save();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('✅ Sarvam key saved')));
   }
 
   Future<void> _saveHf() async {
@@ -409,6 +418,29 @@ class _SettingsPageState extends State<SettingsPage> with WidgetsBindingObserver
                   ),
                 ]),
               ],
+              const Divider(height: 32),
+              Text('Tamil voices (Sarvam AI)', style: Theme.of(context).textTheme.titleMedium),
+              const SizedBox(height: 4),
+              const Text(
+                'Real Tamil voices made in India, a different voice for every character, made in a few '
+                'minutes on the phone (no Kaggle). Free credits when you sign up; then about ₹2 per 1,000 '
+                'letters. Sign in at Sarvam with Google, open "API keys", create a key and paste it here.',
+                style: TextStyle(fontSize: 12, color: Colors.grey),
+              ),
+              TextField(
+                controller: _sarvam,
+                obscureText: true,
+                decoration: const InputDecoration(labelText: 'Sarvam API key'),
+              ),
+              const SizedBox(height: 8),
+              Wrap(spacing: 8, children: [
+                FilledButton(onPressed: _saveSarvam, child: const Text('Save key')),
+                TextButton(
+                  onPressed: () => launchUrl(Uri.parse('https://dashboard.sarvam.ai'),
+                      mode: LaunchMode.externalApplication),
+                  child: const Text('Get a key'),
+                ),
+              ]),
               const Divider(height: 32),
               Text('Voice', style: Theme.of(context).textTheme.titleMedium),
               const SizedBox(height: 4),

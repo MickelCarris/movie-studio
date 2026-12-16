@@ -15,6 +15,7 @@ import 'core/film.dart';
 import 'core/kaggle.dart';
 import 'core/kaggle_voices.dart';
 import 'core/language_copy.dart';
+import 'core/sarvam_voices.dart';
 import 'core/lipsync.dart';
 import 'core/music.dart';
 import 'core/pipeline.dart';
@@ -774,6 +775,22 @@ class _ProjectPageState extends State<ProjectPage> {
 
   /// The AI voices are still in the Kaggle job's output: download them again
   /// (no new Kaggle job, no waiting in the queue).
+  /// Sarvam AI: real Tamil (Indian-language) voices, one per character,
+  /// made right here on the phone. Then lip sync and assemble as usual.
+  Future<void> _makeSarvam() async {
+    _setLog('Making Sarvam voices…', busy: true);
+    try {
+      final n = await makeSarvamVoices(_pid, onProgress: (done, total) {
+        if (mounted) _setLog('Making Sarvam voices: $done/$total lines…', busy: true);
+      });
+      _setLog('✅ Sarvam voices for $n lines. Tap "Lip sync again" (step 3) so the lips follow '
+          'the new voices, then Re-assemble. Or Re-assemble now without new lip sync.');
+    } catch (e) {
+      _setLog('❌ $e');
+    }
+    await _refresh();
+  }
+
   Future<void> _fetchVoicesAgain() async {
     _setLog('Downloading the AI voices from Kaggle again…', busy: true);
     try {
@@ -1337,6 +1354,7 @@ class _ProjectPageState extends State<ProjectPage> {
           subtitle: switch (_data?['kaggle_voices']) {
             'making' => '🗣 AI voices are being made in the film job on Kaggle (phone voices as backup)',
             'done' => '✅ AI voices from Kaggle for ${_data?['kaggle_voices_count']} scenes',
+            'sarvam' => '✅ Sarvam AI voices for ${_data?['sarvam_voices']} lines',
             'error' => '⚠️ AI voices didn\'t work${_data?['kaggle_voices_error'] != null ? ': ${_data?['kaggle_voices_error']}' : ''} — phone voices used',
             _ => voiced > 0 ? '✅ $voiced scenes voiced' : 'Spoken by your phone\'s voice — works offline',
           },
@@ -1405,6 +1423,13 @@ class _ProjectPageState extends State<ProjectPage> {
                   onPressed: _busy ? null : _fetchVoicesAgain,
                   icon: const Icon(Icons.download),
                   label: const Text('Get AI voices again'),
+                ),
+              if (sarvamSupports((_data?['voice_language'] ?? _data?['language'])?.toString()) &&
+                  (_data?['voice_language'] ?? _data?['language']) != 'en')
+                FilledButton.tonalIcon(
+                  onPressed: (total == 0 || _busy) ? null : _makeSarvam,
+                  icon: const Icon(Icons.record_voice_over),
+                  label: const Text('Sarvam AI voices (on the phone)'),
                 ),
               OutlinedButton.icon(
                 onPressed: (total == 0 || _busy) ? null : _copyLanguage,

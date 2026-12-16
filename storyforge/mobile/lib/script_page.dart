@@ -6,6 +6,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 
+import 'core/sarvam_voices.dart';
 import 'core/kaggle_voices.dart';
 import 'core/app_settings.dart';
 import 'core/project_store.dart';
@@ -119,6 +120,8 @@ class _ScriptPageState extends State<ScriptPage> {
     final voiceDesc = TextEditingController(text: (c['voice_desc'] ?? '').toString());
     String? aiVoice = c['ai_voice']?.toString();
     if (!kokoroChoices.containsKey(aiVoice)) aiVoice = null;
+    String? sarvamVoice = c['sarvam_voice']?.toString();
+    if (!sarvamChoices.containsKey(sarvamVoice)) sarvamVoice = null;
     var kind = (c['kind'] ?? 'human').toString();
     if (!['human', 'animal', 'bird', 'other'].contains(kind)) kind = 'human';
     var humanlike = c['humanlike'] != false;
@@ -216,6 +219,18 @@ class _ScriptPageState extends State<ScriptPage> {
                 onChanged: (v) => setD(() => aiVoice = v),
               ),
               const SizedBox(height: 8),
+              DropdownButtonFormField<String?>(
+                value: sarvamVoice,
+                isExpanded: true,
+                decoration: const InputDecoration(labelText: 'Sarvam voice (Tamil / Indian films)'),
+                items: [
+                  const DropdownMenuItem<String?>(value: null, child: Text('Automatic (by gender)')),
+                  ...sarvamChoices.entries.map((e) =>
+                      DropdownMenuItem<String?>(value: e.key, child: Text(e.value))),
+                ],
+                onChanged: (v) => setD(() => sarvamVoice = v),
+              ),
+              const SizedBox(height: 8),
               _field(voiceDesc, 'AI voice for Tamil / Indian languages (English words, optional: '
                   'e.g. deep, slow, serious old man)', lines: 3),
             ]),
@@ -238,6 +253,7 @@ class _ScriptPageState extends State<ScriptPage> {
       c['appearance'] = look.text.trim();
       c['voice_desc'] = voiceDesc.text.trim();
       c['ai_voice'] = aiVoice;
+      c['sarvam_voice'] = sarvamVoice;
       _dirty = true;
     });
   }
