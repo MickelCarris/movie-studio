@@ -29,6 +29,7 @@ Future<List<String>?> _geminiTranslate(List<String> lines, String dst) async {
   final lang = languageNames[dst] ?? dst;
   final prompt = 'Translate each line of this animated film\'s dialogue into natural, spoken $lang '
       '(how people really talk, not book style). Keep every character name as it is. '
+      '${dst == 'ta' ? 'Tamil: write today\'s everyday spoken Tamil, the way young people talk in Tamil films and YouTube videos now (Chennai style, casual), never formal or literary Tamil. Keep the common English words Tamil people really use (plan, boss, camera, phone, police, time, sorry, okay, super, diamond, car, lock) and write them in Tamil script. ' : ''}'
       '${dst == 'en' ? 'Use English words for family/address words (brother, sister, grandma) and money in millions/billions, no Indian-language words. ' : ''}'
       'Answer with ONE JSON array of strings, exactly ${lines.length} items, same order, nothing else.\n\n'
       '${jsonEncode(lines)}';
