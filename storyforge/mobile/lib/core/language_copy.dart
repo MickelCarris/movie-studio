@@ -107,8 +107,21 @@ Future<String> copyInLanguage(String pid, String dst, {void Function(String)? on
   onProgress?.call('Translating ${lines.length} lines into ${languageNames[dst] ?? dst}…');
   List<String>? out;
   String? geminiWhy;
+  // Small batches: one long Gemini answer (minutes of "thinking") was being
+  // cut off by the phone's network; 6 lines come back in seconds.
   try {
-    out = await _geminiTranslate(lines, dst);
+    final all = <String>[];
+    for (var i = 0; i < lines.length; i += 6) {
+      final batch = lines.sublist(i, i + 6 > lines.length ? lines.length : i + 6);
+      onProgress?.call('Translating lines ${i + 1}–${i + batch.length} of ${lines.length}…');
+      final got = await _geminiTranslate(batch, dst);
+      if (got == null) {
+        all.clear();
+        break;
+      }
+      all.addAll(got);
+    }
+    if (all.length == lines.length) out = all;
   } on CopyError catch (e) {
     geminiWhy = e.message;
   }
