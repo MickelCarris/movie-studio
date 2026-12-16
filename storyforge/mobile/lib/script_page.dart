@@ -118,7 +118,9 @@ class _ScriptPageState extends State<ScriptPage> {
     final species = TextEditingController(text: (c['species'] ?? '').toString());
     final look = TextEditingController(text: (c['appearance'] ?? '').toString());
     final voiceDesc = TextEditingController(text: (c['voice_desc'] ?? '').toString());
-    String? aiVoice = c['ai_voice']?.toString();
+    final settings = await AppSettings.load();
+    String? aiVoice = c['ai_voice']?.toString() ??
+        settings.characterVoices[(c['name'] ?? '').toString().toLowerCase()];
     if (!kokoroChoices.containsKey(aiVoice)) aiVoice = null;
     String? sarvamVoice = c['sarvam_voice']?.toString();
     if (sarvamVoice != 'phone' && !sarvamChoices.containsKey(sarvamVoice)) sarvamVoice = null;
@@ -253,6 +255,16 @@ class _ScriptPageState extends State<ScriptPage> {
       c['voice_desc'] = voiceDesc.text.trim();
       c['ai_voice'] = aiVoice;
       c['sarvam_voice'] = sarvamVoice;
+      // Remember it for this character in every episode.
+      final key = (c['name'] ?? '').toString().toLowerCase();
+      if (key.isNotEmpty) {
+        if (aiVoice != null) {
+          settings.characterVoices[key] = aiVoice!;
+        } else {
+          settings.characterVoices.remove(key);
+        }
+        settings.save();
+      }
       _dirty = true;
     });
   }

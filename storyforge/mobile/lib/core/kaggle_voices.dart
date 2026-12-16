@@ -7,6 +7,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'kaggle.dart';
+import 'app_settings.dart';
 import 'project_store.dart';
 
 const _malePitch = ['deep', 'low-pitched', 'husky', 'slightly low', 'medium-pitched', 'rich'];
@@ -100,11 +101,12 @@ double exaggerationFor(Object? emotion) {
 
 /// A different Kokoro voice for every character (old men get the deeper
 /// British voices first, children the lighter ones).
-Map<String, String> englishVoices(List<Map> chars) {
+Map<String, String> englishVoices(List<Map> chars, [Map<String, String> remembered = const {}]) {
   final used = <String>{narratorVoice};
   final out = <String, String>{};
   for (final c in chars) {
-    final own = (c['ai_voice'] ?? '').toString().trim();
+    var own = (c['ai_voice'] ?? '').toString().trim();
+    if (own.isEmpty) own = remembered[c['name'].toString().toLowerCase()] ?? '';
     if (_kokoroAll.contains(own)) {
       out[c['name'].toString()] = own;
       used.add(own);
@@ -128,7 +130,16 @@ Map<String, String> englishVoices(List<Map> chars) {
 Future<Map<String, dynamic>?> buildTtsJob(String pid, String hfToken) async {
   final d = await ProjectStore.load(pid);
   final language = (d['voice_language'] ?? d['language'] ?? 'ta').toString();
-  if (language == 'en') return _englishJob(d);
+  if (language == 'en') {
+    // Voices chosen in this film are remembered for the next episodes too.
+    final st = await AppSettings.load();
+    for (final c in ((d['characters'] as List?) ?? const []).cast<Map>()) {
+      final v = (c['ai_voice'] ?? '').toString();
+      if (_kokoroAll.contains(v)) st.characterVoices[(c['name'] ?? '').toString().toLowerCase()] = v;
+    }
+    await st.save();
+    return _englishJob(d, st.characterVoices);
+  }
   // Other languages are dubbed on the phone (Sarvam AI / phone voices), never on Kaggle.
   return null;
   final chars = ((d['characters'] as List?) ?? const []).cast<Map>();
@@ -160,9 +171,9 @@ Future<Map<String, dynamic>?> buildTtsJob(String pid, String hfToken) async {
 bool isFunny(Map c) => RegExp(r'funn|comic|comed|joke|humou?r|clown|silly|playful|witty|cheeky')
     .hasMatch([c['role'], c['personality'], c['description'], c['voice_desc']].join(' ').toLowerCase());
 
-Map<String, dynamic>? _englishJob(Map d) {
+Map<String, dynamic>? _englishJob(Map d, [Map<String, String> remembered = const {}]) {
   final chars = ((d['characters'] as List?) ?? const []).cast<Map>();
-  final voices = englishVoices(chars);
+  final voices = englishVoices(chars, remembered);
   final lines = <Map<String, dynamic>>[];
   for (final sc in ((d['scenes'] as List?) ?? const []).cast<Map>()) {
     final text = (sc['speech_text'] ?? sc['narration'] ?? '').toString().trim();
