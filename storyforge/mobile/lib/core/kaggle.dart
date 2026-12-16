@@ -41,7 +41,18 @@ class Kaggle {
     return Kaggle(s.kaggleUsername!.trim(), s.kaggleKey!.trim());
   }
 
+  /// One quiet retry when Kaggle answers 499 or 5xx (busy / request cut off).
   Future<Map<String, dynamic>> _call(String method, Map<String, dynamic> body) async {
+    try {
+      return await _call1(method, body);
+    } on KaggleError catch (e) {
+      if (!RegExp(r'Kaggle error (499|5\d\d) ').hasMatch(e.message)) rethrow;
+      await Future.delayed(const Duration(seconds: 5));
+      return _call1(method, body);
+    }
+  }
+
+  Future<Map<String, dynamic>> _call1(String method, Map<String, dynamic> body) async {
     http.Response r;
     try {
       r = await http

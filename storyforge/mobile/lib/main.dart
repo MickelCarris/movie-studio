@@ -715,7 +715,9 @@ class _ProjectPageState extends State<ProjectPage> {
       final tts = await buildTtsJob(_pid, settings.hfToken ?? '');
       if (tts == null) throw 'There are no lines to speak.';
       var lip = <Map<String, dynamic>>[];
-      if (_lipOn) lip = await LipSync.voicePayload(_pid, await LipSync.candidates(_pid));
+      // The AI voices are made on Kaggle and lip sync uses them there, so only
+      // the scene numbers go up (sending the phone voices made the job too big).
+      if (_lipOn) lip = [for (final n in await LipSync.candidates(_pid)) {'scene_number': n}];
       final k = await Kaggle.fromSettings();
       final ref = await k.startRevoice(_pid, renderRef, tts: tts, lipsync: lip);
       final d = await ProjectStore.load(_pid);
@@ -840,7 +842,9 @@ class _ProjectPageState extends State<ProjectPage> {
           talking = await LipSync.voicedTalkingScenes(_pid);
         }
         _setLog('Preparing the voices for lip sync…', busy: true);
-        lip = await LipSync.voicePayload(_pid, talking);
+        lip = tts != null
+            ? [for (final n in talking) {'scene_number': n}]
+            : await LipSync.voicePayload(_pid, talking);
       } catch (e) {
         notes.add('⚠️ Without lip sync: $e');
         lip = [];

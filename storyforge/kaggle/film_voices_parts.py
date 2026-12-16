@@ -159,4 +159,8 @@ for _s in (FULL.get('lipsync') or {}).get('scenes', []):
     if _v.exists():
         _s['voice_b64'] = base64.b64encode(_v.read_bytes()).decode()
         print('Lip sync uses the AI voice for scene', _s['scene_number'])
+# The app sends no phone voices with AI voices (keeps the job small): a scene
+# whose AI voice failed has no sound to sync to, so it is left as it is.
+if FULL.get('lipsync'):
+    FULL['lipsync']['scenes'] = [s for s in FULL['lipsync']['scenes'] if s.get('voice_b64')]
 '''
