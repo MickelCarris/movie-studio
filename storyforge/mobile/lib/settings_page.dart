@@ -436,7 +436,7 @@ class _SettingsPageState extends State<SettingsPage> with WidgetsBindingObserver
               Wrap(spacing: 8, children: [
                 FilledButton(onPressed: _saveSarvam, child: const Text('Save key')),
                 TextButton(
-                  onPressed: () => launchUrl(Uri.parse('https://dashboard.sarvam.ai'),
+                  onPressed: () => launchUrl(Uri.parse('https://indus.sarvam.ai/key-management'),
                       mode: LaunchMode.externalApplication),
                   child: const Text('Get a key'),
                 ),
