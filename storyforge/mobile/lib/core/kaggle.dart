@@ -195,6 +195,11 @@ class Kaggle {
     return done;
   }
 
+  /// All output files of a run: [{fileName, url}].
+  Future<List<Map>> outputFiles(String ref) => _outputs(ref);
+
+  Future<void> downloadFile(String url, File dest, String name) => _download(url, dest, name);
+
   Future<void> _download(String url, File dest, String name) async {
     await dest.parent.create(recursive: true);
     final tmp = File('${dest.path}.part');

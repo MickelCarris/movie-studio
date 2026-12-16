@@ -4,6 +4,7 @@
 // job as the video (storyforge_film.ipynb); the phone voices made first stay
 // as the backup and are replaced scene by scene when the AI voices arrive.
 import 'dart:convert';
+import 'dart:io';
 
 import 'kaggle.dart';
 import 'project_store.dart';
@@ -183,13 +184,35 @@ Future<String> applyKaggleVoices(String pid) async {
       final m = jsonDecode(text) as Map;
       if (m['ok'] != true) error = (m['error'] ?? '').toString();
     }
-  } catch (_) {}
+  } catch (e) {
+    error = 'could not read voices.json ($e)';
+  }
   final got = <int>[];
-  await k.downloadOutputs(ref, RegExp(r'(?:^|/)voices/scene_(\d+)\.wav$'), (name) async {
-    final n = int.parse(RegExp(r'scene_(\d+)\.wav$').firstMatch(name)!.group(1)!);
-    got.add(n);
-    return ProjectStore.voiceFile(pid, n);
-  });
+  final failed = <String>[];
+  final pattern = RegExp(r'(?:^|/)voices/scene_(\d+)\.wav$');
+  final files = (await k.outputFiles(ref))
+      .where((f) => pattern.hasMatch((f['fileName'] ?? '').toString()))
+      .toList();
+  for (final f in files) {
+    final name = f['fileName'].toString();
+    final n = int.parse(pattern.firstMatch(name)!.group(1)!);
+    // Into a side file first: a failed download never breaks the phone voice.
+    final dest = await ProjectStore.voiceFile(pid, n);
+    final tmp = File('${dest.path}.ai');
+    try {
+      await k.downloadFile(f['url'].toString(), tmp, name);
+      if (await tmp.length() < 1000) throw 'empty file';
+      await tmp.rename(dest.path);
+      got.add(n);
+    } catch (e) {
+      failed.add('scene $n: $e');
+      if (await tmp.exists()) await tmp.delete();
+    }
+  }
+  if (files.isEmpty && (error == null || error.isEmpty)) {
+    error = 'Kaggle made no voice files';
+  }
+  if (got.isEmpty && failed.isNotEmpty) error = 'download failed (${failed.first})';
   final fresh = await ProjectStore.load(pid);
   for (final sc in ((fresh['scenes'] as List?) ?? const []).cast<Map>()) {
     if (got.contains(sc['scene_number'])) {
@@ -199,7 +222,8 @@ Future<String> applyKaggleVoices(String pid) async {
   }
   fresh['kaggle_voices'] = got.isEmpty ? 'error' : 'done';
   fresh['kaggle_voices_count'] = got.length;
-  if (error != null && error.isNotEmpty) fresh['kaggle_voices_error'] = error;
+  fresh.remove('kaggle_voices_error');
+  if (got.isEmpty && error != null && error.isNotEmpty) fresh['kaggle_voices_error'] = error;
   await ProjectStore.save(pid, fresh);
   if (got.isEmpty) {
     return '⚠️ AI voices didn\'t work${error == null || error.isEmpty ? '' : ': $error'} — '

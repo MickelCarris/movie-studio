@@ -770,6 +770,23 @@ class _ProjectPageState extends State<ProjectPage> {
     }
   }
 
+  /// The AI voices are still in the Kaggle job's output: download them again
+  /// (no new Kaggle job, no waiting in the queue).
+  Future<void> _fetchVoicesAgain() async {
+    _setLog('Downloading the AI voices from Kaggle again…', busy: true);
+    try {
+      final note = await applyKaggleVoices(_pid);
+      _setLog(note);
+    } catch (e) {
+      final d = await ProjectStore.load(_pid);
+      d['kaggle_voices'] = 'error';
+      d['kaggle_voices_error'] = e.toString();
+      await ProjectStore.save(_pid, d);
+      _setLog('❌ Could not download the AI voices: $e');
+    }
+    await _refresh();
+  }
+
   Future<void> _setMusicVolume(double v) async {
     final d = await ProjectStore.load(_pid);
     d['music_volume'] = v;
@@ -1379,6 +1396,12 @@ class _ProjectPageState extends State<ProjectPage> {
                 icon: const Icon(Icons.record_voice_over),
                 label: Text(voiced > 0 ? 'Re-make phone voice' : 'Make voice'),
               ),
+              if (_data?['kaggle_voices'] == 'error' && _data?['kaggle_voices_ref'] != null)
+                FilledButton.tonalIcon(
+                  onPressed: _busy ? null : _fetchVoicesAgain,
+                  icon: const Icon(Icons.download),
+                  label: const Text('Get AI voices again'),
+                ),
               OutlinedButton.icon(
                 onPressed: (total == 0 || _busy) ? null : _copyLanguage,
                 icon: const Icon(Icons.translate),

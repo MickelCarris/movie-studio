@@ -124,9 +124,10 @@ class LipSync {
     if (d['kaggle_voices'] == 'making' && d['kaggle_voices_ref'] == ref) {
       try {
         await applyKaggleVoices(pid);
-      } catch (_) {
+      } catch (err) {
         final e = await ProjectStore.load(pid);
         e['kaggle_voices'] = 'error';
+        e['kaggle_voices_error'] = err.toString();
         await ProjectStore.save(pid, e);
       }
     }
