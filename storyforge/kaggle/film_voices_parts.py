@@ -38,6 +38,9 @@ if ENGINE in ('chatterbox', 'kokoro'):
                             '"en-core-web-sm @ https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl"') == 0
 else:
     tts_ok = tts_ok and vsh(f'uv pip install -q -p {TPY} "torch==2.6.0" "torchaudio==2.6.0" "numpy<2" '
+                            # protobuf ends up at 4.25 here; sentencepiece 0.2.1+ needs 5.26+
+                            # (ImportError: runtime_version). 0.2.0 works with 4.25.
+                            '"sentencepiece==0.2.0" '
                             'soundfile "parler-tts @ git+https://github.com/huggingface/parler-tts.git"') == 0
 if not tts_ok:
     vres['error'] = f'Could not install the AI voices ({ENGINE}) on Kaggle. ' + globals().get('LAST_ERROR', '')
