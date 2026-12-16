@@ -51,43 +51,59 @@ class ScriptWriter {
         'maxOutputTokens': 32768,
       },
     };
-    for (var attempt = 1; attempt <= 2; attempt++) {
-      http.Response r;
+    // Streamed answer: the text arrives piece by piece, so the connection is
+    // never idle for minutes (phone networks were cutting long silent
+    // requests: "Software caused connection abort"). Cut connections are
+    // retried; nothing is lost but the wait.
+    String? lastWhy;
+    for (var attempt = 1; attempt <= 3; attempt++) {
+      if (attempt > 1) await Future.delayed(Duration(seconds: 5 * attempt));
+      final client = http.Client();
       try {
-        r = await http
-            .post(
-              Uri.parse('https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent'),
-              headers: {'Content-Type': 'application/json', 'x-goog-api-key': key},
-              body: jsonEncode(body),
-            )
-            // A long finished script (40+ lines, translated) can take Gemini
-            // several minutes: 3 minutes was too short and looked like
-            // "no internet".
-            .timeout(const Duration(minutes: 10));
+        final req = http.Request('POST', Uri.parse(
+            'https://generativelanguage.googleapis.com/v1beta/models/$model:streamGenerateContent?alt=sse'))
+          ..headers.addAll({'Content-Type': 'application/json', 'x-goog-api-key': key})
+          ..body = jsonEncode(body);
+        final resp = await client.send(req).timeout(const Duration(minutes: 5));
+        if (resp.statusCode != 200) {
+          final raw = await resp.stream.bytesToString();
+          var msg = raw;
+          try {
+            final e = jsonDecode(raw);
+            msg = (((e is List ? e.first : e) as Map)['error'] as Map)['message'].toString();
+          } catch (_) {}
+          throw ScriptError('Gemini error ${resp.statusCode}: ${msg.length > 300 ? msg.substring(0, 300) : msg}');
+        }
+        final out = StringBuffer();
+        await for (final line in resp.stream
+            .transform(utf8.decoder)
+            .transform(const LineSplitter())
+            .timeout(const Duration(minutes: 6))) {
+          if (!line.startsWith('data:')) continue;
+          try {
+            final d = jsonDecode(line.substring(5).trim()) as Map;
+            final parts = (((d['candidates'] as List?)?.first as Map?)?['content'] as Map?)?['parts'] as List?;
+            for (final p in parts ?? const []) {
+              if ((p as Map)['thought'] == true) continue;
+              out.write(p['text'] ?? '');
+            }
+          } catch (_) {}
+        }
+        final sp = parseScreenplayJson(out.toString());
+        if (sp != null) return sp;
+        lastWhy = 'Gemini did not return a usable screenplay';
+      } on ScriptError {
+        rethrow;
       } on TimeoutException {
-        if (attempt < 2) continue;
-        throw ScriptError('Gemini took more than 10 minutes and gave up. '
-            'Try again, or split the script into shorter parts.');
-      } on SocketException catch (e) {
-        throw ScriptError('Could not reach Gemini: ${e.message}. Check the internet and try again.');
+        lastWhy = 'Gemini stopped answering for several minutes';
       } catch (e) {
-        throw ScriptError('Could not reach Gemini: $e');
+        lastWhy = e.toString();
+      } finally {
+        client.close();
       }
-      Map<String, dynamic> d = {};
-      try {
-        d = Map<String, dynamic>.from(jsonDecode(utf8.decode(r.bodyBytes)) as Map);
-      } catch (_) {}
-      if (r.statusCode != 200) {
-        final msg = ((d['error'] as Map?)?['message'] ?? r.body).toString();
-        throw ScriptError('Gemini error ${r.statusCode}: '
-            '${msg.length > 300 ? msg.substring(0, 300) : msg}');
-      }
-      final parts = (((d['candidates'] as List?)?.first as Map?)?['content'] as Map?)?['parts'] as List?;
-      final text = (parts ?? const []).map((p) => (p as Map)['text'] ?? '').join();
-      final sp = parseScreenplayJson(text);
-      if (sp != null) return sp;
     }
-    throw ScriptError('Gemini did not return a usable screenplay. Try again.');
+    throw ScriptError('Could not get the script from Gemini after 3 tries ($lastWhy). '
+        'Keep the app open while it writes and try again.');
   }
 
   /// Starts the Kaggle writer; returns the notebook ref to poll.
