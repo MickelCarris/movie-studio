@@ -335,7 +335,7 @@ Rules:
 2. "Narrator", "Loudspeaker", "Phone", "Villager" and similar voices are spoken lines: use speaker null for Narrator/Loudspeaker/Phone/on-screen text, or a minor character for a named villager. Text shown on a phone screen (e.g. "PHONE TEXT:") becomes a narrator line.
 3. Characters: use the script's own character descriptions (appearance, clothes, colours, body) for "appearance" in English, under 35 words, identical in every shot. Decide "kind" (human, animal, bird) and "gender" from the description; "name_en" is the name in English letters.
 3b. Keep the order slow and clear: one simple, visible action per shot; never two people handing objects over, fights or fast moves (show the result instead). If $lang is English, replace Indian-language words (anna, akka, paati, ayyo, crore, lakh) with English ones (brother, sister, grandma, oh no, millions).
-4. When a character speaks, use a close-up or medium close-up of the speaker facing the camera, unless the script asks for another shot. For each shot take "location", "time_of_day", "camera" and "action" (English, what we SEE) from the script's scene setting and Visual / action notes around that line, e.g. "Bunny jumps up as if he won the lottery". Never put dialogue in "action".
+4. When a character speaks, use a close-up or medium close-up of the speaker ALONE facing the camera ("characters_in_shot" = only the speaker). For each shot take "location", "time_of_day", "camera" and "action" (English, what we SEE) from the script's scene setting and Visual / action notes around that line, e.g. "Bunny jumps up as if he won the lottery". Never put dialogue in "action".
 5. "mood" is one of: calm, happy, sad, action, suspense, surprise. "emotion" is the speaker's expression (one English word). "music" from the scene's sound/music notes if any.
 6. Ignore images, links, timestamps, sound-effect lists, YouTube titles/descriptions, production tips and anything that is not part of the film.
 7. Up to 80 shots. Merge two very short lines by the same speaker in a row into one shot.
@@ -382,7 +382,7 @@ Rules:
 5. "name_en" is the character's name in English letters (used on a name badge).
 6. Make 6 to 20 shots in story order. Each shot has exactly one speaker (a character's "name") or null for narration. Characters may also be named in "characters_in_shot" when they are seen but not speaking.
 6a. Pace it slowly and clearly: one simple, visible action per shot (a character standing, looking, walking, holding one object). Never show two people handing over objects, fights or fast moves; show the result instead. If the language is English, use only English words: no Indian-language words such as anna, akka, paati, ayyo, da, crore or lakh (say brother, sister, grandma, oh no, millions).
-6b. When a character speaks, the camera is a close-up or medium close-up of the speaker facing the camera (face and mouth clearly visible), except the first shot in a new place, which may be wide.
+6b. When a character speaks, the camera is a close-up or medium close-up of the speaker ALONE facing the camera (face and mouth clearly visible); "characters_in_shot" is only the speaker. Show places and groups in shots where nobody speaks (speaker null, a narrator line or no line).
 7. "location", "time_of_day", "camera" and "action" are in English and describe what we SEE: the place, the light, the camera shot (wide, medium, close-up, over-the-shoulder, low angle...), and what the characters do (under 30 words). Never put dialogue or on-screen text in "action".
 8. "mood" is one of: calm, happy, sad, action, suspense, surprise. "emotion" is the speaker's facial expression (one English word).
 9. "music" is a short English description of fitting background music (instruments, tempo, feeling).
@@ -536,7 +536,6 @@ double _rateFor(String kind, String size, String age) {
 
   final scenes = <Map<String, dynamic>>[];
   var n = 1;
-  String? lastLocation;
   for (final raw in ((sp['shots'] as List?) ?? const [])) {
     if (raw is! Map) continue;
     final text = _str(raw['text']);
@@ -558,16 +557,24 @@ double _rateFor(String kind, String size, String age) {
     // A character who speaks is shown in close-up, facing the camera, so the
     // audience sees who talks (and lip sync finds the face) -- except the
     // first shot of a new place, which may stay wide to show where we are.
-    final newPlace = _str(raw['location']) != lastLocation;
-    lastLocation = _str(raw['location']);
     final lc = camera.toLowerCase();
-    if (speaker != null && !newPlace && !lc.contains('close') && !lc.contains('over')) {
-      camera = 'medium close-up';
+    // Every talking shot: the speaker ALONE in close-up. Nobody else is in the
+    // frame, so no other mouth moves and lip sync always finds the right face.
+    // (Wide shots of a new place are the lines nobody speaks on screen.)
+    if (speaker != null) {
+      if (!lc.contains('close')) camera = 'medium close-up';
+      inShot
+        ..clear()
+        ..add(speaker);
     }
     // An action that is the spoken line itself (quick writer) is kept as is:
     // the render notebook translates exactly that part to English.
     final rawAction = _str(raw['action']);
-    final action = rawAction == text ? rawAction : _onlyLatin(rawAction);
+    final action = speaker != null
+        ? '${speaker['name_en']} talks to someone off-screen'
+        : rawAction == text
+            ? rawAction
+            : _onlyLatin(rawAction);
     // Most important first: CogVideoX reads only the first ~226 tokens, so
     // who is in the shot and what they look like come before the style.
     final prompt = StringBuffer('${camera.isEmpty ? 'Medium' : camera} shot. ');
