@@ -161,6 +161,10 @@ Future<String> copyInLanguage(String pid, String dst, {void Function(String)? on
   nd['language'] = dst;
   nd['voice_language'] = dst;
   nd['copied_from'] = pid;
+  // A dub: the English film's video and lip sync are kept, voices are made
+  // on the phone (Sarvam AI / phone), no new lip sync.
+  nd['lipsync_on'] = false;
+  nd['dub'] = true;
   final ns = (nd['scenes'] as List).cast<Map>();
   for (var i = 0; i < ns.length; i++) {
     ns[i]['narration'] = out[i];

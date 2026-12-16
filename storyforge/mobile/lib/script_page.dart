@@ -121,7 +121,7 @@ class _ScriptPageState extends State<ScriptPage> {
     String? aiVoice = c['ai_voice']?.toString();
     if (!kokoroChoices.containsKey(aiVoice)) aiVoice = null;
     String? sarvamVoice = c['sarvam_voice']?.toString();
-    if (!sarvamChoices.containsKey(sarvamVoice)) sarvamVoice = null;
+    if (sarvamVoice != 'phone' && !sarvamChoices.containsKey(sarvamVoice)) sarvamVoice = null;
     var kind = (c['kind'] ?? 'human').toString();
     if (!['human', 'animal', 'bird', 'other'].contains(kind)) kind = 'human';
     var humanlike = c['humanlike'] != false;
@@ -222,17 +222,16 @@ class _ScriptPageState extends State<ScriptPage> {
               DropdownButtonFormField<String?>(
                 value: sarvamVoice,
                 isExpanded: true,
-                decoration: const InputDecoration(labelText: 'Sarvam voice (Tamil / Indian films)'),
+                decoration: const InputDecoration(labelText: 'Tamil dub voice'),
                 items: [
-                  const DropdownMenuItem<String?>(value: null, child: Text('Automatic (by gender)')),
+                  const DropdownMenuItem<String?>(value: null, child: Text('Sarvam AI, automatic (by gender & age)')),
+                  const DropdownMenuItem<String?>(value: 'phone', child: Text('Phone voice (free, offline)')),
                   ...sarvamChoices.entries.map((e) =>
                       DropdownMenuItem<String?>(value: e.key, child: Text(e.value))),
                 ],
                 onChanged: (v) => setD(() => sarvamVoice = v),
               ),
               const SizedBox(height: 8),
-              _field(voiceDesc, 'AI voice for Tamil / Indian languages (English words, optional: '
-                  'e.g. deep, slow, serious old man)', lines: 3),
             ]),
           ),
           actions: [

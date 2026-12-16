@@ -128,6 +128,8 @@ Future<Map<String, dynamic>?> buildTtsJob(String pid, String hfToken) async {
   final d = await ProjectStore.load(pid);
   final language = (d['voice_language'] ?? d['language'] ?? 'ta').toString();
   if (language == 'en') return _englishJob(d);
+  // Other languages are dubbed on the phone (Sarvam AI / phone voices), never on Kaggle.
+  return null;
   final chars = ((d['characters'] as List?) ?? const []).cast<Map>();
   final desc = <String, (String, int)>{};
   var females = 0;

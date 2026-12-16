@@ -388,43 +388,18 @@ class _SettingsPageState extends State<SettingsPage> with WidgetsBindingObserver
                 onChanged: _setVoiceSource,
                 title: const Text('AI voices on Kaggle — human-like (default)'),
                 subtitle: const Text('Made in the same Kaggle job as the video; phone voices stay as '
-                    'the backup. English: Chatterbox, a different real-sounding voice for every '
-                    'character, with emotion (no key needed). Tamil and other Indian languages: '
-                    'Indic Parler-TTS (needs the free Hugging Face key below).'),
+                    'the backup. English films: a different real-sounding voice for every character, '
+                    'with lip sync (no key needed). Tamil versions are dubbed: Sarvam AI or phone '
+                    'voices, no lip sync (see below).'),
               ),
-              if (s.voiceSource == 'kaggle') ...[
-                const Text(
-                  'Only for Tamil / Indian-language voices. Once: make a free Hugging Face account, open the model page and tap "Agree and '
-                  'access", then create a key (type: Read) and paste it here.',
-                  style: TextStyle(fontSize: 12, color: Colors.grey),
-                ),
-                TextField(
-                  controller: _hf,
-                  obscureText: true,
-                  decoration: const InputDecoration(labelText: 'Hugging Face key (hf_…)'),
-                ),
-                const SizedBox(height: 8),
-                Wrap(spacing: 8, children: [
-                  FilledButton(onPressed: _saveHf, child: const Text('Save key')),
-                  TextButton(
-                    onPressed: () => launchUrl(Uri.parse('https://huggingface.co/ai4bharat/indic-parler-tts'),
-                        mode: LaunchMode.externalApplication),
-                    child: const Text('1. Model page (Agree)'),
-                  ),
-                  TextButton(
-                    onPressed: () => launchUrl(Uri.parse('https://huggingface.co/settings/tokens'),
-                        mode: LaunchMode.externalApplication),
-                    child: const Text('2. Get a key'),
-                  ),
-                ]),
-              ],
               const Divider(height: 32),
               Text('Tamil voices (Sarvam AI)', style: Theme.of(context).textTheme.titleMedium),
               const SizedBox(height: 4),
               const Text(
-                'Real Tamil voices made in India, a different voice for every character, made in a few '
-                'minutes on the phone (no Kaggle). Free credits when you sign up; then about ₹2 per 1,000 '
-                'letters. Sign in at Sarvam with Google, open "API keys", create a key and paste it here.',
+                'For Tamil dubs of your English films: real Tamil voices made in India, a different voice for '
+                'every character (or the free phone voice, chosen per character on the script page). Made in '
+                'a few minutes on the phone, no Kaggle. Free credits when you sign up; then about ₹2 per '
+                '1,000 letters. Sign in at Sarvam with Google, create a key and paste it here.',
                 style: TextStyle(fontSize: 12, color: Colors.grey),
               ),
               TextField(

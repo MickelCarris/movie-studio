@@ -35,7 +35,6 @@ class SarvamError implements Exception {
 Future<int> makeSarvamVoices(String pid, {void Function(int done, int total)? onProgress}) async {
   final s = await AppSettings.load();
   final key = (s.sarvamKey ?? '').trim();
-  if (key.isEmpty) throw SarvamError('Add your Sarvam key in Settings first.');
   final d = await ProjectStore.load(pid);
   final language = (d['voice_language'] ?? d['language'] ?? 'ta').toString();
   final code = _sarvamLang[language];
@@ -44,12 +43,17 @@ Future<int> makeSarvamVoices(String pid, {void Function(int done, int total)? on
   // One voice per character (or the one chosen on the script page).
   final chars = ((d['characters'] as List?) ?? const []).cast<Map>();
   final voice = <String, String>{};
-  final funny = <String>{};
+  final tone = <String, (double, double)>{}; // pace, pitch
+  final phone = <String>{};
   final used = <String>{_narrator};
   for (final c in chars) {
     final name = c['name'].toString();
     final own = (c['sarvam_voice'] ?? '').toString();
-    if (isFunny(c)) funny.add(name);
+    if (own == 'phone') {
+      phone.add(name);
+      continue;
+    }
+    tone[name] = _toneFor(c);
     if (sarvamChoices.containsKey(own)) {
       voice[name] = own;
       used.add(own);
@@ -61,7 +65,10 @@ Future<int> makeSarvamVoices(String pid, {void Function(int done, int total)? on
   }
 
   final scenes = ((d['scenes'] as List?) ?? const []).cast<Map>();
-  final todo = scenes.where((sc) => (sc['narration'] ?? '').toString().trim().isNotEmpty).toList();
+  final todo = scenes.where((sc) =>
+      (sc['narration'] ?? '').toString().trim().isNotEmpty && !phone.contains(sc['character']?.toString())).toList();
+  if (todo.isEmpty) return 0; // everyone uses the phone voice
+  if (key.isEmpty) throw SarvamError('Add your Sarvam key in Settings first (or set every character to Phone voice).');
   var done = 0;
   String? lastError;
   for (final sc in todo) {
@@ -69,13 +76,20 @@ Future<int> makeSarvamVoices(String pid, {void Function(int done, int total)? on
     final who = sc['character']?.toString();
     final speaker = (who != null ? voice[who] : null) ?? _narrator;
     final text = (sc['speech_text'] ?? sc['narration']).toString().trim();
-    final pace = who != null && funny.contains(who) ? 1.1 : 0.95;
+    final (pace, pitch) = (who != null ? tone[who] : null) ?? (0.9, -0.1); // narrator: slow, low
+    final vkey = 'sarvam|$speaker|$pace|$pitch|$text';
+    final out = await ProjectStore.voiceFile(pid, n);
+    if (sc['voice_key'] == vkey && sc['dub'] == 'sarvam' && await out.exists()) {
+      done++; // already made: no credits spent again
+      onProgress?.call(done, todo.length);
+      continue;
+    }
     try {
-      final wav = await _speak(key, text.length > 2400 ? text.substring(0, 2400) : text, code, speaker, pace);
-      final out = await ProjectStore.voiceFile(pid, n);
+      final wav = await _speak(key, text.length > 2400 ? text.substring(0, 2400) : text, code, speaker, pace, pitch);
       await out.writeAsBytes(wav, flush: true);
       sc['voice_path'] = out.path;
-      sc['voice_key'] = 'sarvam|$speaker|$pace|$text';
+      sc['voice_key'] = vkey;
+      sc['dub'] = 'sarvam';
       done++;
     } catch (e) {
       lastError = e.toString();
@@ -90,6 +104,7 @@ Future<int> makeSarvamVoices(String pid, {void Function(int done, int total)? on
     if (m.isEmpty) continue;
     sc['voice_path'] = m.first['voice_path'];
     sc['voice_key'] = m.first['voice_key'];
+    sc['dub'] = 'sarvam';
   }
   fresh['voice_language'] = language;
   fresh['kaggle_voices'] = done > 0 ? 'sarvam' : fresh['kaggle_voices'];
@@ -101,7 +116,33 @@ Future<int> makeSarvamVoices(String pid, {void Function(int done, int total)? on
   return done;
 }
 
-Future<List<int>> _speak(String key, String text, String code, String speaker, double pace) async {
+/// Tone by character: the comic is quicker and brighter, the old slower and
+/// deeper, men a touch lower. (pace 0.5-2, pitch -0.5..0.5 in Sarvam.)
+(double, double) _toneFor(Map c) {
+  final all = [c['role'], c['personality'], c['description'], c['appearance'], c['voice_desc']].join(' ').toLowerCase();
+  final age = int.tryParse(RegExp(r'(\d{2})').firstMatch('${c['age'] ?? ''} $all')?.group(1) ?? '') ?? 30;
+  if (isFunny(c)) return (1.12, 0.12);
+  if (age >= 50 || all.contains('old')) return (0.88, -0.15);
+  if (c['gender'] == 'female') return (1.0, 0.04);
+  return (0.96, -0.06);
+}
+
+/// Before dubbing: lines of characters now set to the phone voice are made
+/// by the phone again (their Sarvam mark is removed).
+Future<void> prepareDub(String pid) async {
+  final d = await ProjectStore.load(pid);
+  final phone = ((d['characters'] as List?) ?? const []).cast<Map>()
+      .where((c) => c['sarvam_voice'] == 'phone').map((c) => c['name'].toString()).toSet();
+  for (final sc in ((d['scenes'] as List?) ?? const []).cast<Map>()) {
+    if (phone.contains(sc['character']?.toString()) && sc['dub'] == 'sarvam') {
+      sc.remove('dub');
+      sc.remove('voice_key');
+    }
+  }
+  await ProjectStore.save(pid, d);
+}
+
+Future<List<int>> _speak(String key, String text, String code, String speaker, double pace, double pitch) async {
   for (var attempt = 0;; attempt++) {
     final r = await http
         .post(Uri.parse('https://api.sarvam.ai/text-to-speech'),
@@ -112,6 +153,7 @@ Future<List<int>> _speak(String key, String text, String code, String speaker, d
               'speaker': speaker,
               'model': 'bulbul:v3',
               'pace': pace,
+              'pitch': pitch,
               'speech_sample_rate': 24000,
             }))
         .timeout(const Duration(minutes: 1));

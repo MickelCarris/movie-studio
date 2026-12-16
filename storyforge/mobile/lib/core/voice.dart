@@ -229,6 +229,13 @@ class SceneVoiceMaker {
     for (final sc in scenes) {
       final n = sc['scene_number'] as int;
       final out = await ProjectStore.voiceFile(pid, n);
+      // Dubs: a line already made by Sarvam AI is kept.
+      if (sc['dub'] == 'sarvam' && await out.exists()) {
+        sc['voice_path'] = out.path;
+        done++;
+        onProgress?.call(done, scenes.length);
+        continue;
+      }
       final who = sc['character']?.toString();
       final cfg = who != null ? byCharacter[who] : null;
       final voice = cfg?.$1 ?? chosen;

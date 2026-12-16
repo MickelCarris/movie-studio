@@ -764,8 +764,8 @@ class _ProjectPageState extends State<ProjectPage> {
     _setLog('Making the ${languageLabels[dst] ?? dst} copy…', busy: true);
     try {
       final nid = await copyInLanguage(_pid, dst, onProgress: (n) => _setLog(n, busy: true));
-      _setLog('✅ Copy made. In the copy: step 2 → "New AI voices (keeps the video)" (or Make voice), '
-          'then Assemble film. This film stays as it is.');
+      _setLog('✅ Dub made. In it: check the lines (View / edit script), choose Sarvam AI or phone voice '
+          'per character, tap "Make dub voices", then Assemble film. This English film stays as it is.');
       if (!mounted) return;
       await Navigator.push(context, MaterialPageRoute(builder: (_) => ProjectPage(pid: nid)));
     } catch (e) {
@@ -777,14 +777,21 @@ class _ProjectPageState extends State<ProjectPage> {
   /// (no new Kaggle job, no waiting in the queue).
   /// Sarvam AI: real Tamil (Indian-language) voices, one per character,
   /// made right here on the phone. Then lip sync and assemble as usual.
-  Future<void> _makeSarvam() async {
-    _setLog('Making Sarvam voices…', busy: true);
+  /// Dub (Tamil etc.): every line spoken on the phone -- Sarvam AI for the
+  /// characters set to it (default), the phone voice for the others. The
+  /// English film's video and lip sync stay; no Kaggle.
+  Future<void> _makeDub() async {
+    _setLog('Making the dub voices…', busy: true);
     try {
+      await prepareDub(_pid);
+      await _refresh();
+      final lang = (_voiceLang ?? _data?['voice_language'] ?? _data?['language'] ?? 'ta').toString();
+      await _voiceMaker.voiceProject(_pid, _data!, lang,
+          onProgress: (done, total) => _setLog('Phone voices: $done/$total…', busy: true));
       final n = await makeSarvamVoices(_pid, onProgress: (done, total) {
-        if (mounted) _setLog('Making Sarvam voices: $done/$total lines…', busy: true);
+        if (mounted) _setLog('Sarvam AI voices: $done/$total lines…', busy: true);
       });
-      _setLog('✅ Sarvam voices for $n lines. Tap "Lip sync again" (step 3) so the lips follow '
-          'the new voices, then Re-assemble. Or Re-assemble now without new lip sync.');
+      _setLog('✅ Dub voices ready${n > 0 ? ' ($n lines by Sarvam AI)' : ''}. Tap Re-assemble (step 5) to hear the film.');
     } catch (e) {
       _setLog('❌ $e');
     }
@@ -1091,6 +1098,8 @@ class _ProjectPageState extends State<ProjectPage> {
   // Lip sync
   String get _lipState => (_data?['lipsync_state'] ?? '').toString();
   bool get _lipOn => _data?['lipsync_on'] != false;
+  /// A dub of an English film (or any non-English film): voices on the phone, no lip sync, no Kaggle voices.
+  bool get _isDub => _data?['dub'] == true || (_voiceLang ?? _data?['voice_language'] ?? _data?['language'] ?? 'en') != 'en';
 
   Future<void> _setLipOn(bool on) async {
     final d = await ProjectStore.load(_pid);
@@ -1413,37 +1422,48 @@ class _ProjectPageState extends State<ProjectPage> {
             ),
             const SizedBox(height: 8),
             Wrap(spacing: 8, runSpacing: 4, children: [
-              FilledButton.icon(
-                onPressed: (total == 0 || _busy) ? null : _generateVoice,
-                icon: const Icon(Icons.record_voice_over),
-                label: Text(voiced > 0 ? 'Re-make phone voice' : 'Make voice'),
-              ),
-              if (_data?['kaggle_voices_ref'] != null && _data?['kaggle_voices'] != 'making' && _data?['kaggle_voices'] != 'done')
+              if (_isDub)
+                FilledButton.icon(
+                  onPressed: (total == 0 || _busy) ? null : _makeDub,
+                  icon: const Icon(Icons.record_voice_over),
+                  label: Text(voiced > 0 ? 'Make dub voices again' : 'Make dub voices'),
+                )
+              else
+                FilledButton.icon(
+                  onPressed: (total == 0 || _busy) ? null : _generateVoice,
+                  icon: const Icon(Icons.record_voice_over),
+                  label: Text(voiced > 0 ? 'Re-make phone voice' : 'Make voice'),
+                ),
+              if (!_isDub && _data?['kaggle_voices_ref'] != null && _data?['kaggle_voices'] != 'making' && _data?['kaggle_voices'] != 'done')
                 FilledButton.tonalIcon(
                   onPressed: _busy ? null : _fetchVoicesAgain,
                   icon: const Icon(Icons.download),
                   label: const Text('Get AI voices again'),
                 ),
-              if (sarvamSupports((_data?['voice_language'] ?? _data?['language'])?.toString()) &&
-                  (_data?['voice_language'] ?? _data?['language']) != 'en')
-                FilledButton.tonalIcon(
-                  onPressed: (total == 0 || _busy) ? null : _makeSarvam,
-                  icon: const Icon(Icons.record_voice_over),
-                  label: const Text('Sarvam AI voices (on the phone)'),
+              if (!_isDub)
+                OutlinedButton.icon(
+                  onPressed: (total == 0 || _busy) ? null : _copyLanguage,
+                  icon: const Icon(Icons.translate),
+                  label: const Text('Make a Tamil dub'),
                 ),
-              OutlinedButton.icon(
-                onPressed: (total == 0 || _busy) ? null : _copyLanguage,
-                icon: const Icon(Icons.translate),
-                label: const Text('Copy in another language'),
-              ),
-              if (_data?['kaggle_fetched'] == true)
+              if (!_isDub && _data?['kaggle_fetched'] == true)
                 OutlinedButton.icon(
                   onPressed: (_busy || _data?['kaggle_voices'] == 'making') ? null : _revoice,
                   icon: const Icon(Icons.auto_awesome),
                   label: const Text('New AI voices (keeps the video)'),
                 ),
             ]),
-            if (_data?['kaggle_fetched'] == true)
+            if (_isDub)
+              const Padding(
+                padding: EdgeInsets.only(top: 4),
+                child: Text(
+                  'Dub: uses the English film\'s video, lip sync and music. Each character speaks with '
+                  'Sarvam AI or the phone voice: choose on the script page (tap a character → Tamil dub '
+                  'voice). Then Re-assemble.',
+                  style: TextStyle(fontSize: 11, color: Colors.grey),
+                ),
+              ),
+            if (!_isDub && _data?['kaggle_fetched'] == true)
               const Padding(
                 padding: EdgeInsets.only(top: 4),
                 child: Text(
@@ -1464,6 +1484,10 @@ class _ProjectPageState extends State<ProjectPage> {
               : 'Video, lip sync and AI music in one Kaggle job (free GPU)',
           done: clips >= total && total > 0,
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            if (_isDub)
+              const Text('Dubbed version: the video and lip sync come from the English film. Nothing to do '
+                  'here; no Kaggle needed.', style: TextStyle(fontSize: 12, color: Colors.grey))
+            else ...[
             FilledButton.icon(
               onPressed: (total == 0 || _busy || rendering) ? null : _startRender,
               icon: const Icon(Icons.rocket_launch),
@@ -1509,6 +1533,7 @@ class _ProjectPageState extends State<ProjectPage> {
               'You can also use your own clip for any scene (scene list below).',
               style: TextStyle(fontSize: 11, color: Colors.grey),
             ),
+            ],
           ]),
         ),
 
