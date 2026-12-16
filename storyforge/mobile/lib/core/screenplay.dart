@@ -571,6 +571,10 @@ double _rateFor(String kind, String size, String age) {
       if (listener == null && lastSpeaker != null && lastSpeaker != speaker && lastLoc == _str(raw['location'])) {
         listener = lastSpeaker;
       }
+      // A bird, animal or tree over someone's shoulder looks odd: they talk alone.
+      if (listener != null && ((speaker['kind'] ?? 'human') != 'human' || (listener['kind'] ?? 'human') != 'human')) {
+        listener = null;
+      }
       camera = listener != null ? 'over-the-shoulder medium close-up' : (lc.contains('close') ? camera : 'medium close-up');
       inShot
         ..clear()
