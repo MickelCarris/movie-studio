@@ -3424,3 +3424,104 @@ def get_voice_audio(file_id: str):
     if not path.is_file():
         raise HTTPException(status_code=404, detail="Voice file not found.")
     return FileResponse(path, media_type="audio/mpeg", filename="voice.mp3")
+
+
+# ---------------------------------------------------------------------------
+# Pipeline endpoints  (story → plan → voice → merge)
+# ---------------------------------------------------------------------------
+
+@app.post("/pipeline/plan", status_code=201)
+async def pipeline_plan(request: "PlanRequest"):
+    """Story text → shot plan (Ollama or keyword fallback)."""
+    from . import pipeline as _pipeline
+    plan = await _pipeline.create_plan(_pipeline.PlanRequest(
+        story=request.story,
+        language=request.language,
+        voice_gender=request.voice_gender,
+        style=request.style,
+    ))
+    return plan.model_dump()
+
+
+@app.post("/pipeline/voice/{plan_id}", status_code=200)
+async def pipeline_voice(plan_id: str):
+    """Generate Edge TTS audio for every shot in the plan."""
+    from . import pipeline as _pipeline
+    try:
+        plan = await _pipeline.synthesise_voices(plan_id)
+    except FileNotFoundError:
+        raise HTTPException(status_code=404, detail="Plan not found.")
+    return plan.model_dump()
+
+
+@app.post("/pipeline/attach/{plan_id}", status_code=200)
+def pipeline_attach(plan_id: str, body: dict):
+    """Attach rendered video paths after Kaggle import.
+    body: {"video_map": {"1": "/path/to/shot_001.mp4", ...}}
+    """
+    from . import pipeline as _pipeline
+    video_map = {int(k): v for k, v in body.get("video_map", {}).items()}
+    try:
+        plan = _pipeline.attach_videos(plan_id, video_map)
+    except FileNotFoundError:
+        raise HTTPException(status_code=404, detail="Plan not found.")
+    return plan.model_dump()
+
+
+@app.post("/pipeline/merge/{plan_id}", status_code=201)
+def pipeline_merge(plan_id: str, body: dict):
+    """FFmpeg stitch: shots + voice + optional music → final MP4.
+    body: {"music_path": null, "resolution": "720p", "aspect": "16:9"}
+    """
+    from . import pipeline as _pipeline
+    req = _pipeline.MergeRequest(
+        plan_id=plan_id,
+        music_path=body.get("music_path"),
+        resolution=body.get("resolution", "720p"),
+        aspect=body.get("aspect", "16:9"),
+    )
+    try:
+        out = _pipeline.merge_film(req)
+    except FileNotFoundError:
+        raise HTTPException(status_code=404, detail="Plan not found.")
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return FileResponse(str(out), media_type="video/mp4", filename="film.mp4")
+
+
+@app.get("/pipeline/status/{plan_id}")
+def pipeline_status(plan_id: str):
+    """Get plan status: how many shots have voice / video / ready to merge."""
+    from . import pipeline as _pipeline
+    try:
+        status = _pipeline.get_status(plan_id)
+    except FileNotFoundError:
+        raise HTTPException(status_code=404, detail="Plan not found.")
+    return status.model_dump()
+
+
+@app.post("/pipeline/create", status_code=201)
+async def pipeline_create(body: dict):
+    """Convenience: plan + voice in one call. Returns plan with voice paths.
+    body: {"story": "...", "language": "en", "voice_gender": "female",
+           "style": "animated"}
+    """
+    from . import pipeline as _pipeline
+    plan_req = _pipeline.PlanRequest(
+        story=body.get("story", ""),
+        language=body.get("language", "en"),
+        voice_gender=body.get("voice_gender", "female"),
+        style=body.get("style", "animated"),
+    )
+    plan = await _pipeline.create_plan(plan_req)
+    plan = await _pipeline.synthesise_voices(plan.plan_id)
+    return plan.model_dump()
+
+
+# Pydantic models for the pipeline plan endpoint (defined here to keep
+# pipeline.py import-free from FastAPI).
+class PlanRequest(BaseModel):
+    story: str = Field(min_length=5, max_length=10_000)
+    language: str = "en"
+    voice_gender: str = "female"
+    style: str = "animated"

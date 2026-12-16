@@ -1396,7 +1396,7 @@ class _ProjectPageState extends State<ProjectPage> {
                 icon: const Icon(Icons.record_voice_over),
                 label: Text(voiced > 0 ? 'Re-make phone voice' : 'Make voice'),
               ),
-              if (_data?['kaggle_voices'] == 'error' && _data?['kaggle_voices_ref'] != null)
+              if (_data?['kaggle_fetched'] == true && _data?['kaggle_voices'] != 'making' && _data?['kaggle_voices'] != 'done')
                 FilledButton.tonalIcon(
                   onPressed: _busy ? null : _fetchVoicesAgain,
                   icon: const Icon(Icons.download),
