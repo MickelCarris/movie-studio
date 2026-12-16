@@ -53,7 +53,7 @@ Future<List<String>?> _geminiTranslate(List<String> lines, String dst) async {
               'generationConfig': {'responseMimeType': 'application/json', 'temperature': 0.3},
             }),
           )
-          .timeout(const Duration(minutes: 5));
+          .timeout(const Duration(minutes: 2));
       final body = utf8.decode(r.bodyBytes);
       if (r.statusCode != 200) {
         var msg = 'HTTP ${r.statusCode}';
