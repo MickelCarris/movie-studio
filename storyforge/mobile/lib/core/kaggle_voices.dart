@@ -56,10 +56,11 @@ const narratorDescription = 'A male speaker with a deep, clear voice narrates sl
 // English: Chatterbox (Resemble AI, MIT) speaks every line with emotion,
 // cloning a distinct Kokoro (Apache-2.0) voice per character, so each one
 // sounds like a different real person. No Hugging Face key needed.
-const _kokoroMale = ['am_michael', 'bm_george', 'am_fenrir', 'bm_lewis', 'am_eric', 'am_puck', 'bm_daniel', 'am_liam', 'am_onyx', 'am_echo'];
-const _kokoroFemale = ['af_heart', 'bf_emma', 'af_bella', 'bf_isabella', 'af_nicole', 'af_sky', 'bf_alice', 'af_sarah', 'af_nova', 'bf_lily'];
+// American voices first: the channel's films sound like Hollywood.
+const _kokoroMale = ['am_michael', 'am_fenrir', 'am_eric', 'am_puck', 'am_liam', 'am_echo', 'am_adam', 'bm_george', 'bm_lewis', 'bm_daniel'];
+const _kokoroFemale = ['af_heart', 'af_bella', 'af_nicole', 'af_sky', 'af_sarah', 'af_nova', 'af_kore', 'af_river', 'bf_emma', 'bf_isabella'];
 const _kokoroAll = [..._kokoroMale, ..._kokoroFemale, 'bm_fable', 'am_adam', 'af_kore', 'af_river'];
-const narratorVoice = 'bm_fable';
+const narratorVoice = 'am_onyx'; // deep American trailer-style narrator
 
 /// For the script page: every English AI voice with a plain label.
 const kokoroChoices = <String, String>{
