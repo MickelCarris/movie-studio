@@ -381,7 +381,40 @@ class Kaggle {
     } else {
       state = 'unknown';
     }
-    return KaggleStatus(state, d['failureMessage']?.toString());
+    var why = (d['failureMessage'] ?? '').toString().trim();
+    if (state == 'error') {
+      // Kaggle's own message is usually empty: show the end of the run's log.
+      try {
+        final tail = await errorFromLog(ref);
+        if (tail != null) why = why.isEmpty ? tail : '$why\n$tail';
+      } catch (_) {}
+    }
+    return KaggleStatus(state, why.isEmpty ? null : why);
+  }
+
+  /// The last error lines of a finished run's log (Traceback / Error).
+  Future<String?> errorFromLog(String ref) async {
+    final (user, slug) = _split(ref);
+    final d = await _call('ListKernelSessionOutput', {'userName': user, 'kernelSlug': slug, 'pageSize': 1});
+    final raw = (d['log'] ?? '').toString();
+    if (raw.isEmpty) return null;
+    final text = StringBuffer();
+    try {
+      final entries = jsonDecode(raw.trim().startsWith('[') ? raw : '[$raw]') as List;
+      for (final e in entries) {
+        if (e is Map) text.write(e['data'] ?? '');
+      }
+    } catch (_) {
+      text.write(raw);
+    }
+    final lines = text.toString().split('\n').where((l) => l.trim().isNotEmpty).toList();
+    if (lines.isEmpty) return null;
+    var i = lines.lastIndexWhere((l) => l.contains('Traceback') || l.contains('Error') || l.contains('error:'));
+    if (i < 0) i = lines.length - 6;
+    final start = (i - 2).clamp(0, lines.length);
+    final end = (i + 8).clamp(0, lines.length);
+    final out = lines.sublist(start, end).join('\n');
+    return 'Kaggle log: ${out.length > 900 ? out.substring(out.length - 900) : out}';
   }
 
   /// Downloads every scene_NNN.mp4 the notebook produced into the project.
