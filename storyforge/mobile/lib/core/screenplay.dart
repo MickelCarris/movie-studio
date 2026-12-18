@@ -428,15 +428,14 @@ Map<String, dynamic>? parseScreenplayJson(String reply) {
 /// A character's look without the badge (used for its reference picture).
 String _refDescribe(Map<String, dynamic> c) {
   final kind = c['kind'] as String;
-  final humanlike = kind != 'human' && kind != 'other' && c['humanlike'] != false;
+  final humanlike = kind != 'human' && kind != 'other' && c['humanlike'] == true;
   final look = c['appearance'].toString();
-  final base = humanlike && !look.toLowerCase().contains('anthropomorphic')
+  return humanlike && !look.toLowerCase().contains('anthropomorphic')
       ? '${humanlikePrefix(kind, c['species'].toString())}; $look'
       : look;
-  return '$base, ${badgeFor(kind, c['name_en'] as String, humanlike: humanlike)}';
 }
 
-const _style = 'Animated film style, cinematic lighting, detailed background, smooth animation';
+const _style = '3D animated film, Pixar style, cinematic lighting, detailed background, smooth animation';
 
 String _str(dynamic v, [String fallback = '']) {
   final s = (v ?? '').toString().trim();
@@ -521,18 +520,24 @@ double _rateFor(String kind, String size, String age) {
 
   for (final c in chars) {
     c['ref_prompt'] = '${_refDescribe(c)}, full body, standing, facing the camera, '
-        'neutral pose, plain light background, character design, $_style';
+        'neutral pose, plain white background, character design, $_style';
   }
 
   String describe(Map<String, dynamic> c) {
     final kind = c['kind'] as String;
-    final humanlike = kind != 'human' && kind != 'other' && c['humanlike'] != false;
+    // Animals and birds stay real animals unless the script says otherwise.
+    final humanlike = kind != 'human' && kind != 'other' && c['humanlike'] == true;
     final look = c['appearance'].toString();
     final base = humanlike && !look.toLowerCase().contains('anthropomorphic')
         ? '${humanlikePrefix(kind, c['species'].toString())}; $look'
         : look;
-    return '${c['name_en']} (${c['species']}): $base, '
-        '${badgeFor(kind, c['name_en'] as String, humanlike: humanlike)}';
+    // Look only: a name in the prompt gets drawn as a badge or text.
+    return base;
+  }
+
+  String who(Map<String, dynamic> c) {
+    final look = c['appearance'].toString().split(',').where((p) => p.trim().isNotEmpty).take(2).join(',').trim();
+    return look.isEmpty ? 'the ${c['species']}' : 'the $look';
   }
 
   final scenes = <Map<String, dynamic>>[];
@@ -588,9 +593,9 @@ double _rateFor(String kind, String size, String age) {
     final rawAction = _str(raw['action']);
     final action = speaker != null
         ? (listener != null
-            ? '${speaker['name_en']} faces the camera and talks to ${listener['name_en']}; ${listener['name_en']} is in '
-                'the foreground seen from behind, only the back of the head and one shoulder, face not visible'
-            : '${speaker['name_en']} faces the camera and talks')
+            ? '${who(speaker)} faces the camera and talks; in the foreground ${who(listener)} is seen from behind, '
+                'only the back of the head and one shoulder, face not visible'
+            : '${who(speaker)} faces the camera and talks')
         : rawAction == text
             ? rawAction
             : _onlyLatin(rawAction);
@@ -600,11 +605,11 @@ double _rateFor(String kind, String size, String age) {
     if (action.isNotEmpty) prompt.write('$action. ');
     if (inShot.isNotEmpty) prompt.write('${inShot.map(describe).join('. ')}. ');
     if (speaker != null) {
-      prompt.write('${speaker['name_en']} is speaking, ${emotion.isEmpty ? 'neutral' : emotion} expression'
+      prompt.write('${who(speaker)} is speaking, ${emotion.isEmpty ? 'neutral' : emotion} expression'
           '${camera.toLowerCase().contains('close') ? ', face clearly visible, facing the camera, mouth visible' : ''}. ');
       // AI video makes everyone in the shot move their mouth: tell it plainly.
       if (inShot.length > 1) {
-        prompt.write('Only ${speaker['name_en']} talks; everyone else listens silently with closed mouths. ');
+        prompt.write('Only ${who(speaker)} talks; everyone else listens silently with closed mouths. ');
       }
     }
     prompt.write('${location.isEmpty ? 'A place that fits the story' : location}, '
@@ -612,7 +617,7 @@ double _rateFor(String kind, String size, String age) {
         'Same character design in every shot. No captions or other text on screen.');
 
     final words = text.split(RegExp(r'\s+')).where((w) => w.isNotEmpty).length;
-    final dur = (3.0 + words / 2.2).clamp(3.0, 10.0);
+    final dur = (words / 2.8 + 1.1).clamp(2.6, 8.0);
     scenes.add({
       'scene_number': n++,
       'narration': text,
@@ -627,6 +632,8 @@ double _rateFor(String kind, String size, String age) {
       'music': _onlyLatin(_str(raw['music'])),
       // Whose reference picture this shot's first frame is drawn with.
       'ref_character': (speaker ?? (inShot.isNotEmpty ? inShot.first : null))?['name'],
+      // Everyone in the shot (speaker first, at most 2): their model pictures make this shot.
+      'ref_characters': [for (final c in inShot.take(2)) c['name']],
     });
   }
   return (scenes: scenes, characters: chars);

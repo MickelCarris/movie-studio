@@ -4,6 +4,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'char_pictures.dart';
 import 'kaggle.dart';
 import 'kaggle_voices.dart';
 import 'lipsync.dart';
@@ -88,6 +89,10 @@ Future<void> _fetchCharacterPictures(String pid) async {
       got[who] = 'assets/characters/$file';
       return File('${folder.path}/assets/characters/$file');
     });
+    // Kept for the next episodes: the same character keeps the same picture.
+    for (final e in got.entries) {
+      await CharPictures.remember(e.key, File('${folder.path}/${e.value}'));
+    }
     if (got.isEmpty) return;
     final fresh = await ProjectStore.load(pid);
     for (final list in [fresh['characters'], (fresh['screenplay'] as Map?)?['characters']]) {

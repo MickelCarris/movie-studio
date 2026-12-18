@@ -25,13 +25,21 @@ class LipSyncError implements Exception {
 class LipSync {
   /// Talking scenes that can be lip synced now: a character speaks, the
   /// clip came from the Kaggle render, and the voice exists.
+  /// Lip sync only for people: a crow's beak or a tree must not get human lips,
+  /// and narrator lines have no face to sync.
+  static Set<String> _humans(Map d) => {
+        for (final c in ((d['characters'] as List?) ?? const []).cast<Map>())
+          if ((c['kind'] ?? 'human') == 'human') c['name'].toString()
+      };
+
   static Future<List<int>> candidates(String pid) async {
     final d = await ProjectStore.load(pid);
     final fromKaggle = ((d['kaggle_clips'] as List?) ?? const []).map((e) => e as int).toSet();
+    final people = _humans(d);
     final out = <int>[];
     for (final s in ((d['scenes'] as List?) ?? const []).cast<Map>()) {
       final n = s['scene_number'] as int;
-      if (s['character'] == null || !fromKaggle.contains(n)) continue;
+      if (!people.contains(s['character']) || !fromKaggle.contains(n)) continue;
       if (!await (await ProjectStore.voiceFile(pid, n)).exists()) continue;
       out.add(n);
     }
@@ -42,10 +50,11 @@ class LipSync {
   /// goes into the one-job film render.
   static Future<List<int>> voicedTalkingScenes(String pid) async {
     final d = await ProjectStore.load(pid);
+    final people = _humans(d);
     final out = <int>[];
     for (final s in ((d['scenes'] as List?) ?? const []).cast<Map>()) {
       final n = s['scene_number'] as int;
-      if (s['character'] == null) continue;
+      if (!people.contains(s['character'])) continue;
       if (!await (await ProjectStore.voiceFile(pid, n)).exists()) continue;
       out.add(n);
     }

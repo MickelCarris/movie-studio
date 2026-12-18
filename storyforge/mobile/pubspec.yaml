@@ -39,3 +39,5 @@ flutter:
     - assets/storyforge_music.ipynb
     - assets/storyforge_lipsync.ipynb
     - assets/storyforge_film.ipynb
+    # Approved character model pictures (name in lower case .jpg), used in every scene.
+    - assets/cast/

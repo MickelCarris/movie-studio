@@ -1049,8 +1049,9 @@ class _ProjectPageState extends State<ProjectPage> {
   }
 
   String get _musicState => (_data?['music_state'] ?? '').toString();
+  // No music unless chosen: the score is added afterwards.
   String get _musicMode => (_data?['music_mode'] ??
-          (_data?['music_path'] != null ? 'file' : 'ai'))
+          (_data?['music_path'] != null ? 'file' : 'none'))
       .toString();
 
   Future<void> _makeMusic({bool auto = false}) async {

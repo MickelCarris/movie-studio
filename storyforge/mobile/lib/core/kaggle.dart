@@ -11,6 +11,7 @@ import 'package:flutter/services.dart' show rootBundle;
 import 'package:http/http.dart' as http;
 
 import 'app_settings.dart';
+import 'char_pictures.dart';
 import 'project_store.dart';
 
 class KaggleError implements Exception {
@@ -251,7 +252,8 @@ class Kaggle {
         'fallback': 'Wan-AI/Wan2.1-T2V-1.3B-Diffusers',
       },
       'scenes': project['scenes'],
-      'characters': project['characters'] ?? [],
+      // Each character's model picture goes with the job (same look every scene).
+      'characters': await CharPictures.withPictures(pid, (project['characters'] as List?) ?? const []),
       if (lipsync.isNotEmpty) 'lipsync': {'scenes': lipsync},
       if (musicTracks.isNotEmpty) 'music': {'tracks': musicTracks},
       if (tts != null) 'tts': tts,

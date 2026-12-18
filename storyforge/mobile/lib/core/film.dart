@@ -196,8 +196,8 @@ Future<void> _processShot({
   var duration = ((scene['duration_seconds'] ?? 5) as num).toDouble();
   if (voice != null) {
     final vd = await mediaDuration(voice.path);
-    // A calm beat after every line so the audience can follow (slow and steady).
-    if (vd != null) duration = duration > vd + 1.0 ? duration : vd + 1.0;
+    // The shot lasts the line plus a short breath (not the planned length).
+    if (vd != null) duration = vd + 0.45 < 2.2 ? 2.2 : vd + 0.45;
   }
 
   final base = 'scale=$w:$h:force_original_aspect_ratio=decrease,'
