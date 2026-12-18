@@ -25,7 +25,10 @@ Future<List<String>?> _geminiTranslate(List<String> lines, String dst) async {
   final s = await AppSettings.load();
   final key = (s.geminiKey ?? '').trim();
   if (key.isEmpty) return null;
-  final model = s.geminiModel.trim().isEmpty ? 'gemini-flash-latest' : s.geminiModel.trim();
+  // Faster: the light model first (seconds per batch); if it is busy or not
+  // available, the model from Settings; then both once more.
+  final main = s.geminiModel.trim().isEmpty ? 'gemini-flash-latest' : s.geminiModel.trim();
+  final models = ['gemini-flash-lite-latest', if (main != 'gemini-flash-lite-latest') main];
   final lang = languageNames[dst] ?? dst;
   final prompt = 'Translate each line of this animated film\'s dialogue into natural, spoken $lang '
       '(how people really talk, not book style). Keep every character name as it is. '
@@ -34,8 +37,9 @@ Future<List<String>?> _geminiTranslate(List<String> lines, String dst) async {
       'Answer with ONE JSON array of strings, exactly ${lines.length} items, same order, nothing else.\n\n'
       '${jsonEncode(lines)}';
   var why = '';
-  for (var attempt = 0; attempt < 3; attempt++) {
-    if (attempt > 0) await Future.delayed(Duration(seconds: 5 * attempt));
+  for (var attempt = 0; attempt < 2 * models.length; attempt++) {
+    final model = models[attempt % models.length];
+    if (attempt >= models.length && attempt % models.length == 0) await Future.delayed(const Duration(seconds: 4));
     try {
       final r = await http
           .post(
@@ -53,7 +57,7 @@ Future<List<String>?> _geminiTranslate(List<String> lines, String dst) async {
               'generationConfig': {'responseMimeType': 'application/json', 'temperature': 0.3},
             }),
           )
-          .timeout(const Duration(minutes: 2));
+          .timeout(const Duration(seconds: 90));
       final body = utf8.decode(r.bodyBytes);
       if (r.statusCode != 200) {
         var msg = 'HTTP ${r.statusCode}';

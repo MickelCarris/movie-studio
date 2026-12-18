@@ -135,7 +135,7 @@ String _speakerPrefix(Map scene) {
 String _videoCodec = 'libx264';
 
 List<String> _videoCodecArgs() => _videoCodec == 'libx264'
-    ? ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23']
+    ? ['-c:v', 'libx264', '-preset', 'superfast', '-crf', '22']
     : ['-c:v', 'mpeg4', '-q:v', '4'];
 
 /// The subtitle (speaker's name in yellow, then the line) drawn by Flutter's
@@ -347,6 +347,9 @@ Future<File> _moodMusicTrack(Directory folder, List<Map> scenes, List<File> shot
 }
 
 /// Builds final_video.mp4. [onProgress] gets a short status line.
+/// Bump when the way a shot is made changes (old cached shots are then remade).
+const _shotVersion = 2;
+
 Future<File> assembleFilm(String pid, {void Function(String note)? onProgress}) async {
   final data = await ProjectStore.load(pid);
   final folder = await ProjectStore.folder(pid);
@@ -354,28 +357,45 @@ Future<File> assembleFilm(String pid, {void Function(String note)? onProgress}) 
   if (scenes.isEmpty) throw FilmError('Plan the scenes first.');
   const w = 1280, h = 720;
 
-  final shots = <File>[];
-  for (var i = 0; i < scenes.length; i++) {
+  // Faster: a shot whose clip, voice and line are unchanged since the last
+  // assembly is reused as it is, and two shots are made at the same time.
+  final shots = List<File?>.filled(scenes.length, null);
+  var made = 0;
+  Future<void> one(int i) async {
     final s = scenes[i];
     final n = s['scene_number'] as int;
-    onProgress?.call('Putting scene ${i + 1}/${scenes.length} together…');
     final clip = await ProjectStore.clipFile(pid, n);
     final voice = await ProjectStore.voiceFile(pid, n);
     final out = File('${folder.path}/clips/proc_scene_${n.toString().padLeft(3, '0')}.mp4');
-    await _processShot(
-      clip: await clip.exists() ? clip : null,
-      voice: await voice.exists() ? voice : null,
-      scene: s,
-      out: out,
-      w: w,
-      h: h,
-    );
-    shots.add(out);
+    final keyFile = File('${out.path}.key');
+    Future<String> stamp(File f) async =>
+        await f.exists() ? '${(await f.stat()).modified.millisecondsSinceEpoch}:${await f.length()}' : '-';
+    final key = [await stamp(clip), await stamp(voice), s['narration'], s['character'],
+        s['duration_seconds'], s['mood'], _shotVersion].join('|');
+    final reuse = await out.exists() && await keyFile.exists() && await keyFile.readAsString() == key;
+    if (!reuse) {
+      if (await keyFile.exists()) await keyFile.delete();
+      await _processShot(
+        clip: await clip.exists() ? clip : null,
+        voice: await voice.exists() ? voice : null,
+        scene: s,
+        out: out,
+        w: w,
+        h: h,
+      );
+      await keyFile.writeAsString(key);
+    }
+    shots[i] = out;
+    made++;
+    onProgress?.call('Putting scenes together: $made/${scenes.length}…');
+  }
+  for (var i = 0; i < scenes.length; i += 2) {
+    await Future.wait([one(i), if (i + 1 < scenes.length) one(i + 1)]);
   }
 
   onProgress?.call('Joining scenes…');
   final concat = File('${folder.path}/concat.txt');
-  await concat.writeAsString(shots.map((p) => "file '${p.path}'\n").join());
+  await concat.writeAsString(shots.map((p) => "file '${p!.path}'\n").join());
   final silent = File('${folder.path}/joined.mp4');
   await _ffmpeg(['-y', '-f', 'concat', '-safe', '0', '-i', concat.path,
       '-c', 'copy', '-movflags', '+faststart', silent.path]);
@@ -389,7 +409,7 @@ Future<File> assembleFilm(String pid, {void Function(String note)? onProgress}) 
   File? music;
   if (mode == 'ai' && data['ai_music'] is Map && (data['ai_music'] as Map).isNotEmpty) {
     onProgress?.call('Placing the AI music under each scene…');
-    music = await _moodMusicTrack(folder, scenes, shots, Map<String, dynamic>.from(data['ai_music'] as Map));
+    music = await _moodMusicTrack(folder, scenes, shots.cast<File>(), Map<String, dynamic>.from(data['ai_music'] as Map));
   } else if (mode == 'file' && data['music_path'] != null) {
     final f = File('${folder.path}/${data['music_path']}');
     if (await f.exists()) music = f;
@@ -426,7 +446,7 @@ Future<File> assembleFilm(String pid, {void Function(String note)? onProgress}) 
   final buf = StringBuffer();
   var t = 0.0;
   for (var i = 0; i < scenes.length; i++) {
-    final d = await mediaDuration(shots[i].path) ??
+    final d = await mediaDuration(shots[i]!.path) ??
         ((scenes[i]['duration_seconds'] ?? 5) as num).toDouble();
     buf.write('${i + 1}\n${_srtTime(t)} --> ${_srtTime(t + d)}\n'
         '${_speakerPrefix(scenes[i])}${_wrapLines(_cleanText(scenes[i]['narration']?.toString()), maxLines: 99)}\n\n');
@@ -436,7 +456,7 @@ Future<File> assembleFilm(String pid, {void Function(String note)? onProgress}) 
 
   for (final s in shots) {
     for (final extra in ['.srt', '.txt']) {
-      final f = File('${s.path}$extra');
+      final f = File('${s!.path}$extra');
       if (await f.exists()) await f.delete();
     }
   }
