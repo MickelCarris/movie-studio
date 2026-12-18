@@ -164,6 +164,8 @@ jobs:
           flutter build apk --debug
 
       - name: Publish APK to the storyforge-latest release
+        # Test branches only check that the app builds; they never replace the app.
+        if: github.ref == 'refs/heads/feature/storyforge-pipeline' || github.ref == 'refs/heads/master'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
