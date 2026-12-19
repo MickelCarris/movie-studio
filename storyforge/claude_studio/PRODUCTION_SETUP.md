@@ -81,3 +81,15 @@ outro. English uses the channel's own intro/outro; Tamil uses
 `Golden Seed Stories Tamil - intro/outro` (rebuilt from scratch, same
 animation as English: seed falls, rays, branch-by-branch growth, circle
 draws, title, glitter).
+
+## App decisions (20 Dec 2026)
+- New tab "Make without Kaggle" inside the StoryForge app; the Kaggle tab stays untouched.
+- Look: the exact style of Claude's Golden Seed Episode 1 (vector characters drawn in code), upgraded
+  (shading, more mouth shapes, moving eyebrows, new expressions, more poses, parallax layers, better
+  lighting, more effects). The Flow cut-out puppet test was rejected as too low quality.
+- English voices: Kokoro offline on the phone (light/int8 model only if it sounds identical; 2 cores,
+  one line at a time, cached per line, pause above ~40 C battery temp or below 20 % battery,
+  "only while charging" option). Backup button: "Make voices online" = Kokoro on Kaggle CPU
+  (no GPU hours), same voices.
+- Tamil voices: Gemini TTS for now (user's key, batched per character). Not allowed: capturing or
+  cloning Gemini voices (Gemini API terms).
