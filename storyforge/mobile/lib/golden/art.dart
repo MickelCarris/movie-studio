@@ -196,19 +196,83 @@ void taper(Cx c, double x0, double y0, double x1, double y1, double w0, double w
 }
 
 /// taper() with a sleeve outline (the `lw=` form in art.py draws no outline).
-void hand(Cx c, double x, double y, double r, double ang, [C3 k = skin]) {
+void hand(Cx c, double x, double y, double r, double ang, [C3 k = skin, double thumb = 1, double curl = 0]) {
+  // A hand with a palm, four fingers and a thumb. (x, y) = palm centre;
+  // at ang 0 the fingers point down. thumb = +1/-1 picks the side of the
+  // thumb, curl 0..1 bends the fingers in (a holding hand).
   c.save();
   c.translate(x, y);
   c.rotate(ang);
-  rgb(c, k);
-  c.moveTo(-r * 0.7, -r * 0.2);
-  c.curveTo(-r * 0.8, r * 1.1, r * 0.8, r * 1.1, r * 0.7, -r * 0.2);
-  c.curveTo(r * 0.5, -r * 0.7, -r * 0.5, -r * 0.7, -r * 0.7, -r * 0.2);
-  c.fillPreserve();
-  rgb(c, ink);
-  c.setLineWidth(r * 0.15);
-  c.stroke();
+  final o = r < 40 ? r * 0.16 : 6.4 + (r - 40) * 0.02;
+  const fx = [-0.42, -0.14, 0.14, 0.41];
+  const fl = [0.62, 0.74, 0.7, 0.52];
+  void parts(C3 col, double out) {
+    // palm
+    rgb(c, col);
+    c.moveTo(-r * 0.58 - out, -r * 0.55);
+    c.curveTo(-r * 0.66 - out, -r * 0.05, -r * 0.62 - out, r * 0.32 + out, -r * 0.5, r * 0.42 + out);
+    c.lineTo(r * 0.5, r * 0.42 + out);
+    c.curveTo(r * 0.62 + out, r * 0.32 + out, r * 0.66 + out, -r * 0.05, r * 0.58 + out, -r * 0.55);
+    c.curveTo(r * 0.3, -r * 0.7 - out, -r * 0.3, -r * 0.7 - out, -r * 0.58 - out, -r * 0.55);
+    c.closePath();
+    c.fill();
+    for (var i = 0; i < 4; i++) {
+      final x0 = fx[i] * r, y0 = r * 0.32, L = fl[i] * r * (1 - 0.45 * curl);
+      final x1 = x0 * (1 + 0.12 * (1 - curl)), y1 = y0 + L;
+      taper(c, x0, y0, x1, y1, r * 0.3 + out * 2, r * 0.25 + out * 2, col);
+    }
+    final tx0 = thumb * r * 0.5, ty0 = -r * 0.2;
+    final tx1 = thumb * r * (0.98 - 0.35 * curl), ty1 = r * (0.3 + 0.2 * curl);
+    taper(c, tx0, ty0, tx1, ty1, r * 0.36 + out * 2, r * 0.27 + out * 2, col);
+  }
+
+  parts(ink, o);
+  parts(k, 0);
+  // knuckle creases between the fingers
+  rgb(c, ink, 0.45);
+  c.setLineWidth(math.min(r * 0.06, 2.5));
+  for (var i = 0; i < 3; i++) {
+    final xm = (fx[i] + fx[i + 1]) / 2 * r;
+    c.moveTo(xm, r * 0.42);
+    c.lineTo(xm * 1.05, r * (0.42 + 0.3 * (1 - 0.5 * curl)));
+    c.stroke();
+  }
   c.restore();
+}
+
+/// The outer ear seen from the front: rim, lobe and the inner curl.
+/// s = -1 (left of the face) or +1 (right).
+void ear(Cx c, double x, double y, double r, double s, C3 k, C3 kd) {
+  final w = r * 0.2, h = r * 0.3;
+  c.moveTo(x - s * w * 0.35, y - h * 0.85);
+  c.curveTo(x + s * w * 1.3, y - h * 1.15, x + s * w * 1.35, y + h * 0.1, x + s * w * 0.75, y + h * 0.55);
+  c.curveTo(x + s * w * 0.5, y + h * 0.95, x + s * w * 0.05, y + h * 1.05, x - s * w * 0.3, y + h * 0.75);
+  c.closePath();
+  fillStroke(c, k, lw: r * 0.045);
+  c.setLineWidth(r * 0.04);
+  rgb(c, kd);
+  c.moveTo(x + s * w * 0.05, y - h * 0.5);
+  c.curveTo(x + s * w * 0.85, y - h * 0.65, x + s * w * 0.85, y + h * 0.15, x + s * w * 0.35, y + h * 0.35);
+  c.stroke();
+  rgb(c, kd, 0.6);
+  ell(c, x + s * w * 0.25, y + h * 0.05, w * 0.22, h * 0.2);
+  c.fill();
+}
+
+/// The ear in a profile head, opening to the front (+x).
+void earSide(Cx c, double x, double y, double r, C3 k, C3 kd) {
+  final w = r * 0.2, h = r * 0.3;
+  c.moveTo(x + w * 0.3, y - h * 0.8);
+  c.curveTo(x - w * 1.2, y - h * 1.15, x - w * 1.3, y + h * 0.2, x - w * 0.6, y + h * 0.6);
+  c.curveTo(x - w * 0.3, y + h * 1.0, x + w * 0.2, y + h * 0.95, x + w * 0.35, y + h * 0.6);
+  c.curveTo(x + w * 0.5, y + h * 0.1, x + w * 0.5, y - h * 0.4, x + w * 0.3, y - h * 0.8);
+  c.closePath();
+  fillStroke(c, k, lw: r * 0.045);
+  c.setLineWidth(r * 0.045);
+  rgb(c, kd);
+  c.moveTo(x + w * 0.05, y - h * 0.45);
+  c.curveTo(x - w * 0.8, y - h * 0.6, x - w * 0.8, y + h * 0.3, x - w * 0.2, y + h * 0.4);
+  c.stroke();
 }
 
 
@@ -522,7 +586,7 @@ void person(Cx c, String who, double x, double y, double h,
     taper(c, sx, sy, mx, my, 6.2 * u * chub, 5 * u, lk.skin);
     taper(c, mx, my, ex, ey, 5 * u, 4 * u, lk.skin);
     taper(c, sx, sy, sx + (ex - sx) * 0.4, sy + (ey - sy) * 0.4, 8 * u * chub, 6.5 * u * chub, sleeve);
-    hand(c, ex, ey + 1 * u, 3 * u, -s * ang * 0.5, lk.skin);
+    hand(c, ex, ey + 1 * u, 3 * u, -s * ang * 0.5, lk.skin, -s.toDouble());
     if (lk.stick && s == 1 && stick) {
       c.setLineWidth(2.4 * u);
       rgb(c, const C3(0.45, 0.28, 0.12));
@@ -539,11 +603,9 @@ void person(Cx c, String who, double x, double y, double h,
   rgb(c, ink);
   c.setLineWidth(lw);
   c.stroke();
-  rgb(c, lk.skin);
-  ell(c, hx - r * 0.98 * fw, hy + r * 0.1, r * 0.17, r * 0.24);
-  c.fill();
-  ell(c, hx + r * 0.98 * fw, hy + r * 0.1, r * 0.17, r * 0.24);
-  c.fill();
+  for (final s in const [-1.0, 1.0]) {
+    ear(c, hx + s * r * 0.93 * fw, hy + r * 0.1, r, s, lk.skin, lk.skinD);
+  }
   if (lk.earrings && !back) {
     for (final s in const [-1, 1]) {
       rgb(c, const C3(0.95, 0.75, 0.25));
@@ -848,10 +910,15 @@ void personSide(Cx c, String who, double x, double y, double h,
     String expr = 'smile',
     double seedr = 0,
     double dirn = 1,
+    (double, double)? carry,
     CharLook? charLook}) {
+  // carry = where the near hand holds something, in body units from (x, y)
+  // (forward, up is negative), palm up with the fingers curled round it.
   final lk = charLook ?? CharLook.preset(who);
   final body = lk.body;
   final u = h / 100, lw = u * 0.7, ph = phase * 2 * pi;
+  final feet = <double>[];
+  double footY = y;
   c.save();
   c.translate(x, 0);
   c.scale(dirn, 1);
@@ -866,6 +933,8 @@ void personSide(Cx c, String who, double x, double y, double h,
     final th = A * _sin(phi), kn = K * math.max(0, _cos(phi)) + 0.08;
     final kx = hip0 + _sin(th) * 18 * u, ky = hip1 + _cos(th) * 18 * u;
     final sa = th - kn, ax = kx + _sin(sa) * 17 * u, ay = ky + _cos(sa) * 17 * u;
+    feet.add(ax);
+    footY = math.min(footY, ay);
     final k = lk.skin;
     final o = 1.4 * u;
     taper(c, hip0, hip1, kx, ky, 7.5 * u * chub + o, 6 * u + o, ink);
@@ -896,17 +965,39 @@ void personSide(Cx c, String who, double x, double y, double h,
   void armF(double phi, bool near) {
     final sx = hip0 + 2 * u + lean * 20 * u, sy = hip1 - 24 * u;
     final a = -(!run ? 0.55 : 0.9) * _sin(phi);
-    final ex = sx + _sin(a) * 12 * u, ey = sy + _cos(a) * 12 * u;
-    final fa = a + (!run ? 0.35 : 1.3);
-    final hx_ = ex + _sin(fa) * 11 * u, hy_ = ey + _cos(fa) * 11 * u;
+    var ex = sx + _sin(a) * 12 * u, ey = sy + _cos(a) * 12 * u;
+    var fa = a + (!run ? 0.35 : 1.3);
+    var hx_ = ex + _sin(fa) * 11 * u, hy_ = ey + _cos(fa) * 11 * u;
+    final holding = near && carry != null;
+    if (holding) {
+      // two-bone reach from the shoulder to the held point, elbow down
+      final tx = x + carry.$1 * u, ty = y + carry.$2 * u;
+      final dx = tx - sx, dy = ty - sy;
+      final d = math.min(math.sqrt(dx * dx + dy * dy), 22.6 * u);
+      final base = math.atan2(dy, dx);
+      final cosA = ((144 + d * d / (u * u) - 121) / (2 * 12 * d / u)).clamp(-1.0, 1.0);
+      final el = base + math.acos(cosA);
+      ex = sx + math.cos(el) * 12 * u;
+      ey = sy + math.sin(el) * 12 * u;
+      hx_ = sx + math.cos(base) * d;
+      hy_ = sy + math.sin(base) * d;
+      fa = math.atan2(hx_ - ex, hy_ - ey);
+    }
     final k = lk.skin;
     final o = 1.3 * u;
     taper(c, sx, sy, ex, ey, 5.5 * u * chub + o, 4.6 * u + o, ink);
     taper(c, ex, ey, hx_, hy_, 4.6 * u + o, 3.8 * u + o, ink);
     taper(c, sx, sy, ex, ey, 5.5 * u * chub, 4.6 * u, k);
     taper(c, ex, ey, hx_, hy_, 4.6 * u, 3.8 * u, k);
-    hand(c, hx_, hy_, 2.6 * u, -fa, k);
-    if (near) taper(c, sx, sy, sx + (ex - sx) * 0.45, sy + (ey - sy) * 0.45, 7 * u * chub, 6 * u, top);
+    if (holding) {
+      hand(c, hx_, hy_ + 1.2 * u, 3.0 * u, -pi / 2, k, 1, 0.55);
+    } else {
+      hand(c, hx_, hy_, 2.6 * u, -fa, k);
+    }
+    if (near) {
+      final sl = body == 'grandma' ? lk.sleeve : top;
+      taper(c, sx, sy, sx + (ex - sx) * 0.45, sy + (ey - sy) * 0.45, 7 * u * chub, 6 * u, sl);
+    }
   }
 
   armF(ph + pi, false);
@@ -968,6 +1059,69 @@ void personSide(Cx c, String who, double x, double y, double h,
     c.curveTo(tx - w * 1.05, ty - 8 * u, tx - w * 1.05, ty - 20 * u, tx - w * 0.8, ty - 26 * u);
     c.closePath();
     fillStroke(c, top, lw: lw);
+    if (body == 'grandma' || body == 'murugan') {
+      // a long saree / veshti down to the ankles, swinging a little
+      final sw = _sin(ph) * 1.5 * u;
+      final fmin = feet.reduce(math.min), fmax = feet.reduce(math.max);
+      final hem = footY - 2.5 * u;
+      final back = math.max(math.min(fmin - 4 * u, tx - w * 0.95), tx - w * 1.5);
+      final front = math.min(math.max(fmax + 5 * u, tx + w * 0.9), tx + w * 1.7);
+      final cl = body == 'grandma' ? bot : lk.bottom;
+      c.moveTo(tx - w * 0.85, ty - 8 * u);
+      c.lineTo(tx + w * 0.95, ty - 8 * u);
+      c.curveTo(tx + w * 1.1, ty + 6 * u, front + sw, hem - 10 * u, front + sw, hem);
+      c.curveTo(front - 8 * u, hem + 2 * u, back + 8 * u, hem + 2 * u, back + sw * 0.5, hem);
+      c.curveTo(back, hem - 12 * u, tx - w * 1.05, ty + 4 * u, tx - w * 0.85, ty - 8 * u);
+      c.closePath();
+      c.setSource(shadeGrad(back, ty, front, ty, cl, 0.82));
+      c.fillPreserve();
+      rgb(c, ink);
+      c.setLineWidth(lw);
+      c.stroke();
+      // pleats
+      rgb(c, ink, 0.25);
+      c.setLineWidth(0.6 * u);
+      for (final q in const [0.35, 0.55, 0.75]) {
+        final px = back + (front - back) * q;
+        c.moveTo(tx + (px - tx) * 0.3, ty - 2 * u);
+        c.lineTo(px + sw * q, hem - 1 * u);
+        c.stroke();
+      }
+      rgb(c, body == 'grandma' ? lk.accent2 : const C3(0.85, 0.65, 0.2));
+      c.setLineWidth(1.6 * u);
+      c.moveTo(back + sw * 0.5 + 1 * u, hem - 1.5 * u);
+      c.curveTo(back + 8 * u, hem + 0.5 * u, front - 8 * u, hem + 0.5 * u, front + sw - 1 * u, hem - 1.5 * u);
+      c.stroke();
+      if (body == 'grandma') {
+        // the pallu: over the shoulder and hanging down the back
+        c.moveTo(tx + w * 0.55, ty - 26 * u);
+        c.curveTo(tx + w * 0.9, ty - 20 * u, tx + w * 0.2, ty - 8 * u, tx - w * 0.6, ty - 2 * u);
+        c.curveTo(tx - w * 1.2, ty + 4 * u, tx - w * 1.5 - sw, ty + 10 * u, tx - w * 1.55 - sw, ty + 14 * u);
+        c.lineTo(tx - w * 1.95 - sw, ty + 12 * u);
+        c.curveTo(tx - w * 1.8, ty, tx - w * 1.3, ty - 22 * u, tx - w * 0.6, ty - 27 * u);
+        c.curveTo(tx - w * 0.1, ty - 29 * u, tx + w * 0.3, ty - 28 * u, tx + w * 0.55, ty - 26 * u);
+        c.closePath();
+        fillStroke(c, lk.accent, lw: lw);
+        rgb(c, lk.accent2);
+        c.setLineWidth(1.3 * u);
+        c.moveTo(tx - w * 1.55 - sw, ty + 13.5 * u);
+        c.lineTo(tx - w * 1.93 - sw, ty + 11.5 * u);
+        c.stroke();
+      } else {
+        // shirt buttons and the towel over the shoulder
+        rgb(c, const C3(0.6, 0.6, 0.6));
+        for (var k = 0; k < 3; k++) {
+          ell(c, tx + w * 0.75, ty - 20 * u + k * 6 * u, 0.8 * u, 0.8 * u);
+          c.fill();
+        }
+        c.setLineWidth(4 * u);
+        rgb(c, lk.accent);
+        c.setLineCap(ui.StrokeCap.round);
+        c.moveTo(tx + w * 0.5, ty - 16 * u);
+        c.curveTo(tx + w * 0.4, ty - 27 * u, tx - w * 0.5, ty - 28 * u, tx - w * 0.8, ty - 14 * u);
+        c.stroke();
+      }
+    }
     if (body == 'bala') {
       rgb(c, lk.accent);
       for (var k = 0; k < 4; k++) {
@@ -1000,9 +1154,7 @@ void personSide(Cx c, String who, double x, double y, double h,
   rgb(c, ink);
   c.setLineWidth(lw);
   c.stroke();
-  rgb(c, lk.skinD);
-  ell(c, hx - r * 0.12, hy + r * 0.12, r * 0.16, r * 0.24);
-  c.fill();
+  earSide(c, hx - r * 0.12, hy + r * 0.12, r, lk.skin, lk.skinD);
   final ex = hx + r * 0.52, ey = hy - r * 0.02;
   if (blink > 0.6) {
     c.setLineWidth(r * 0.07);
@@ -1044,6 +1196,71 @@ void personSide(Cx c, String who, double x, double y, double h,
     rgb(c, lk.accent2);
     ell(c, hx - r * 0.85, hy + r * 0.25, r * 0.14, r * 0.1);
     c.fill();
+  } else if (body == 'grandma') {
+    rgb(c, lk.hair);
+    c.moveTo(hx + r * 0.82, hy - r * 0.5);
+    c.curveTo(hx + r * 0.75, hy - r * 1.28, hx - r * 1.1, hy - r * 1.25, hx - r * 1.0, hy + r * 0.3);
+    c.curveTo(hx - r * 0.75, hy + r * 0.2, hx - r * 0.45, hy - r * 0.05, hx - r * 0.35, hy - r * 0.35);
+    c.curveTo(hx, hy - r * 0.62, hx + r * 0.45, hy - r * 0.68, hx + r * 0.82, hy - r * 0.5);
+    c.fill();
+    ell(c, hx - r * 1.0, hy - r * 0.22, r * 0.36, r * 0.33);
+    c.fill();
+    rgb(c, ink, 0.3);
+    c.setLineWidth(r * 0.04);
+    ell(c, hx - r * 1.0, hy - r * 0.22, r * 0.36, r * 0.33);
+    c.stroke();
+    c.moveTo(hx + r * 0.6, hy - r * 0.75);
+    c.curveTo(hx + r * 0.1, hy - r * 1.0, hx - r * 0.5, hy - r * 0.8, hx - r * 0.8, hy - r * 0.4);
+    c.stroke();
+    if (lk.bindi) {
+      rgb(c, const C3(0.8, 0.1, 0.15));
+      ell(c, hx + r * 0.88, hy - r * 0.38, r * 0.05, r * 0.06);
+      c.fill();
+    }
+    if (lk.hair.r + lk.hair.g + lk.hair.b > 1.8) {
+      rgb(c, lk.skinD);
+      c.setLineWidth(r * 0.03);
+      c.moveTo(ex - r * 0.2, ey + r * 0.12);
+      c.lineTo(ex - r * 0.32, ey + r * 0.2);
+      c.stroke();
+    }
+    if (lk.glasses) {
+      c.setLineWidth(r * 0.06);
+      rgb(c, lk.glassCol);
+      ell(c, ex + r * 0.04, ey, r * 0.22, r * 0.22);
+      c.stroke();
+      c.moveTo(ex - r * 0.18, ey - r * 0.02);
+      c.lineTo(hx - r * 0.05, hy + r * 0.02);
+      c.stroke();
+    }
+  } else if (body == 'murugan') {
+    rgb(c, lk.hair);
+    if (lk.hairStyle == 'full') {
+      c.moveTo(hx + r * 0.85, hy - r * 0.45);
+      c.curveTo(hx + r * 0.8, hy - r * 1.3, hx - r * 1.1, hy - r * 1.25, hx - r * 0.98, hy + r * 0.4);
+      c.curveTo(hx - r * 0.6, hy + r * 0.3, hx - r * 0.4, hy, hx - r * 0.3, hy - r * 0.3);
+      c.curveTo(hx, hy - r * 0.6, hx + r * 0.45, hy - r * 0.62, hx + r * 0.85, hy - r * 0.45);
+      c.fill();
+    } else {
+      c.moveTo(hx - r * 0.25, hy - r * 0.62);
+      c.curveTo(hx - r * 0.8, hy - r * 0.62, hx - r * 1.08, hy - r * 0.2, hx - r * 0.98, hy + r * 0.45);
+      c.curveTo(hx - r * 0.7, hy + r * 0.42, hx - r * 0.42, hy + r * 0.3, hx - r * 0.32, hy + r * 0.05);
+      c.curveTo(hx - r * 0.28, hy - r * 0.25, hx - r * 0.1, hy - r * 0.45, hx - r * 0.25, hy - r * 0.62);
+      c.fill();
+      rgb(c, const C3(1, 1, 1), 0.25);
+      ell(c, hx + r * 0.1, hy - r * 0.85, r * 0.3, r * 0.13);
+      c.fill();
+    }
+    if (lk.moustache) {
+      rgb(c, const C3(0.06, 0.05, 0.05));
+      final my = hy + r * 0.42;
+      c.moveTo(hx + r * 1.02, my - r * 0.02);
+      c.curveTo(hx + r * 0.85, my - r * 0.12, hx + r * 0.6, my - r * 0.08, hx + r * 0.5, my + r * 0.02);
+      c.curveTo(hx + r * 0.42, my - r * 0.1, hx + r * 0.36, my - r * 0.04, hx + r * 0.42, my + r * 0.1);
+      c.curveTo(hx + r * 0.62, my + r * 0.14, hx + r * 0.88, my + r * 0.1, hx + r * 1.02, my - r * 0.02);
+      c.closePath();
+      c.fill();
+    }
   } else if (body == 'bala') {
     rgb(c, lk.hair);
     c.moveTo(hx - r, hy + r * 0.1);
@@ -1116,7 +1333,7 @@ void personBack(Cx c, String who, double x, double y, double h, {double t = 0, d
     final sx = hx + s * 9.5 * u, sy = y - 59 * u, a = 0.15 + arms * 2.3;
     final ex = sx + s * _sin(a) * 20 * u, ey = sy + _cos(a) * 20 * u;
     taper(c, sx, sy, ex, ey, 6 * u, 4.5 * u, lk.skin);
-    hand(c, ex, ey, 3 * u, arms > 0.5 ? pi : 0, lk.skin);
+    hand(c, ex, ey, 3 * u, arms > 0.5 ? pi : 0, lk.skin, s.toDouble());
     taper(c, sx, sy, sx + (ex - sx) * 0.4, sy + (ey - sy) * 0.4, 8 * u, 6.5 * u, top);
   }
   final shy = y - 62 * u;
@@ -1135,11 +1352,9 @@ void personBack(Cx c, String who, double x, double y, double h, {double t = 0, d
   c.curveTo(hx - 17 * u, hem - 4 * u, hx - 13 * u, shy + 20 * u, hx - 10 * u, shy + 12 * u);
   c.closePath();
   fillStroke(c, bot, lw: 0.7 * u);
-  rgb(c, lk.skin);
-  ell(c, hx - r * 0.98, hy + r * 0.1, r * 0.17, r * 0.24);
-  c.fill();
-  ell(c, hx + r * 0.98, hy + r * 0.1, r * 0.17, r * 0.24);
-  c.fill();
+  for (final s in const [-1.0, 1.0]) {
+    ear(c, hx + s * r * 0.93, hy + r * 0.1, r, s, lk.skin, lk.skinD);
+  }
   rgb(c, lk.hair);
   ell(c, hx, hy, r, r * 1.05);
   c.fill();

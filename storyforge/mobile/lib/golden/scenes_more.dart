@@ -25,6 +25,7 @@ Set<(String, bool)> placesForMore(Shot s) {
     'wake' || 'window_peek' => {(place ?? 'bedroom', false)},
     'trunk_open' => {('kitchen_day', true)},
     'two_shot' || 'leaf_on' => {(place ?? 'kitchen_day', true)},
+    'palm_cu' when s.ex['text'] != null => {(place ?? 'bedroom_day', true)},
     'kneel_tree' => {(place ?? 'village_night', false)},
     'fruit_cu' || 'reflection_cu' => {('square_eve', true)},
     _ => <(String, bool)>{},
@@ -70,6 +71,142 @@ void _text(Cx c, String text, double x, double y, double size, ui.Color colour, 
   c.cv.transform(c.ctm.m4());
   c.cv.drawParagraph(p, ui.Offset(x - width / 2, y - p.height / 2));
   c.cv.restore();
+}
+
+
+/// A woven grass sleeping mat (korai) in its own frame: x across, y along.
+void _mat(Cx c, double w, double h) {
+  final g = LinearGradient(0, -h / 2, 0, h / 2)
+    ..stopRgb(0, 0.86, 0.74, 0.47)
+    ..stopRgb(1, 0.72, 0.58, 0.33);
+  c.setSource(g);
+  c.rectangle(-w / 2, -h / 2, w, h);
+  c.fill();
+  // the reeds, lighter and darker in turn
+  for (var i = 0; i * 7 < w; i++) {
+    rgb(c, i.isEven ? const C3(1, 0.95, 0.75) : const C3(0.5, 0.36, 0.18), i.isEven ? 0.18 : 0.22);
+    c.rectangle(-w / 2 + i * 7.0, -h / 2, 3, h);
+    c.fill();
+  }
+  // woven cross threads
+  rgb(c, const C3(0.45, 0.32, 0.16), 0.35);
+  for (var j = 1; j * 22 < h; j++) {
+    c.rectangle(-w / 2, -h / 2 + j * 22.0, w, 1.6);
+    c.fill();
+  }
+  // coloured bands near both ends
+  for (final e in const [-1.0, 1.0]) {
+    for (final (o, k, bw) in const [(0.1, C3(0.72, 0.16, 0.14), 0.035), (0.16, C3(0.15, 0.45, 0.25), 0.02), (0.2, C3(0.72, 0.16, 0.14), 0.035)]) {
+      rgb(c, k, 0.85);
+      c.rectangle(-w / 2, e * h * (0.5 - o) - h * bw / 2, w, h * bw);
+      c.fill();
+    }
+  }
+  // cloth tape along the long edges
+  rgb(c, const C3(0.5, 0.12, 0.1));
+  c.rectangle(-w / 2 - 6, -h / 2, 12, h);
+  c.fill();
+  c.rectangle(w / 2 - 6, -h / 2, 12, h);
+  c.fill();
+  // fringe at the short ends
+  rgb(c, const C3(0.78, 0.65, 0.4));
+  c.setLineWidth(2.2);
+  for (final e in const [-1.0, 1.0]) {
+    for (var i = 0; i * 9 < w - 12; i++) {
+      final x = -w / 2 + 8 + i * 9.0;
+      c.moveTo(x, e * h / 2);
+      c.lineTo(x + math.sin(i * 1.7) * 2, e * (h / 2 + 10 + (i % 3) * 2));
+      c.stroke();
+    }
+  }
+  rgb(c, ink, 0.5);
+  c.setLineWidth(1.5);
+  c.rectangle(-w / 2, -h / 2, w, h);
+  c.stroke();
+}
+
+/// A soft cotton pillow with a striped cover, in its own frame.
+void _pillow(Cx c, double w, double h) {
+  void shape() {
+    c.moveTo(-w / 2 + h * 0.2, -h / 2);
+    c.curveTo(-w * 0.15, -h * 0.58, w * 0.15, -h * 0.58, w / 2 - h * 0.2, -h / 2);
+    c.curveTo(w / 2 + h * 0.08, -h * 0.35, w / 2 + h * 0.08, h * 0.35, w / 2 - h * 0.2, h / 2);
+    c.curveTo(w * 0.15, h * 0.58, -w * 0.15, h * 0.58, -w / 2 + h * 0.2, h / 2);
+    c.curveTo(-w / 2 - h * 0.08, h * 0.35, -w / 2 - h * 0.08, -h * 0.35, -w / 2 + h * 0.2, -h / 2);
+    c.closePath();
+  }
+
+  final g = RadialGradient(-w * 0.15, -h * 0.2, h * 0.1, 0, 0, w * 0.6)
+    ..stopRgb(0, 0.99, 0.97, 0.92)
+    ..stopRgb(1, 0.82, 0.8, 0.74);
+  c.setSource(g);
+  shape();
+  c.fill();
+  c.save();
+  shape();
+  c.clip();
+  rgb(c, const C3(0.35, 0.5, 0.75), 0.5);
+  for (var i = -4; i <= 4; i++) {
+    c.rectangle(i * w / 9 - w * 0.012, -h, w * 0.024, h * 2);
+    c.fill();
+  }
+  // the dent where a head lay
+  rgb(c, const C3(0.55, 0.5, 0.42), 0.25);
+  ell(c, w * 0.05, h * 0.02, w * 0.24, h * 0.22);
+  c.fill();
+  c.restore();
+  rgb(c, ink, 0.8);
+  c.setLineWidth(2);
+  shape();
+  c.stroke();
+  rgb(c, const C3(0.6, 0.56, 0.48));
+  c.setLineWidth(1.4);
+  c.moveTo(-w / 2 + h * 0.25, -h * 0.38);
+  c.curveTo(-w * 0.1, -h * 0.45, w * 0.1, -h * 0.45, w / 2 - h * 0.25, -h * 0.38);
+  c.stroke();
+}
+
+/// A banana chip: a golden disc with darker spots, partly bitten.
+void _chip(Cx c, double x, double y, double r, double bitten) {
+  c.save();
+  c.translate(x, y);
+  c.moveTo(r, 0);
+  final a0 = bitten * 2.2;
+  for (var i = 0; i <= 40; i++) {
+    final a = a0 + (2 * math.pi - 2 * a0) * i / 40 - math.pi + a0;
+    c.lineTo(math.cos(a) * r, math.sin(a) * r);
+  }
+  if (bitten > 0) {
+    for (var i = 0; i < 3; i++) {
+      final a = math.pi - a0 + i * a0 * 2 / 3;
+      c.lineTo(math.cos(a) * r * 0.75, math.sin(a) * r * 0.75);
+    }
+  }
+  c.closePath();
+  fillStroke(c, const C3(0.98, 0.82, 0.32), lw: r * 0.08);
+  rgb(c, const C3(0.8, 0.55, 0.15), 0.7);
+  for (final (dx, dy) in const [(0.3, -0.2), (-0.1, 0.35), (0.35, 0.3)]) {
+    ell(c, dx * r, dy * r, r * 0.1, r * 0.08);
+    c.fill();
+  }
+  c.restore();
+}
+
+/// Writing in ink on skin, a little uneven like a child's.
+void _scrawl(Cx c, String text, double x, double y, double size, double tilt) {
+  c.save();
+  c.translate(x, y);
+  c.rotate(tilt);
+  final n = text.length;
+  for (var i = 0; i < n; i++) {
+    final lx = (i - (n - 1) / 2) * size * 0.68;
+    c.save();
+    c.translate(lx, math.sin(i * 2.1) * size * 0.08);
+    c.rotate(math.sin(i * 1.3) * 0.12);
+    _text(c, text[i], 0, 0, size * (1 + 0.08 * math.sin(i * 3.7)), const ui.Color(0xFF1B2366), width: size * 2);
+    c.restore();
+  }
+  c.restore();
 }
 
 /// Extras on talking/silent close-ups: tears, golden eyes, writing on a shirt.
@@ -170,17 +307,18 @@ bool paintMoreScenes(ui.Canvas cv, Planned s, double t, PlaceImages pl, CastBook
       drawPlace(cv, pl.get((ex['place'] as String?) ?? 'bedroom', false), 1.55, 640, 470);
       final c = Cx(cv, _view(1.55, 640, 470));
       glow(c, 640, 290, 520, const C3(1, 0.85, 0.55), 0.35);
-      final mg = LinearGradient(0, 600, 0, 700)
-        ..stopRgb(0, 0.75, 0.62, 0.38)
-        ..stopRgb(1, 0.55, 0.42, 0.25);
-      c.setSource(mg);
-      c.rectangle(380, 610, 520, 80);
-      c.fill();
-      rgb(c, const C3(0.5, 0.36, 0.2), 0.6);
-      for (var i = 0; i < 9; i++) {
-        c.rectangle(380, 616 + i * 8.0, 520, 2.5);
-        c.fill();
-      }
+      // the mat lies away from us, seen at a low angle
+      c.save();
+      c.translate(640, 648);
+      c.scale(1, 0.22);
+      c.rotate(math.pi / 2);
+      _mat(c, 300, 560);
+      c.restore();
+      c.save();
+      c.translate(458, 616);
+      c.rotate(-0.05);
+      _pillow(c, 150, 46);
+      c.restore();
       final lk = _look(cast, ex['who'] as String?, CharLook.malli);
       final up = ease(t / 1.2);
       final rub = t > 1.2 && t < d - 0.4 ? (0.5 + 0.5 * math.sin(t * 9)) : 0.0;
@@ -190,6 +328,21 @@ bool paintMoreScenes(ui.Canvas cv, Planned s, double t, PlaceImages pl, CastBook
           blink: t < 1.2 || rub > 0 ? 1 : blinkAt(t),
           arm: {1: 2.6 + 0.25 * rub, -1: 0.2},
           charLook: lk);
+      // a thin cotton sheet pushed down over the lap
+      c.moveTo(520, 672);
+      c.curveTo(560, 640, 610, 652, 650, 645);
+      c.curveTo(700, 640, 740, 652, 790, 646);
+      c.curveTo(830, 652, 860, 668, 880, 684);
+      c.curveTo(760, 694, 620, 694, 520, 686);
+      c.closePath();
+      fillStroke(c, const C3(0.93, 0.84, 0.86), lw: 1.6);
+      rgb(c, const C3(0.75, 0.35, 0.4), 0.6);
+      c.setLineWidth(3);
+      for (final xx in const [580.0, 660.0, 740.0, 820.0]) {
+        c.moveTo(xx, 650);
+        c.lineTo(xx + 6, 688);
+        c.stroke();
+      }
       return true;
     case 'window_peek':
       // Someone's face pops up at the bedroom window (munching).
@@ -204,17 +357,47 @@ bool paintMoreScenes(ui.Canvas cv, Planned s, double t, PlaceImages pl, CastBook
       c.save();
       c.rectangle(470, 150, 340, 280);
       c.clip();
-      final munch = s.flag('munch') ? (0.5 + 0.5 * math.sin(t * 14)).abs() * 0.7 : 0.0;
-      person(c, lk.body, 640, 760 + 260 * (1 - pop), 560,
-          t: t, mouth: s.env != null ? mouthAt(s, t) : munch, blink: blinkAt(t, 2), expr: 'surprised', charLook: lk);
+      final rise = 260 * (1 - pop);
+      final talking = s.env != null;
+      // munching: every 0.6 s the chip goes to the mouth, a bite, chewing
+      final bt = (t - 0.4) % 0.6, bites = t < 0.4 ? 0 : ((t - 0.4) / 0.6).floor() + 1;
+      final open = s.flag('munch') && t > 0.4 && bt > 0.4 ? 0.45 : 0.0;
+      final chew = s.flag('munch') && t > 0.4 && bt <= 0.4 ? 0.12 * math.sin(bt / 0.4 * math.pi * 2).abs() : 0.0;
+      person(c, lk.body, 640, 760 + rise, 560,
+          t: t,
+          mouth: talking ? mouthAt(s, t) : open + chew,
+          blink: blinkAt(t, 2),
+          expr: s.flag('munch') ? 'smile' : 'surprised',
+          charLook: lk);
+      final hy0 = 329 + rise, hr = 83.0;
+      if (s.flag('munch')) {
+        // the hand brings a banana chip up to the mouth
+        final reach = t < 0.4 ? 0.0 : (bt > 0.4 ? ease((bt - 0.4) / 0.2) : 1 - ease(bt / 0.25));
+        final hxp = 700 - 25 * reach, hyp = hy0 + 150 - 85 * reach;
+        taper(c, 730, 470 + rise, hxp + 10, hyp + 25, 52, 44, lk.skin, out: 4);
+        _chip(c, hxp - 28, hyp - 22, 26, math.min(1.0, bites * 0.3));
+        hand(c, hxp, hyp, 30, math.pi + 0.5, lk.skin, -1, 0.6);
+        if (bt <= 0.12 && t > 0.4) {
+          // crumbs
+          for (var i = 0; i < 6; i++) {
+            final q = bt / 0.12;
+            rgb(c, const C3(0.98, 0.82, 0.32), 1 - q);
+            ell(c, 640 + (i - 2.5) * 14 + q * (i - 2.5) * 10, hy0 + hr * 0.6 + q * 60 + i % 2 * 8, 4, 3);
+            c.fill();
+          }
+        }
+      } else if (s.flag('showhand')) {
+        // he holds up his palm to the window to show the writing
+        final up = ease((t - 0.2) / 0.5);
+        final py = hy0 + 220 - 180 * up;
+        taper(c, 760, 520 + rise, 760, py + 40, 64, 56, lk.skin, out: 4);
+        hand(c, 760, py, 52, math.pi, lk.skin, -1);
+        _scrawl(c, 'BANANNA', 760, py + 4, 13, -0.15);
+      }
       c.restore();
       rgb(c, const C3(0.3, 0.2, 0.12));
       c.setLineWidth(18);
       c.rectangle(460, 140, 360, 300);
-      c.stroke();
-      c.setLineWidth(10);
-      c.moveTo(640, 140);
-      c.lineTo(640, 440);
       c.stroke();
       rgb(c, const C3(0.35, 0.24, 0.15));
       c.rectangle(440, 440, 400, 26);
@@ -222,26 +405,47 @@ bool paintMoreScenes(ui.Canvas cv, Planned s, double t, PlaceImages pl, CastBook
       return true;
     case 'mat_empty':
       // An empty sleeping mat; a trail of golden dust leads to the door.
-      _fill(cv, const C3(0.36, 0.26, 0.17));
+      _fill(cv, const C3(0.5, 0.27, 0.19));
       final c = Cx(cv, _view(1 + 0.05 * p, 640, 380));
+      // a red oxide floor with faint tile joints
+      rgb(c, const C3(0.3, 0.15, 0.1), 0.35);
+      for (var i = -2; i < 12; i++) {
+        c.rectangle(-200, i * 110.0, 1700, 2);
+        c.fill();
+        c.rectangle(i * 150.0 - 100, -200, 2, 1100);
+        c.fill();
+      }
       glow(c, 300, 200, 600, const C3(1, 0.85, 0.55), 0.3);
-      final mg = LinearGradient(0, 260, 0, 560)
-        ..stopRgb(0, 0.78, 0.65, 0.4)
-        ..stopRgb(1, 0.6, 0.47, 0.28);
       c.save();
       c.translate(560, 420);
       c.rotate(-0.08);
-      c.setSource(mg);
-      c.rectangle(-380, -160, 760, 320);
+      rgb(c, const C3(0, 0, 0), 0.25);
+      c.rectangle(-372, -150, 760, 320);
       c.fill();
-      rgb(c, const C3(0.52, 0.38, 0.2), 0.55);
-      for (var i = 0; i < 16; i++) {
-        c.rectangle(-380, -152 + i * 20.0, 760, 6);
-        c.fill();
+      c.save();
+      c.rotate(math.pi / 2);
+      _mat(c, 300, 740);
+      c.restore();
+      c.save();
+      c.translate(-285, -10);
+      c.rotate(math.pi / 2);
+      _pillow(c, 220, 86);
+      c.restore();
+      // the sheet, thrown aside
+      c.moveTo(150, -120);
+      c.curveTo(230, -140, 300, -100, 330, -60);
+      c.curveTo(350, 0, 320, 60, 340, 120);
+      c.curveTo(280, 140, 200, 110, 170, 70);
+      c.curveTo(200, 20, 120, -40, 150, -120);
+      c.closePath();
+      fillStroke(c, const C3(0.93, 0.84, 0.86), lw: 2);
+      rgb(c, const C3(0.75, 0.35, 0.4), 0.55);
+      c.setLineWidth(4);
+      for (final yy in const [-80.0, -20.0, 40.0, 95.0]) {
+        c.moveTo(200 + yy * 0.1, yy);
+        c.curveTo(250, yy - 10, 290, yy + 8, 330, yy);
+        c.stroke();
       }
-      rgb(c, const C3(0.92, 0.9, 0.85));
-      ell(c, -270, -60, 80, 40);
-      c.fill();
       c.restore();
       // the door on the right
       rgb(c, const C3(0.22, 0.14, 0.08));
@@ -261,28 +465,39 @@ bool paintMoreScenes(ui.Canvas cv, Planned s, double t, PlaceImages pl, CastBook
       }
       return true;
     case 'palm_cu':
-      // An open palm, golden dust sparkling on it.
-      _fill(cv, const C3(0.18, 0.12, 0.08));
-      final c = Cx(cv, _view(1 + 0.08 * p, 640, 380));
-      glow(c, 640, 380, 520, const C3(1, 0.7, 0.3), 0.25);
+      // An open palm held up to us: golden dust on it, or writing.
+      final text = ex['text'] as String?;
+      if (text != null) {
+        drawPlace(cv, pl.get((ex['place'] as String?) ?? 'bedroom_day', true), 1.3, 640, 360);
+      } else {
+        _fill(cv, const C3(0.18, 0.12, 0.08));
+      }
+      final c = Cx(cv, _view(1 + 0.06 * p, 640, 380));
+      if (text == null) glow(c, 640, 380, 520, const C3(1, 0.7, 0.3), 0.25);
       final lk = _look(cast, ex['who'] as String?, CharLook.malli);
-      final open = ease(t / 0.8);
-      rgb(c, lk.skin);
-      ell(c, 640, 460, 300, 150 + 20 * open);
-      c.fill();
-      rgb(c, lk.skinD);
+      final up = ease(t / 0.6);
+      final wob = math.sin(t * 2.4) * 0.03;
+      final py = 470 + 260 * (1 - up);
+      taper(c, 640, 900, 640, py + 120, 300, 260, lk.skin, out: 10);
+      hand(c, 640, py, 240, math.pi + wob, lk.skin, -1);
+      // palm lines
+      c.save();
+      c.translate(640, py);
+      c.rotate(wob);
+      rgb(c, lk.skinD, 0.8);
       c.setLineWidth(4);
-      ell(c, 640, 460, 300, 150 + 20 * open);
+      c.moveTo(-120, -40);
+      c.curveTo(-40, -5, 60, -20, 130, -70);
       c.stroke();
-      c.setLineWidth(3);
-      rgb(c, lk.skinD, 0.7);
-      c.moveTo(470, 430);
-      c.curveTo(560, 470, 700, 470, 800, 420);
+      c.moveTo(-125, 20);
+      c.curveTo(-40, 45, 50, 40, 100, 10);
       c.stroke();
-      c.moveTo(500, 500);
-      c.curveTo(600, 520, 720, 510, 780, 480);
+      c.moveTo(70, 100);
+      c.curveTo(20, 50, 10, 0, 30, -60);
       c.stroke();
-      if (open > 0.3) _sparkles(c, t, 7, 40, 480, 380, 320, 150, size: 7);
+      if (text != null) _scrawl(c, text, 0, 10, 58, -0.12);
+      c.restore();
+      if (text == null && up > 0.3) _sparkles(c, t, 7, 40, 500, py - 120, 280, 200, size: 7);
       return true;
     case 'trunk_open':
       // An old tin trunk; the lid creaks open, dust in the light.

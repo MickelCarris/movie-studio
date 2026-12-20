@@ -950,8 +950,8 @@ void paintScene(ui.Canvas cv, Planned s, double t, PlaceImages pl, [CastBook? ca
         if (s.flag('lamp')) {
           final hh = run ? 300.0 : 260.0, u = hh / 100;
           final fl = 1 + 0.1 * math.sin(t * 17);
-          final lx = x + dirn * 22 * u, ly = 650 - 50 * u + math.sin(t * 5.6) * u;
-          glow(c, lx, ly, 160 * fl, const C3(1, 0.7, 0.3), 0.5);
+          final lx = x + dirn * 18 * u, ly = 650 - 49 * u;
+          glow(c, lx, ly - 2 * u, 160 * fl, const C3(1, 0.7, 0.3), 0.5);
         }
         personSide(c, lk.body, x, 650, run ? 300 : 260,
             t: t,
@@ -959,15 +959,30 @@ void paintScene(ui.Canvas cv, Planned s, double t, PlaceImages pl, [CastBook? ca
             run: run,
             blink: blinkAt(t, 1),
             dirn: dirn,
+            carry: s.flag('lamp') ? (18, -46) : null,
             charLook: lk);
         if (s.flag('lamp')) {
+          // a clay oil lamp sitting in the palm, the flame flickering
           final hh = run ? 300.0 : 260.0, u = hh / 100;
-          final lx = x + dirn * 22 * u, ly = 650 - 50 * u + math.sin(t * 5.6) * u;
-          rgb(c, const C3(0.55, 0.32, 0.15));
-          ell(c, lx, ly + 3 * u, 5 * u, 2.2 * u);
+          final lx = x + dirn * 18 * u, ly = 650 - 49 * u;
+          final fl = 1 + 0.12 * math.sin(t * 17) + 0.06 * math.sin(t * 29);
+          c.moveTo(lx - 5 * u, ly);
+          c.curveTo(lx - 4.5 * u, ly + 3.5 * u, lx + 4.5 * u, ly + 3.5 * u, lx + 5 * u, ly);
+          c.curveTo(lx + 6.5 * u * dirn.sign, ly - 0.8 * u, lx + 7 * u, ly - 0.2 * u, lx + 5 * u, ly);
+          c.closePath();
+          fillStroke(c, const C3(0.62, 0.36, 0.18), lw: 0.5 * u);
+          rgb(c, const C3(0.4, 0.22, 0.1));
+          ell(c, lx, ly, 5 * u, 1.2 * u);
           c.fill();
-          rgb(c, const C3(1, 0.85, 0.35));
-          ell(c, lx + dirn * 2 * u, ly - 1.5 * u, 1.3 * u, 2.6 * u);
+          final fx = lx + dirn * 3.5 * u;
+          rgb(c, const C3(1, 0.6, 0.15));
+          c.moveTo(fx - 1.2 * u, ly - 0.3 * u);
+          c.curveTo(fx - 1.4 * u, ly - 2.5 * u * fl, fx, ly - 4 * u * fl, fx + 0.2 * u, ly - 5 * u * fl);
+          c.curveTo(fx + 0.6 * u, ly - 3.5 * u * fl, fx + 1.4 * u, ly - 2 * u * fl, fx + 1.2 * u, ly - 0.3 * u);
+          c.closePath();
+          c.fill();
+          rgb(c, const C3(1, 0.95, 0.6));
+          ell(c, fx, ly - 1.4 * u * fl, 0.6 * u, 1.2 * u * fl);
           c.fill();
         }
       }
