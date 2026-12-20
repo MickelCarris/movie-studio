@@ -16,7 +16,7 @@ import 'scenes.dart';
 
 const moreSceneKinds = {
   'lamp_cu', 'wake', 'window_peek', 'mat_empty', 'palm_cu', 'trunk_open', 'musicbox_cu', 'two_shot',
-  'kneel_tree', 'leaf_on', 'calendar_cu', 'fruit_cu', 'reflection_cu', 'sandals_cu',
+  'kneel_tree', 'leaf_on', 'calendar_cu', 'fruit_cu', 'reflection_cu', 'sandals_cu', 'hug',
 };
 
 Set<(String, bool)> placesForMore(Shot s) {
@@ -24,7 +24,7 @@ Set<(String, bool)> placesForMore(Shot s) {
   return switch (s.kind) {
     'wake' || 'window_peek' => {(place ?? 'bedroom', false)},
     'trunk_open' || 'sandals_cu' => {('kitchen_day', true)},
-    'two_shot' || 'leaf_on' => {(place ?? 'kitchen_day', true)},
+    'two_shot' || 'leaf_on' || 'hug' => {(place ?? 'kitchen_day', true)},
     'palm_cu' when s.ex['text'] != null => {(place ?? 'bedroom_day', true)},
     'kneel_tree' => {(place ?? 'village_night', false)},
     'fruit_cu' || 'reflection_cu' => {('square_eve', true)},
@@ -1029,6 +1029,84 @@ bool paintMoreScenes(ui.Canvas cv, Planned s, double t, PlaceImages pl, CastBook
         c.fill();
       }
       _sparkles(c, t, 11, 18, 330, 380, 620, 280, size: 11);
+      return true;
+    case 'hug':
+      // A real embrace: the grown-up leans down with her cheek on the child's
+      // head, one arm round the child's back and a hand stroking her hair;
+      // the child holds on round her waist. Eyes closed, a slow sway.
+      final place = (ex['place'] as String?) ?? 'kitchen_day';
+      drawPlace(cv, pl.get(place, true), 1.2, 640, 380);
+      final c = Cx(cv, _view(1.22 + 0.08 * ease(t / d), 630, 345));
+      final who = ((ex['who'] as List?) ?? const ['Grandma', 'Malli']).cast<String>();
+      final a = _look(cast, who.isNotEmpty ? who[0] : 'Grandma', CharLook.grandma);
+      final b = _look(cast, who.length > 1 ? who[1] : 'Malli', CharLook.malli);
+      glow(c, 640, 300, 460, const C3(1, 0.8, 0.5), 0.22);
+      final sway = 0.025 * math.sin(t * 1.4);
+      // grown-up: feet below the frame, leaning towards the child
+      const ah = 900.0, au = ah / 100, ax = 545.0, ay = 920.0;
+      final aLean = 0.1 + sway;
+      // child: in front, leaning in
+      const bh = 640.0, bu = bh / 100, bx = 720.0, by = 900.0;
+      final bLean = -0.1 + sway;
+      (double, double) rot(double px, double py, double ox, double oy, double ang) {
+        final dx = px - ox, dy = py - oy;
+        return (ox + dx * math.cos(ang) - dy * math.sin(ang), oy + dx * math.sin(ang) + dy * math.cos(ang));
+      }
+
+      final aSR = rot(ax + 10.5 * au, ay - 59 * au, ax, ay, aLean); // her right shoulder (towards the child)
+      final aSL = rot(ax - 10.5 * au, ay - 59 * au, ax, ay, aLean);
+      final bHead = rot(bx, by - 77 * bu, bx, by, bLean);
+      final bSL = rot(bx - 10 * bu, by - 59 * bu, bx, by, bLean); // child's shoulder towards her
+      final bSR = rot(bx + 10 * bu, by - 59 * bu, bx, by, bLean);
+      final aSleeve = a.sleeve, bSleeve = b.sleeve;
+      // her right arm goes behind the child's back
+      final elbow = (aSR.$1 + 40, aSR.$2 + 150);
+      taper(c, aSR.$1, aSR.$2, elbow.$1, elbow.$2, 6 * au, 5 * au, a.skin, out: 3);
+      taper(c, elbow.$1, elbow.$2, bSR.$1 + 20, bSR.$2 + 30, 5 * au, 4 * au, a.skin, out: 3);
+      c.save();
+      c.translate(ax, ay);
+      c.rotate(aLean);
+      c.translate(-ax, -ay);
+      person(c, a.body, ax, ay, ah,
+          t: t, blink: 1, expr: (ex['expr'] as String?) ?? 'smile', stick: false,
+          arm: const {-1: double.nan, 1: double.nan}, charLook: a);
+      final ahx = ax, ahy = ay - 77 * au, ar = 14 * au;
+      if (s.flag('tear')) {
+        final q = ((t - 0.4) / 2.0).clamp(0.0, 1.0);
+        final tx = ahx - 0.48 * ar, ty = ahy + ar * (0.2 + 0.6 * q);
+        rgb(c, const C3(0.75, 0.88, 1), 0.85 * math.min(1.0, q * 6));
+        c.moveTo(tx, ty - ar * 0.12);
+        c.curveTo(tx + ar * 0.07, ty - ar * 0.02, tx + ar * 0.06, ty + ar * 0.06, tx, ty + ar * 0.06);
+        c.curveTo(tx - ar * 0.06, ty + ar * 0.06, tx - ar * 0.07, ty - ar * 0.02, tx, ty - ar * 0.12);
+        c.fill();
+      }
+      c.restore();
+      // the child, in front
+      c.save();
+      c.translate(bx, by);
+      c.rotate(bLean);
+      c.translate(-bx, -by);
+      person(c, b.body, bx, by, bh,
+          t: t + 0.7, blink: 1, expr: (ex['expr2'] as String?) ?? 'smile', stick: false,
+          arm: const {-1: double.nan, 1: 0.25}, charLook: b);
+      c.restore();
+      // her hand on the child's far shoulder
+      hand(c, bSR.$1 + 18, bSR.$2 + 26, 3.2 * au, -2.2, a.skin, 1, 0.6);
+      // the child's arm round her waist, the hand holding her clothes
+      final grip = rot(ax - 1 * au, ay - 33 * au, ax, ay, aLean);
+      final bEl = (bSL.$1 - 30, bSL.$2 + 70);
+      taper(c, bSL.$1, bSL.$2, bEl.$1, bEl.$2, 5 * bu, 4.2 * bu, b.skin, out: 2.5);
+      taper(c, bSL.$1, bSL.$2, bSL.$1 + (bEl.$1 - bSL.$1) * 0.4, bSL.$2 + (bEl.$2 - bSL.$2) * 0.4, 7 * bu, 6 * bu, bSleeve, out: 2.5);
+      taper(c, bEl.$1, bEl.$2, grip.$1, grip.$2, 4.2 * bu, 3.6 * bu, b.skin, out: 2.5);
+      hand(c, grip.$1, grip.$2, 3 * bu, 1.9, b.skin, -1, 0.8);
+      // her other arm comes across, the hand stroking the child's hair
+      final stroke = math.sin(t * 1.8) * 10;
+      final hand2 = (bHead.$1 - 40 + stroke, bHead.$2 - 60);
+      final el2 = rot(ax + 1 * au, ay - 40 * au, ax, ay, aLean);
+      taper(c, aSL.$1, aSL.$2, el2.$1, el2.$2, 6.2 * au, 5 * au, a.skin, out: 3);
+      taper(c, aSL.$1, aSL.$2, aSL.$1 + (el2.$1 - aSL.$1) * 0.45, aSL.$2 + (el2.$2 - aSL.$2) * 0.45, 8 * au, 6.5 * au, aSleeve, out: 3);
+      taper(c, el2.$1, el2.$2, hand2.$1, hand2.$2, 5 * au, 4 * au, a.skin, out: 3);
+      hand(c, hand2.$1, hand2.$2, 3.2 * au, -2.4, a.skin, 1, 0.45);
       return true;
     case 'two_shot':
       // Two characters together (one holds the other's face, or they stand side by side).

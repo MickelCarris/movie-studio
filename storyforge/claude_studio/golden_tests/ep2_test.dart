@@ -12,7 +12,14 @@ import 'package:gtest/golden/ep2.dart';
 import 'package:gtest/golden/film_maker.dart';
 import 'package:gtest/golden/scenes.dart';
 
-Episode part(String p) => p == '1' ? ep2Part1() : ep2Part2();
+Episode part(String p) {
+  final ep = p == '1' ? ep2Part1() : ep2Part2();
+  if (Platform.environment['TA'] != '1') return ep;
+  return Episode(ep.title, [
+    for (final s in ep.shots)
+      s.talks ? Shot(s.id, s.kind, dur: s.dur, speaker: s.speaker, line: ep2Tamil[s.id], ex: s.ex) : s,
+  ], ep.sound, cast: ep.cast);
+}
 const dir = '/home/claude/ep2';
 
 void main() {
@@ -33,6 +40,8 @@ void main() {
     for (final s in ep.shots) { if (s.talks) v[s.id] = await loadWav('$dir/vo/${s.id}.wav'); }
     final f = FontLoader(subtitleFont)..addFont(Future.value(File('/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf').readAsBytesSync().buffer.asByteData()));
     await f.load();
+    final ta = FontLoader('GoldenSubTa')..addFont(Future.value(File('/home/claude/rel/storyforge/mobile/assets/golden/fonts/MuktaMalar-Bold.ttf').readAsBytesSync().buffer.asByteData()));
+    await ta.load();
     if (mode == 'stills') {
       final tl = planTimeline(ep.shots, v);
       print('length ${tl.total.toStringAsFixed(1)} s');
@@ -40,7 +49,7 @@ void main() {
       for (final s in tl.shots) {
         final bytes = await renderFrame(tl, s.t0 + s.d * 0.6, pl, cast: ep.cast);
         final img = await decodeRgba(bytes);
-        File('/tmp/e2_${s.id}.png').writeAsBytesSync((await img.toByteData(format: ui.ImageByteFormat.png))!.buffer.asUint8List());
+        File('/tmp/e2${Platform.environment['TA'] == '1' ? 'ta' : ''}_${s.id}.png').writeAsBytesSync((await img.toByteData(format: ui.ImageByteFormat.png))!.buffer.asUint8List());
       }
       return;
     }

@@ -132,7 +132,7 @@ class _GoldenStudioPageState extends State<GoldenStudioPage> {
   }
 
   Future<void> _make(Episode ep, String voiceFolder, String fileName,
-      {bool kaggleVoices = false, bool tamil = false, bool ownCast = false}) async {
+      {bool kaggleVoices = false, bool tamil = false, bool ownCast = false, Map<String, String>? tamilScript}) async {
     final set = _set!;
     setState(() {
       _error = null;
@@ -166,7 +166,7 @@ class _GoldenStudioPageState extends State<GoldenStudioPage> {
           DeviceGuard.workUpdate(m, null);
           if (mounted) setState(() => _progress = FilmProgress('Making the Tamil voices', 0.0, m));
         }
-        ep = await tamilEpisode(ep, onProgress: say);
+        ep = await tamilEpisode(ep, given: tamilScript, onProgress: say);
         voices = await gm.make(ep, onProgress: say);
       } else if (kaggleVoices) {
         vm = VoiceMaker();
@@ -224,7 +224,7 @@ class _GoldenStudioPageState extends State<GoldenStudioPage> {
     final cast = await CastStore.load();
     final ep = part == 1 ? ep2Part1(cast) : ep2Part2(cast);
     final name = 'The Golden Seed - Episode 2 Part $part${tamil ? ' (Tamil)' : ''}.mp4';
-    await _make(ep, '', name, kaggleVoices: !tamil, tamil: tamil, ownCast: true);
+    await _make(ep, '', name, kaggleVoices: !tamil, tamil: tamil, ownCast: true, tamilScript: ep2Tamil);
   }
 
   Future<void> _stop() async {
@@ -426,8 +426,8 @@ class _GoldenStudioPageState extends State<GoldenStudioPage> {
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     Text('Episode 2: The Deal', style: Theme.of(context).textTheme.titleMedium),
                     const SizedBox(height: 6),
-                    const Text('English voices come from Kaggle (free, CPU). Tamil: Gemini translates the lines '
-                        'into spoken Tamil and makes the voices with your free Gemini key; finished lines are kept, '
+                    const Text('English voices come from Kaggle (free, CPU). Tamil: the Tamil script is ready; Gemini '
+                        'makes the voices with your free Gemini key; finished lines are kept, '
                         'so if the daily limit runs out, tap again the next day.'),
                     const SizedBox(height: 12),
                     Wrap(spacing: 8, runSpacing: 8, children: [
