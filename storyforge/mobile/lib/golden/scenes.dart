@@ -469,12 +469,17 @@ void paintScene(ui.Canvas cv, Planned s, double t, PlaceImages pl, [CastBook? ca
           arm: {1: aa, -1: 0.3},
           blink: blinkAt(t));
       final shy = y_ + 27 * u_ - 62 * u_ + math.sin(t * 2.2) * 0.6 * u_;
-      final hxx = x_ + 9.5 * u_ + math.sin(aa) * 20 * u_, hyy = shy + 3 * u_ + math.cos(aa) * 20 * u_;
-      c.setLineWidth(5);
-      rgb(c, const C3(0.45, 0.3, 0.15));
-      c.moveTo(hxx, hyy);
-      c.lineTo(770 + 18 * math.sin(t * 6) * (frz ? 0 : 1), 495);
+      final hxx = x_ + 9.5 * u_ + math.sin(aa) * 20 * u_, hyy = shy + 3 * u_ + math.cos(aa) * 20 * u_ + 1.5 * u_;
+      // a wooden ladle held in the fist, its end going round in the pot
+      final ex_ = 770 + 22 * math.sin(t * 6) * (frz ? 0 : 1), ey_ = 492.0;
+      final ddx = ex_ - hxx, ddy = ey_ - hyy, dl = math.sqrt(ddx * ddx + ddy * ddy);
+      final ux = ddx / dl, uy = ddy / dl;
+      taper(c, hxx - ux * 4 * u_, hyy - uy * 4 * u_, ex_, ey_, 2.4 * u_, 1.9 * u_, const C3(0.55, 0.34, 0.16), out: 1.6);
+      rgb(c, const C3(0.95, 0.93, 0.85));
+      c.setLineWidth(2);
+      ell(c, ex_, ey_ + 1, 12, 3.5);
       c.stroke();
+      hand(c, hxx, hyy, 3.2 * u_, math.atan2(uy, ux), CharLook.grandma.skin, 1, 0.85);
     case 'photo_cu':
       _blank(cv, const C3(0.3, 0.18, 0.1));
       final c = Cx(cv, _view(1.0 + 0.12 * ease(t / 1.9), 640, 330));

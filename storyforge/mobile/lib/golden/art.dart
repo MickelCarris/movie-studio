@@ -102,7 +102,7 @@ void _eye(Cx c, double x, double y, double r, double blink, Look look, double wi
 void face(Cx c, double hx, double hy, double r, double mouth, double blink, String expr,
     double t, Look look, [C3 nose = skinD, double eyeScale = 1, double eyeFlat = 1, double browW = 1]) {
   final er = r * 0.2 * eyeScale, ey = hy + r * 0.02, sep = r * 0.42;
-  final wide = (const {'surprised': 1.25, 'dazed': 0.8, 'angry': 0.9}[expr] ?? 1.0) * eyeFlat;
+  final wide = (const {'surprised': 1.25, 'dazed': 0.8, 'angry': 0.9, 'blank': 0.72}[expr] ?? 1.0) * eyeFlat;
   _eye(c, hx - sep, ey, er, blink, look, wide);
   _eye(c, hx + sep, ey, er, blink, look, wide);
   if (expr == 'dazed') {
