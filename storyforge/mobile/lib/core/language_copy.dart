@@ -25,10 +25,7 @@ Future<List<String>?> _geminiTranslate(List<String> lines, String dst) async {
   final s = await AppSettings.load();
   final key = (s.geminiKey ?? '').trim();
   if (key.isEmpty) return null;
-  // Faster: the light model first (seconds per batch); if it is busy or not
-  // available, the model from Settings; then both once more.
-  final main = s.geminiModel.trim().isEmpty ? 'gemini-flash-latest' : s.geminiModel.trim();
-  final models = ['gemini-flash-lite-latest', if (main != 'gemini-flash-lite-latest') main];
+  final model = s.geminiModel.trim().isEmpty ? 'gemini-flash-latest' : s.geminiModel.trim();
   final lang = languageNames[dst] ?? dst;
   final prompt = 'Translate each line of this animated film\'s dialogue into natural, spoken $lang '
       '(how people really talk, not book style). Keep every character name as it is. '
@@ -37,9 +34,8 @@ Future<List<String>?> _geminiTranslate(List<String> lines, String dst) async {
       'Answer with ONE JSON array of strings, exactly ${lines.length} items, same order, nothing else.\n\n'
       '${jsonEncode(lines)}';
   var why = '';
-  for (var attempt = 0; attempt < 2 * models.length; attempt++) {
-    final model = models[attempt % models.length];
-    if (attempt >= models.length && attempt % models.length == 0) await Future.delayed(const Duration(seconds: 4));
+  for (var attempt = 0; attempt < 3; attempt++) {
+    if (attempt > 0) await Future.delayed(Duration(seconds: 5 * attempt));
     try {
       final r = await http
           .post(
@@ -57,7 +53,7 @@ Future<List<String>?> _geminiTranslate(List<String> lines, String dst) async {
               'generationConfig': {'responseMimeType': 'application/json', 'temperature': 0.3},
             }),
           )
-          .timeout(const Duration(seconds: 90));
+          .timeout(const Duration(minutes: 2));
       final body = utf8.decode(r.bodyBytes);
       if (r.statusCode != 200) {
         var msg = 'HTTP ${r.statusCode}';
@@ -196,3 +192,16 @@ Future<String> copyInLanguage(String pid, String dst, {void Function(String)? on
   return nid;
 }
 
+
+/// Translates [lines] with Gemini (the key from the app settings), in
+/// batches of up to 30. Throws [CopyError] with the reason when it can't.
+Future<List<String>> translateLinesWithGemini(List<String> lines, String dst) async {
+  final out = <String>[];
+  for (var i = 0; i < lines.length; i += 30) {
+    final part = lines.sublist(i, i + 30 > lines.length ? lines.length : i + 30);
+    final t = await _geminiTranslate(part, dst);
+    if (t == null) throw CopyError('Add your Gemini key in Settings first (it is free).');
+    out.addAll(t);
+  }
+  return out;
+}

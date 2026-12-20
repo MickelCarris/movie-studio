@@ -16,14 +16,14 @@ import 'scenes.dart';
 
 const moreSceneKinds = {
   'lamp_cu', 'wake', 'window_peek', 'mat_empty', 'palm_cu', 'trunk_open', 'musicbox_cu', 'two_shot',
-  'kneel_tree', 'leaf_on', 'calendar_cu', 'fruit_cu', 'reflection_cu',
+  'kneel_tree', 'leaf_on', 'calendar_cu', 'fruit_cu', 'reflection_cu', 'sandals_cu',
 };
 
 Set<(String, bool)> placesForMore(Shot s) {
   final place = s.ex['place'] as String?;
   return switch (s.kind) {
     'wake' || 'window_peek' => {(place ?? 'bedroom', false)},
-    'trunk_open' => {('kitchen_day', true)},
+    'trunk_open' || 'sandals_cu' => {('kitchen_day', true)},
     'two_shot' || 'leaf_on' => {(place ?? 'kitchen_day', true)},
     'palm_cu' when s.ex['text'] != null => {(place ?? 'bedroom_day', true)},
     'kneel_tree' => {(place ?? 'village_night', false)},
@@ -542,69 +542,225 @@ bool paintMoreScenes(ui.Canvas cv, Planned s, double t, PlaceImages pl, CastBook
       }
       return true;
     case 'musicbox_cu':
-      // A small tin music box: dusty and closed, the key turning, playing, or slowing to a stop.
-      _fill(cv, const C3(0.2, 0.13, 0.08));
-      final c = Cx(cv, _view(1.05 + 0.05 * p, 640, 380));
+      // An old wooden music box on a folded saree: dusty and shut, the key
+      // being wound, open with the little dancer turning, or running down.
+      _fill(cv, const C3(0.16, 0.1, 0.06));
+      final c = Cx(cv, _view(1.05 + 0.05 * p, 650, 400));
       final state = (ex['state'] as String?) ?? 'play';
-      glow(c, 640, 380, 520, const C3(1, 0.75, 0.4), 0.28);
-      final body = LinearGradient(440, 0, 840, 0)
-        ..stopRgb(0, 0.55, 0.42, 0.25)
-        ..stopRgb(0.5, 0.88, 0.75, 0.5)
-        ..stopRgb(1, 0.5, 0.38, 0.22);
-      c.setSource(body);
-      c.rectangle(440, 380, 400, 220);
-      c.fill();
-      rgb(c, const C3(0.45, 0.2, 0.25));
-      for (var i = 0; i < 5; i++) {
-        ell(c, 490.0 + i * 75, 490, 22, 22);
-        c.fill();
+      glow(c, 650, 380, 560, const C3(1, 0.75, 0.4), 0.3);
+      // the folded saree it sits on
+      for (var k = 0; k < 3; k++) {
+        final y0 = 560.0 + k * 34;
+        c.moveTo(330 - k * 20, y0);
+        c.curveTo(500, y0 - 14, 800, y0 - 14, 990 + k * 20, y0);
+        c.lineTo(1000 + k * 20, y0 + 40);
+        c.curveTo(800, y0 + 30, 500, y0 + 30, 320 - k * 20, y0 + 40);
+        c.closePath();
+        fillStroke(c, k.isEven ? const C3(0.16, 0.22, 0.45) : const C3(0.2, 0.27, 0.52), lw: 1.5);
+        rgb(c, const C3(0.85, 0.65, 0.25), 0.8);
+        c.setLineWidth(4);
+        c.moveTo(335 - k * 20, y0 + 6);
+        c.curveTo(500, y0 - 7, 800, y0 - 7, 985 + k * 20, y0 + 6);
+        c.stroke();
       }
-      final open = state == 'closed' ? 0.0 : 1.0;
-      c.save();
-      c.translate(440, 380);
-      c.scale(1, open > 0 ? 0.35 : 1);
-      c.setSource(body);
-      c.rectangle(0, -70, 400, 70);
+      const wood = C3(0.5, 0.29, 0.14), woodD = C3(0.33, 0.18, 0.08), brass = C3(0.85, 0.66, 0.28);
+      // box corners: front face 470..810 x 410..570, depth goes (+50, -70)
+      const fx0 = 470.0, fx1 = 810.0, fy0 = 410.0, fy1 = 570.0, dx = 50.0, dy = -70.0;
+      // right side
+      c.moveTo(fx1, fy0);
+      c.lineTo(fx1 + dx, fy0 + dy);
+      c.lineTo(fx1 + dx, fy1 + dy);
+      c.lineTo(fx1, fy1);
+      c.closePath();
+      fillStroke(c, woodD, lw: 2.5);
+      // front
+      c.setSource(LinearGradient(0, fy0, 0, fy1)
+        ..stopRgb(0, 0.6, 0.36, 0.18)
+        ..stopRgb(1, 0.42, 0.24, 0.11));
+      c.rectangle(fx0, fy0, fx1 - fx0, fy1 - fy0);
       c.fill();
-      c.restore();
-      if (open > 0) {
-        rgb(c, const C3(0.85, 0.8, 0.7));
-        ell(c, 640, 372, 150, 10);
-        c.fill();
-        // tiny dancer spinning
-        final spin = state == 'stop' ? math.max(0.0, 1 - t / (d * 0.8)) : 1.0;
-        final ang = t * 3 * spin;
-        rgb(c, const C3(0.95, 0.6, 0.7));
-        ell(c, 640, 330, 22 * math.cos(ang).abs() + 4, 26);
-        c.fill();
-        rgb(c, const C3(0.66, 0.45, 0.32));
-        ell(c, 640, 296, 11, 12);
-        c.fill();
-      }
-      if (state == 'closed') {
-        rgb(c, const C3(0.8, 0.75, 0.68), 0.45);
-        for (var i = 0; i < 60; i++) {
-          final r = _rs(80 + i, 2);
-          ell(c, 445 + r[0] * 390, 312 + r[1] * 60, 3, 2);
-          c.fill();
+      rgb(c, ink);
+      c.setLineWidth(2.5);
+      c.rectangle(fx0, fy0, fx1 - fx0, fy1 - fy0);
+      c.stroke();
+      // carved panel and a brass keyhole plate
+      rgb(c, woodD, 0.8);
+      c.setLineWidth(3);
+      c.rectangle(fx0 + 22, fy0 + 40, fx1 - fx0 - 44, fy1 - fy0 - 58);
+      c.stroke();
+      for (final (vx, vy) in const [(560.0, 500.0), (720.0, 500.0)]) {
+        for (var k = 0; k < 6; k++) {
+          final a = k * math.pi / 3;
+          ell(c, vx + math.cos(a) * 16, vy + math.sin(a) * 16, 9, 9);
+          c.stroke();
         }
       }
-      // key on the side
-      final keyAng = state == 'turn' ? t * 2.2 : (state == 'play' ? t * 0.8 : 0.0);
-      c.save();
-      c.translate(870, 480);
-      c.rotate(keyAng);
-      rgb(c, const C3(0.75, 0.6, 0.25));
-      c.rectangle(-6, -6, 40, 12);
+      c.moveTo(616, fy0 + 30);
+      c.lineTo(664, fy0 + 30);
+      c.lineTo(664, fy0 + 70);
+      c.lineTo(640, fy0 + 82);
+      c.lineTo(616, fy0 + 70);
+      c.closePath();
+      fillStroke(c, brass, lw: 2);
+      rgb(c, ink);
+      ell(c, 640, fy0 + 50, 5, 6);
       c.fill();
-      ell(c, 44, 0, 16, 26);
+      c.rectangle(637.5, fy0 + 52, 5, 12);
       c.fill();
-      c.restore();
+      // brass corners
+      for (final (bx, by, sx, sy) in const [(fx0, fy0, 1.0, 1.0), (fx1, fy0, -1.0, 1.0), (fx0, fy1, 1.0, -1.0), (fx1, fy1, -1.0, -1.0)]) {
+        c.moveTo(bx, by);
+        c.lineTo(bx + sx * 26, by);
+        c.lineTo(bx, by + sy * 26);
+        c.closePath();
+        fillStroke(c, brass, lw: 1.5);
+      }
+      final open = state != 'closed';
+      // the winding key on the side: two brass wings turning on a shaft
+      final keyAng = state == 'turn' ? t * 4.5 : (state == 'play' ? t * 0.6 : (state == 'stop' ? 0.6 * t * math.max(0.0, 1 - t / d) : 0.0));
+      final kx = fx1 + dx * 0.55, ky = (fy0 + fy1) / 2 + dy * 0.55;
+      c.setLineWidth(8);
+      rgb(c, brass);
+      c.moveTo(kx, ky);
+      c.lineTo(kx + 40, ky - 4);
+      c.stroke();
+      final wing = math.cos(keyAng).abs();
+      for (final sgn in const [-1.0, 1.0]) {
+        final wy = ky - 4 + sgn * 26 * (math.cos(keyAng) >= 0 ? 1 : -1) * 0;
+        ell(c, kx + 52, wy + sgn * 24 * wing + (1 - wing) * 0, 13, 24 * wing + 3);
+        fillStroke(c, brass, lw: 2);
+      }
+      ell(c, kx + 44, ky - 4, 9, 9);
+      fillStroke(c, brass, lw: 2);
+      if (!open) {
+        // the shut lid on top, carved, under a layer of dust
+        c.moveTo(fx0, fy0);
+        c.lineTo(fx0 + dx, fy0 + dy);
+        c.lineTo(fx1 + dx, fy0 + dy);
+        c.lineTo(fx1, fy0);
+        c.closePath();
+        fillStroke(c, const C3(0.62, 0.4, 0.2), lw: 2.5);
+        rgb(c, woodD, 0.9);
+        c.setLineWidth(3);
+        c.moveTo(fx0, fy0 + 18);
+        c.lineTo(fx1, fy0 + 18);
+        c.stroke();
+        c.save();
+        c.translate(640 + dx / 2, fy0 + dy / 2);
+        c.scale(1, 0.3);
+        for (var k = 0; k < 8; k++) {
+          final a = k * math.pi / 4;
+          ell(c, math.cos(a) * 40, math.sin(a) * 40, 22, 22);
+          c.stroke();
+        }
+        c.restore();
+        rgb(c, const C3(0.82, 0.78, 0.7), 0.55);
+        for (var i = 0; i < 160; i++) {
+          final r = _rs(80 + i, 2);
+          final u = r[0], v = r[1];
+          ell(c, fx0 + u * (fx1 - fx0) + v * dx, fy0 + v * dy, 2.5, 1.6);
+          c.fill();
+        }
+        rgb(c, const C3(0.82, 0.78, 0.7), 0.25);
+        c.moveTo(fx0, fy0);
+        c.lineTo(fx0 + dx, fy0 + dy);
+        c.lineTo(fx1 + dx, fy0 + dy);
+        c.lineTo(fx1, fy0);
+        c.closePath();
+        c.fill();
+      } else {
+        // open: the lid stands up behind with a round mirror inside
+        const lh = 230.0;
+        c.moveTo(fx0 + dx, fy0 + dy);
+        c.lineTo(fx0 + dx + 18, fy0 + dy - lh);
+        c.lineTo(fx1 + dx + 18, fy0 + dy - lh);
+        c.lineTo(fx1 + dx, fy0 + dy);
+        c.closePath();
+        fillStroke(c, const C3(0.45, 0.13, 0.16), lw: 2.5);
+        final mx = (fx0 + fx1) / 2 + dx + 9, my = fy0 + dy - lh / 2;
+        c.setSource(RadialGradient(mx - 30, my - 30, 10, mx, my, 90)
+          ..stopRgb(0, 0.95, 0.96, 0.98)
+          ..stopRgb(1, 0.55, 0.6, 0.68));
+        ell(c, mx, my, 80, 80);
+        c.fill();
+        rgb(c, brass);
+        c.setLineWidth(7);
+        ell(c, mx, my, 80, 80);
+        c.stroke();
+        // the inside: red velvet
+        c.moveTo(fx0 + 10, fy0 - 2);
+        c.lineTo(fx0 + dx + 6, fy0 + dy + 4);
+        c.lineTo(fx1 + dx - 6, fy0 + dy + 4);
+        c.lineTo(fx1 - 10, fy0 - 2);
+        c.closePath();
+        fillStroke(c, const C3(0.55, 0.12, 0.15), lw: 2);
+        // rim of the box
+        rgb(c, wood);
+        c.setLineWidth(8);
+        c.moveTo(fx0, fy0);
+        c.lineTo(fx0 + dx, fy0 + dy);
+        c.lineTo(fx1 + dx, fy0 + dy);
+        c.lineTo(fx1, fy0);
+        c.closePath();
+        c.stroke();
+        // the dancer on her little brass stand, turning
+        final spin = state == 'stop' ? math.max(0.0, 1 - t / (d * 0.8)) : (state == 'turn' ? 0.0 : 1.0);
+        final ang = state == 'stop' ? 3 * d * 0.4 * (1 - math.pow(spin, 2)) : t * 3 * spin;
+        final bx = 640 + dx / 2, by = fy0 + dy / 2 + 6;
+        ell(c, bx, by, 34, 9);
+        fillStroke(c, brass, lw: 1.5);
+        c.save();
+        c.translate(bx, by - 8);
+        c.scale(1.5, 1.5);
+        final sx = math.cos(ang);
+        c.scale(sx.abs() < 0.25 ? (sx < 0 ? -0.25 : 0.25) : sx, 1);
+        // legs
+        rgb(c, const C3(0.96, 0.86, 0.8));
+        c.setLineWidth(4);
+        c.moveTo(-4, 0);
+        c.lineTo(-3, -38);
+        c.stroke();
+        c.moveTo(4, 0);
+        c.lineTo(8, -20);
+        c.lineTo(3, -38);
+        c.stroke();
+        // tutu
+        ell(c, 0, -42, 30, 8);
+        fillStroke(c, const C3(0.97, 0.68, 0.78), lw: 1.5);
+        // body, arms in a circle above the head, head with a bun
+        c.moveTo(-7, -44);
+        c.lineTo(-6, -72);
+        c.lineTo(6, -72);
+        c.lineTo(7, -44);
+        c.closePath();
+        fillStroke(c, const C3(0.92, 0.5, 0.62), lw: 1.5);
+        rgb(c, const C3(0.96, 0.86, 0.8));
+        c.setLineWidth(3.5);
+        c.moveTo(-6, -70);
+        c.curveTo(-22, -84, -14, -104, 0, -106);
+        c.stroke();
+        c.moveTo(6, -70);
+        c.curveTo(22, -84, 14, -104, 0, -106);
+        c.stroke();
+        ell(c, 0, -82, 8, 9);
+        fillStroke(c, const C3(0.96, 0.86, 0.8), lw: 1.2);
+        rgb(c, const C3(0.3, 0.18, 0.1));
+        ell(c, 0, -91, 5, 4);
+        c.fill();
+        c.restore();
+      }
+      if (state == 'turn') {
+        // the hand winding the key
+        final lk = _look(cast, ex['who'] as String?, CharLook.malli);
+        final hy = ky + 6 + math.sin(t * 4.5) * 8;
+        taper(c, kx + 95, hy + 30, 1200, 760, 54, 70, lk.skin, out: 4);
+        hand(c, kx + 70, hy, 40, -1.0, lk.skin, -1, 0.75);
+      }
       if (state == 'play' || state == 'stop') {
         final slow = state == 'stop' ? math.max(0.0, 1 - t / (d * 0.8)) : 1.0;
         for (var i = 0; i < 5; i++) {
           final ph = (t * 0.25 + i * 0.2) % 1;
-          final x = 560 + i * 45 + math.sin(t + i) * 30, y = 300 - ph * 260;
+          final x = 560 + i * 45 + math.sin(t + i) * 30, y = 260 - ph * 220;
           rgb(c, const C3(1, 0.92, 0.7), 0.8 * (1 - ph) * slow);
           ell(c, x, y, 10, 8);
           c.fill();
@@ -615,6 +771,111 @@ bool paintMoreScenes(ui.Canvas cv, Planned s, double t, PlaceImages pl, CastBook
         }
       }
       return true;
+    case 'sandals_cu':
+      // Grandma's feet in leather sandals under her saree, golden tree dust
+      // glittering on the straps.
+      drawPlace(cv, pl.get('kitchen_day', true), 1.4, 640, 600);
+      final c = Cx(cv, _view(1.0 + 0.05 * p, 640, 400));
+      final lk = _look(cast, ex['who'] as String?, CharLook.grandma);
+      rgb(c, const C3(0, 0, 0), 0.25);
+      ell(c, 640, 690, 460, 50);
+      c.fill();
+      for (final (fx, rot, mirror) in const [(470.0, 0.12, -1.0), (810.0, -0.1, 1.0)]) {
+        c.save();
+        c.translate(fx, 470);
+        c.rotate(rot);
+        c.scale(mirror * 1.65, 1.65);
+        // sole
+        c.moveTo(-70, -40);
+        c.curveTo(-80, 40, -70, 110, -10, 130);
+        c.curveTo(60, 135, 85, 60, 75, -20);
+        c.curveTo(70, -70, -60, -80, -70, -40);
+        c.closePath();
+        fillStroke(c, const C3(0.42, 0.24, 0.12), lw: 3);
+        // foot
+        c.moveTo(-50, -60);
+        c.curveTo(-62, 20, -55, 80, -20, 92);
+        c.curveTo(30, 96, 58, 60, 56, 0);
+        c.curveTo(54, -40, 40, -70, 20, -80);
+        c.closePath();
+        fillStroke(c, lk.skin, lw: 3);
+        // toes
+        for (var k = 0; k < 5; k++) {
+          final tx = -38 + k * 20.0, ty = 92 - (k - 1.5).abs() * 6 - (k == 0 ? 4 : 0);
+          ell(c, tx, ty, k == 0 ? 12 : 9, k == 0 ? 13 : 10);
+          fillStroke(c, lk.skin, lw: 2.2);
+          rgb(c, const C3(0.95, 0.9, 0.85), 0.6);
+          ell(c, tx, ty + 3, 4, 3);
+          c.fill();
+        }
+        // silver toe ring on the second toe
+        rgb(c, const C3(0.85, 0.86, 0.9));
+        c.setLineWidth(3.5);
+        c.moveTo(-26, 82);
+        c.curveTo(-22, 88, -14, 88, -10, 82);
+        c.stroke();
+        // the strap over the foot and the thong between the toes
+        c.moveTo(-58, 10);
+        c.curveTo(-30, -14, 30, -14, 60, 8);
+        c.lineTo(58, 32);
+        c.curveTo(30, 12, -30, 12, -58, 34);
+        c.closePath();
+        fillStroke(c, const C3(0.55, 0.3, 0.13), lw: 2.5);
+        c.setLineWidth(8);
+        rgb(c, const C3(0.55, 0.3, 0.13));
+        c.moveTo(-28, 78);
+        c.lineTo(-10, 14);
+        c.stroke();
+        c.restore();
+      }
+      // the saree falling in pleats to just above the ankles
+      final hemY = 372.0;
+      c.moveTo(-100, -40);
+      c.lineTo(1380, -40);
+      c.lineTo(1380, hemY - 20);
+      for (var k = 0; k <= 16; k++) {
+        final x = 1380 - k * 92.5;
+        c.curveTo(x + 20, hemY + (k.isEven ? 10 : -6), x - 20, hemY + (k.isEven ? -6 : 10), x - 46.2, hemY + (k.isEven ? 4 : 0));
+      }
+      c.lineTo(-100, -40);
+      c.closePath();
+      c.setSource(shadeGrad(-100, 0, 1380, 0, lk.side?.$2 ?? lk.bottom, 0.8));
+      c.fillPreserve();
+      rgb(c, ink);
+      c.setLineWidth(2.5);
+      c.stroke();
+      rgb(c, const C3(0, 0, 0), 0.18);
+      for (var k = 0; k < 12; k++) {
+        final x = -60.0 + k * 130;
+        c.moveTo(x, -40);
+        c.curveTo(x + 10, 100, x - 8, 200, x + 6, hemY - 8);
+        c.lineTo(x + 26, hemY - 8);
+        c.curveTo(x + 10, 200, x + 28, 100, x + 18, -40);
+        c.closePath();
+        c.fill();
+      }
+      rgb(c, lk.accent2);
+      c.setLineWidth(16);
+      c.moveTo(-100, hemY - 14);
+      c.lineTo(1380, hemY - 14);
+      c.stroke();
+      rgb(c, const C3(0.6, 0.12, 0.12));
+      for (var k = 0; k < 36; k++) {
+        ell(c, -80 + k * 41.0, hemY - 14, 5, 4);
+        c.fill();
+      }
+      // golden dust on the straps and the soles, glinting
+      final q = ease(t / 0.8);
+      for (var i = 0; i < 70; i++) {
+        final r = _rs(300 + i, 3);
+        final onLeft = i.isEven;
+        final x = (onLeft ? 470.0 : 810.0) + (r[0] - 0.5) * 230, y = 420 + r[1] * 200;
+        rgb(c, const C3(1, 0.85, 0.35), (0.55 + 0.45 * math.sin(t * 6 + r[2] * 9).abs()) * q);
+        ell(c, x, y, 2.2 + r[2] * 2, 2 + r[2] * 1.6);
+        c.fill();
+      }
+      _sparkles(c, t, 11, 18, 330, 380, 620, 280, size: 11);
+      return true;
     case 'two_shot':
       // Two characters together (one holds the other's face, or they stand side by side).
       final place = (ex['place'] as String?) ?? 'kitchen_day';
@@ -624,7 +885,7 @@ bool paintMoreScenes(ui.Canvas cv, Planned s, double t, PlaceImages pl, CastBook
       final a = _look(cast, who.isNotEmpty ? who[0] : 'Grandma', CharLook.grandma);
       final b = _look(cast, who.length > 1 ? who[1] : 'Malli', CharLook.malli);
       final hold = s.flag('hold');
-      person(c, b.body, 790, 1040, 760,
+      person(c, b.body, hold ? 755 : 790, 1040, 760,
           t: t + 0.7, expr: (ex['expr2'] as String?) ?? 'worried', look: (-0.6, 0), blink: blinkAt(t, 4), charLook: b);
       person(c, a.body, 470, 1060, 820,
           t: t,
@@ -632,7 +893,7 @@ bool paintMoreScenes(ui.Canvas cv, Planned s, double t, PlaceImages pl, CastBook
           look: (0.6, 0),
           blink: blinkAt(t, 1),
           stick: false,
-          arm: hold ? {1: 2.35 + 0.04 * math.sin(t * 9), -1: 0.2} : const {-1: 0.15, 1: 0.15},
+          arm: hold ? {1: 1.6 + 0.03 * math.sin(t * 2.5), -1: 0.2} : const {-1: 0.15, 1: 0.15},
           charLook: a);
       return true;
     case 'kneel_tree':
