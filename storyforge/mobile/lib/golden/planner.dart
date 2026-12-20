@@ -1,0 +1,346 @@
+// Turns a script (the StoryForge format) into a Golden Seed episode: shots,
+// places, camera, faces and a full sound plan, in the Episode 1 style.
+// Works offline by rules; Gemini can refine the choices (see director.dart),
+// but whatever it says is checked against what the app can draw.
+//
+// Script format:
+//   CHARACTERS (not spoken)            <- optional, skipped
+//   - Malli - girl ...
+//   SCENE 1 - Night. Village well, moonlight.
+//   [Malli walks into the forest]      <- what we see (a silent shot)
+//   Narrator: Sixty years ago...       <- a spoken line
+//   Malli: A seed...
+import 'cast.dart';
+import 'episode.dart';
+import 'scenes.dart';
+
+class ScriptItem {
+  final String? speaker; // null = a [what we see] line
+  final String text;
+  const ScriptItem(this.speaker, this.text);
+}
+
+class ScriptScene {
+  final String heading;
+  final List<ScriptItem> items = [];
+  ScriptScene(this.heading);
+}
+
+class ParsedScript {
+  final String title;
+  final List<ScriptScene> scenes;
+  final List<String> problems;
+  ParsedScript(this.title, this.scenes, this.problems);
+}
+
+ParsedScript parseScript(String text, {String title = 'New episode'}) {
+  final scenes = <ScriptScene>[];
+  final problems = <String>[];
+  var inCharacters = false;
+  for (var raw in text.split('\n')) {
+    final line = raw.trim().replaceAll(RegExp(r'^\*+|\*+$'), '').trim();
+    if (line.isEmpty) continue;
+    if (RegExp(r'^(TITLE|Title)\s*[:\-]').hasMatch(line)) {
+      title = line.replaceFirst(RegExp(r'^(TITLE|Title)\s*[:\-]\s*'), '').trim();
+      continue;
+    }
+    if (RegExp(r'^CHARACTERS', caseSensitive: false).hasMatch(line)) {
+      inCharacters = true;
+      continue;
+    }
+    final sm = RegExp(r'^(SCENE|Scene)\s*\d*\s*[-:.–—]?\s*(.*)$').firstMatch(line);
+    if (sm != null) {
+      inCharacters = false;
+      scenes.add(ScriptScene(sm.group(2)!.trim()));
+      continue;
+    }
+    if (inCharacters && line.startsWith('-')) continue;
+    if (line.startsWith('[') || line.startsWith('(')) {
+      inCharacters = false;
+      final t = line.replaceAll(RegExp(r'^[\[(]+|[\])]+$'), '').trim();
+      if (scenes.isEmpty) scenes.add(ScriptScene(''));
+      if (t.isNotEmpty) scenes.last.items.add(ScriptItem(null, t));
+      continue;
+    }
+    final dm = RegExp(r"^([A-Za-z][A-Za-z .'\-]{0,30}?)\s*(\([^)]*\))?\s*:\s*(.+)$").firstMatch(line);
+    if (dm != null) {
+      inCharacters = false;
+      if (scenes.isEmpty) scenes.add(ScriptScene(''));
+      var spoken = dm.group(3)!.trim().replaceAll(RegExp(r'^["“”]+|["“”]+$'), '').trim();
+      // Stage directions inside a line are not spoken.
+      spoken = spoken.replaceAll(RegExp(r'\[[^\]]*\]'), '').replaceAll(RegExp(r'\s+'), ' ').trim();
+      if (spoken.isNotEmpty) scenes.last.items.add(ScriptItem(dm.group(1)!.trim(), spoken));
+      continue;
+    }
+    if (!inCharacters) problems.add('Not understood (skipped): "$line"');
+  }
+  if (scenes.every((s) => s.items.isEmpty)) problems.add('No scenes or lines found in the script.');
+  return ParsedScript(title, scenes, problems);
+}
+
+bool _has(String s, List<String> words) {
+  final l = ' ${s.toLowerCase()} ';
+  return words.any((w) => RegExp('\\b${RegExp.escape(w)}').hasMatch(l));
+}
+
+bool _isNight(String s) => _has(s, ['night', 'midnight', 'moon', 'dark', 'evening', 'dusk', 'sunset', 'late']);
+
+/// Which drawn place fits a scene heading (falls back on day/night).
+String placeFor(String heading) {
+  final h = heading;
+  final night = _isNight(h);
+  if (_has(h, ['forest', 'wood', 'jungle', 'eye stone', 'stone', 'trees'])) return 'forest';
+  if (_has(h, ['kitchen', 'stove', 'cooking'])) return night ? 'kitchen' : 'kitchen_day';
+  if (_has(h, ['bedroom', 'bed', 'window', 'room', 'sleep'])) return 'bedroom';
+  if (_has(h, ['lane', 'street', 'road', 'path', 'alley'])) return 'lane';
+  if (_has(h, ['house', 'home', 'hut', 'inside', 'grandma'])) return night ? 'kitchen' : 'kitchen_day';
+  if (_has(h, ['well'])) return 'village_night';
+  if (_has(h, ['square', 'golden tree', 'tree', 'temple', 'market', 'crowd', 'headman'])) {
+    return night ? 'square_eve' : 'square';
+  }
+  if (_has(h, ['village'])) return night ? 'village_night' : 'square';
+  return night ? 'village_night' : 'square';
+}
+
+/// Background for close-ups in a place (the blurred copy of the same place).
+String cuBackground(String place) => place == 'village_night' ? 'lane' : place;
+
+class PlanResult {
+  final Episode episode;
+  final List<String> notes; // things the user should know (missing characters...)
+  PlanResult(this.episode, this.notes);
+}
+
+String _exprFor(String line, GoldenCharacter ch) {
+  final l = line.toLowerCase();
+  if (_has(l, ['afraid', 'scared', 'sorry', 'please', "don't", 'never', 'fear', 'help', 'no!', 'remember'])) {
+    return 'worried';
+  }
+  if (line.contains('!') && ch.expr != 'angry') return 'surprised';
+  return ch.expr;
+}
+
+/// Builds the shot list and sound plan from a script, by rules.
+PlanResult planEpisode(ParsedScript script, CastBook cast) {
+  final shots = <Shot>[];
+  final notes = <String>[...script.problems];
+  final sound = <Map<String, Object>>[];
+  var n = 0;
+  String id() => 'g${(++n).toString().padLeft(3, '0')}';
+  final missing = <String>{};
+  String? lastShot;
+
+  for (var si = 0; si < script.scenes.length; si++) {
+    final sc = script.scenes[si];
+    final place = placeFor(sc.heading);
+    final night = place == 'village_night' || place == 'square_eve' || place == 'bedroom' || place == 'kitchen';
+    final first = shots.length;
+    // Who is in the scene (characters with a body), for wide shots.
+    final present = <String>[];
+    final arrives = <String>{}; // shown entering later: not standing there at the start
+    for (final it in sc.items) {
+      if (it.speaker == null && _has(it.text, ['runs in', 'run in', 'walks in', 'enters', 'arrives', 'comes in', 'into the', 'flies in'])) {
+        for (final c in cast.all) {
+          if (RegExp('\\b${RegExp.escape(c.name)}\\b', caseSensitive: false).hasMatch(it.text) &&
+              !present.contains(c.name)) {
+            arrives.add(c.name);
+          }
+        }
+      }
+      final ch = cast.byName(it.speaker);
+      // The crow arrives in his own shots; he is not standing there from the start.
+      if (ch != null && ch.kind == 'person' && !present.contains(ch.name) && !arrives.contains(ch.name)) {
+        present.add(ch.name);
+      }
+    }
+    final startsWithSee = sc.items.isNotEmpty && sc.items.first.speaker == null;
+    if (!startsWithSee) {
+      shots.add(Shot(id(), 'establish', dur: 3.0, ex: {'place': place, 'who': present.take(3).toList()}));
+    }
+    for (final it in sc.items) {
+      if (it.speaker == null) {
+        shots.add(_seeShot(id(), it.text, place, night, cast, present, sound));
+        continue;
+      }
+      final ch = cast.byName(it.speaker);
+      if (ch == null) {
+        missing.add(it.speaker!);
+        continue;
+      }
+      if (ch.kind == 'voice') {
+        if (ch.voiceFx == 'tree') {
+          shots.add(Shot(id(), 'tree_cu', speaker: ch.name, line: it.text, ex: {if (night) 'eve': 1}));
+        } else {
+          shots.add(Shot(id(), 'establish',
+              speaker: ch.name, line: it.text, ex: {'place': place, 'who': present.take(3).toList()}));
+        }
+        continue;
+      }
+      final ex = <String, Object>{'bg': cuBackground(place), 'expr': _exprFor(it.text, ch)};
+      if (ch.kind == 'crow' && (place == 'square' || place == 'square_eve' || place == 'lane' || place == 'village_night')) {
+        ex['wall'] = 1;
+      }
+      shots.add(Shot(id(), 'cu', speaker: ch.name, line: it.text, ex: ex));
+    }
+    if (shots.length == first) continue;
+    // Background sound for the whole scene.
+    final a = shots[first].id, b = shots.last.id;
+    switch (place) {
+      case 'forest':
+        sound.add(_amb(a, b, 'birds', 0.9));
+        sound.add(_amb(a, b, 'wind', 0.6, {'amt': 0.08}));
+      case 'kitchen' || 'kitchen_day':
+        sound.add(_amb(a, b, 'crackle', 0.5));
+        if (place == 'kitchen_day') sound.add(_amb(a, b, 'birds', 0.25));
+      case 'square':
+        sound.add(_amb(a, b, 'birds', 0.6));
+        sound.add(_amb(a, b, 'wind', 0.5, {'amt': 0.07}));
+      case 'lane':
+        sound.add(_amb(a, b, 'crickets', 0.5));
+      default: // night places
+        sound.add(_amb(a, b, 'crickets', 0.8));
+        sound.add(_amb(a, b, 'wind', 0.5, {'amt': 0.06}));
+    }
+    // Eerie score under the scene: darker at night, a music box in homes.
+    final layers = <Map<String, Object>>[
+      if (place == 'kitchen' || place == 'kitchen_day')
+        {'fx': 'musicbox', 'g': 0.7, 'args': <String, num>{}}
+      else
+        {'fx': 'drone', 'g': night ? 0.8 : 0.6, 'args': <String, num>{}},
+      {'fx': 'glass', 'g': 0.5, 'args': <String, num>{}},
+      if (si == script.scenes.length - 1) {'fx': 'pulse', 'g': 0.6, 'args': <String, num>{'bpm': 72}},
+    ];
+    sound.add({'type': 'cue', 'shot': a, 'to': b, 'layers': layers});
+    lastShot = b;
+  }
+  for (final m in missing) {
+    notes.add('"$m" speaks but is not in Characters yet: add them, then plan again (their lines were left out).');
+  }
+  // The cliffhanger: rise into a hit on the last shot, and a held ending.
+  if (lastShot != null && shots.isNotEmpty) {
+    final last = shots.removeLast();
+    final ex = Map<String, Object>.from(last.ex);
+    if (last.talks) ex['tail'] = 2.5;
+    shots.add(Shot(last.id, last.kind, dur: last.talks ? null : (last.dur ?? 3) + 2.5,
+        speaker: last.speaker, line: last.line, ex: ex));
+    sound.add({'type': 'riser', 'shot': last.id, 'dt': last.talks ? 'lead+0.1' : 0.6, 'd': 2.2, 'g': 0.6});
+    sound.add({'type': 'hit', 'shot': last.id, 'dt': last.talks ? 'lead+0.1' : 0.6, 'g': 0.9});
+  }
+  return PlanResult(Episode(script.title, shots, sound, cast: cast), notes);
+}
+
+Map<String, Object> _amb(String a, String b, String fx, double g, [Map<String, num> args = const {}]) =>
+    {'type': 'amb', 'shot': a, 'to': b, 'fx': fx, 'g': g, 'args': args};
+
+/// A [what we see] line as a shot, plus its sound effects.
+Shot _seeShot(String id, String text, String place, bool night, CastBook cast, List<String> present,
+    List<Map<String, Object>> sound) {
+  final named = <String>[
+    for (final c in cast.all)
+      if (c.kind != 'voice' && RegExp('\\b${RegExp.escape(c.name)}\\b', caseSensitive: false).hasMatch(text)) c.name
+  ];
+  void at(Object dt, String fx, double g, {Object? d, Map<String, num> args = const {}}) =>
+      sound.add({'type': 'at', 'shot': id, 'dt': dt, 'fx': fx, 'g': g, 'args': args, if (d != null) 'd': d});
+  final crowName = named.firstWhere((n) => cast.byName(n)?.kind == 'crow', orElse: () => '');
+  final mover = named.firstWhere((n) => cast.byName(n)?.kind == 'person', orElse: () => '');
+
+  if (_has(text, ['eye']) && _has(text, ['tree'])) {
+    at(0.6, 'creak', 1.0, d: 1.6);
+    at(0.8, 'rumble', 0.9, d: 3.0);
+    return Shot(id, 'tree_eye', dur: 5.0);
+  }
+  if (_has(text, ['sky', 'ship', 'spaceship']) && _has(text, ['eye', 'ship', 'open', 'look'])) {
+    at(0, 'rumble', 0.8, d: 4.0);
+    sound.add({'type': 'riser', 'shot': id, 'dt': 1.4, 'd': 2.5, 'g': 0.6});
+    sound.add({'type': 'hit', 'shot': id, 'dt': 1.4, 'g': 0.8});
+    return Shot(id, 'sky_eye', dur: 4.0);
+  }
+  if (_has(text, ['lights', 'light']) && _has(text, ['rise', 'rising', 'float', 'up'])) {
+    at(0, 'sparkle', 0.7, d: 3.0);
+    at(0, 'shimmer', 0.6, d: 3.4);
+    return Shot(id, 'lights_rise', dur: 3.4);
+  }
+  if (_has(text, ['leaves', 'leaf']) && _has(text, ['fall', 'falling', 'drift', 'blow'])) {
+    at(0, 'rustle', 1.0, d: 3.4);
+    at(0, 'chimes', 0.6, d: 3.4);
+    return Shot(id, 'square_leaves', dur: 3.4);
+  }
+  if (_has(text, ['tree']) && _has(text, ['grow', 'grew', 'sway', 'glow', 'golden', 'stand', 'huge'])) {
+    at(0, 'chimes', 1.0, d: 3.5);
+    at(0, 'rustle', 0.8, d: 3.5);
+    return Shot(id, place == 'square_eve' || night ? 'tree_sway' : 'square_tree',
+        dur: 3.5, ex: {if (place == 'square_eve' || night) 'eve': 1});
+  }
+  if (_has(text, ['seed']) && _has(text, ['glow', 'warm', 'pulse', 'shine', 'hand', 'palm'])) {
+    at(0, 'shimmer', 0.8, d: 2.8);
+    at(0.3, 'sparkle', 0.6, d: 1.6);
+    return Shot(id, 'seed_cu', dur: 2.8);
+  }
+  if (_has(text, ['well'])) {
+    at(0.4, 'drip', 0.8);
+    at(0, 'hum', 0.5, d: 3.2, args: {'f': 48});
+    return Shot(id, 'well_cu', dur: 3.2);
+  }
+  if (_has(text, ['stone']) && _has(text, ['glow', 'eye', 'shine'])) {
+    at(0, 'hum', 0.7, d: 2.8, args: {'f': 55});
+    at(0.3, 'shimmer', 0.6, d: 2.2);
+    return Shot(id, 'stone_cu', dur: 2.8);
+  }
+  if (_has(text, ['photo', 'photograph', 'picture'])) {
+    at(0, 'shimmer', 0.3, d: 3.6);
+    return Shot(id, 'photo_full', dur: 3.6);
+  }
+  if (_has(text, ['anklet'])) {
+    at(0.4, 'jingle', 0.8);
+    at(1.6, 'jingle', 0.6);
+    return Shot(id, 'anklet_cu', dur: 2.8);
+  }
+  if (crowName.isNotEmpty && _has(text, ['fly', 'flies', 'flew', 'land', 'lands', 'swoop', 'arrive'])) {
+    if (place == 'forest') {
+      at(0, 'flap', 0.9, d: 'd*0.6', args: {'beats': 6});
+      at('d*0.6', 'thud', 0.5);
+      return Shot(id, 'crow_land', dur: 2.8);
+    }
+    if (place == 'bedroom') {
+      at(0, 'flap', 0.9, d: 'd*0.6', args: {'beats': 6});
+      at('d*0.6', 'thud', 0.5);
+      return Shot(id, 'crow_sill', dur: 2.8);
+    }
+    if (place == 'square' || place == 'lane') {
+      at(0, 'flap', 0.9, d: 'd*0.55', args: {'beats': 6});
+      at('d*0.55', 'thud', 0.5);
+      return Shot(id, 'crow_wall', dur: 2.8);
+    }
+    at(0, 'flap', 0.9, d: 'd*0.9', args: {'beats': 8});
+    return Shot(id, 'walk', dur: 2.6, ex: {'place': place, 'who': crowName});
+  }
+  if (mover.isNotEmpty && _has(text, ['walk', 'walks', 'walking', 'run', 'runs', 'running', 'rush', 'goes', 'enter', 'leave', 'leaves'])) {
+    final run = _has(text, ['run', 'runs', 'running', 'rush']);
+    final step = run ? 0.21 : 0.38;
+    sound.add({'type': 'every', 'shot': id, 'step': step, 'fx': 'step', 'g': 0.6, 'skip': 1, 'off': 0, 'frac': 0.95,
+      'args': <String, num>{'soft': run ? 0.7 : 0.5}});
+    if (cast.byName(mover)?.look.body == 'malli') {
+      sound.add({'type': 'every', 'shot': id, 'step': step, 'fx': 'jingle', 'g': 0.4, 'skip': 2, 'off': 0.02,
+        'frac': 0.95, 'args': <String, num>{}});
+    }
+    return Shot(id, 'walk', dur: run ? 3.0 : 3.8, ex: {'place': place, 'who': mover, if (run) 'run': 1});
+  }
+  // Anything else: the place with the characters named (or present) standing in it.
+  final who = named.isNotEmpty ? named : present;
+  final glowy = _has(text, ['glow', 'shine', 'golden', 'magic', 'light']);
+  if (glowy) at(0, 'shimmer', 0.5, d: 3.0);
+  return Shot(id, 'establish', dur: 3.0, ex: {'place': place, 'who': who.take(3).toList(), if (glowy) 'glow': 1});
+}
+
+/// A short, readable summary of a planned shot (for the review screen).
+String describeShot(Shot s) {
+  final place = s.ex['place'] ?? s.ex['bg'] ?? '';
+  final who = s.ex['who'];
+  final String whoText = who is List ? who.join(', ') : (who ?? '').toString();
+  return switch (s.kind) {
+    'cu' => '${s.speaker} close-up · $place · ${s.ex['expr'] ?? ''}',
+    'establish' => 'Wide shot · $place${whoText.isEmpty ? '' : ' · $whoText'}',
+    'walk' => '$whoText ${s.ex['run'] != null ? 'runs' : 'walks'} · $place',
+    _ => s.kind.replaceAll('_', ' '),
+  };
+}

@@ -18,6 +18,7 @@ import '../golden/film_maker.dart';
 import '../golden/scenes.dart';
 import 'characters_page.dart';
 import 'device_guard.dart';
+import 'episodes_page.dart';
 import 'ffkit_runner.dart';
 import 'voice_maker.dart';
 
@@ -313,6 +314,13 @@ class _GoldenStudioPageState extends State<GoldenStudioPage> {
                 ),
               ),
               if (_busy || _progress != null && _justMade == null && _error == null) _progressCard(),
+              EpisodesList(
+                busy: _busy,
+                onMake: (ep) {
+                  final name = ep.title.replaceAll(RegExp(r'[^A-Za-z0-9 _.\-]'), '').trim();
+                  _make(ep, '', '${name.isEmpty ? 'Golden Seed episode' : name}.mp4', kaggleVoices: true);
+                },
+              ),
               if (_error != null)
                 Card(
                   color: Theme.of(context).colorScheme.errorContainer,
