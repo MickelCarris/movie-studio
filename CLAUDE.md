@@ -280,3 +280,17 @@ Run tests in the cloud:
 `D:\MovieStudio_Backups\movie_studio_20261127_221245_before` (untouched
 original), `Before_Night_2026-11-27`, `After_Night_2026-11-27`,
 `After_MVP_2026-11-28`. Copy + SHA-256 verify of every file (skips build caches).
+
+## Golden Seed app: the finish line (Karthik, 2026-12-20)
+"When you finish our app, it should handle the jobs you do. I should never
+need your help in future." The app is only finished when, from a typed
+script and with no help from Claude, it can:
+- draw anything new the script asks for (actions like scratching a head,
+  places, vehicles, objects): Gemini (free key) writes the drawing/motion in
+  a format the app can run, Karthik previews and approves, it is saved to the
+  library for good;
+- make the full episode in one tap (parts joined, intro, title card, outro),
+  in English and in Tamil (translation, voice direction per line, voices,
+  Tamil subtitles), spreading Gemini's free daily limits across days/models;
+- make vertical Shorts, titles and thumbnails.
+Every new feature is judged against this: does it remove a reason to ask Claude?
