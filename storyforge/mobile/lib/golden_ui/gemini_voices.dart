@@ -33,8 +33,15 @@ Future<Directory> _dir(String sub) async {
 }
 
 /// The episode with every spoken line in Tamil (translated once, then kept).
-Future<Episode> tamilEpisode(Episode ep, {void Function(String)? onProgress}) async {
+Future<Episode> tamilEpisode(Episode ep, {Map<String, String>? given, void Function(String)? onProgress}) async {
   final talk = [for (final s in ep.shots) if (s.talks) s];
+  if (given != null && talk.every((s) => given.containsKey(s.id))) {
+    // a ready Tamil script (checked by hand): no translation needed
+    return Episode('${ep.title} (Tamil)', [
+      for (final s in ep.shots)
+        s.talks ? Shot(s.id, s.kind, dur: s.dur, speaker: s.speaker, line: given[s.id], ex: s.ex) : s,
+    ], ep.sound, cast: ep.cast);
+  }
   final src = [for (final s in talk) s.line!];
   final f = File('${(await _dir('tamil')).path}/${stableHash('ta|${src.join('\n')}')}.json');
   List<String> ta;

@@ -580,6 +580,7 @@ void person(Cx c, String who, double x, double y, double h,
   for (final s in const [-1, 1]) {
     final sx = hx + s * tw * 0.95, sy = shy + 3 * u;
     final ang = a[s] ?? (walk == 0 ? 0.15 : 0.15 + _sin(ph + (s == 1 ? pi : 0)) * 0.5);
+    if (ang.isNaN) continue; // the caller draws this arm itself (hugs)
     final ex = sx + s * _sin(ang) * 20 * u, ey = sy + _cos(ang) * 20 * u;
     final sleeve = lk.sleeve;
     final mx = sx + (ex - sx) * 0.5 + s * 1.2 * u, my = sy + (ey - sy) * 0.5;
