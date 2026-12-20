@@ -27,7 +27,9 @@ String stableHash(String s) {
       h ^= x;
       h = h * 0x100000001b3; // wraps at 64 bits
     }
-    return h.toUnsigned(64).toRadixString(16).padLeft(16, '0');
+    // Unsigned hex of the 64 bits (Dart ints are signed: print both halves).
+    final hi = (h >>> 32) & 0xffffffff, lo = h & 0xffffffff;
+    return hi.toRadixString(16).padLeft(8, '0') + lo.toRadixString(16).padLeft(8, '0');
   }
 
   return fnv(0xcbf29ce484222325) + fnv(0x84222325cbf29ce4);
@@ -95,17 +97,27 @@ class VoiceMaker {
         }
         if (sw.elapsed.inMinutes > 40) throw StateError('Kaggle took too long. Try again later.');
       }
-      onProgress?.call('Downloading the voices…');
-      final got = await kaggle.downloadOutputs(
+      final got = <String>[];
+      for (var attempt = 0; attempt < 12; attempt++) {
+        onProgress?.call('Downloading the voices…');
+        got.addAll(await kaggle.downloadOutputs(
           ref,
           RegExp(r'voices/[0-9a-f]{32}\.wav$'),
-          (name) async {
-            final k = name.split('/').last.replaceAll('.wav', '');
-            return missing.containsKey(k) ? File('${dir.path}/$k.wav') : null;
-          },
-          onProgress: onProgress);
-      final still = missing.keys.where((k) => !got.any((g) => g.endsWith('$k.wav'))).length;
-      if (still > 0) throw StateError('Kaggle made only ${got.length} of ${missing.length} lines.');
+            (name) async {
+              final k = name.split('/').last.replaceAll('.wav', '');
+              final f = File('${dir.path}/$k.wav');
+              return missing.containsKey(k) && !await f.exists() ? f : null;
+            },
+            onProgress: onProgress));
+        if (missing.values.every((l) => fileFor(l).existsSync())) break;
+        // Kaggle can take a little while to list every output file.
+        await Future<void>.delayed(const Duration(seconds: 15));
+      }
+      final still = missing.values.where((l) => !fileFor(l).existsSync()).length;
+      if (still > 0) {
+        throw StateError('Only ${missing.length - still} of ${missing.length} voice lines arrived from Kaggle. '
+            'Tap the button again: finished lines are kept.');
+      }
     }
     final out = <String, Wav>{};
     for (final l in lines) {
