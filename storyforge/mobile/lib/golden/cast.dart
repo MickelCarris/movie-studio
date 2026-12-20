@@ -71,6 +71,13 @@ Map<String, Object> lookToJson(CharLook l) => {
       'bindi': l.bindi,
       'moustache': l.moustache,
       'stick': l.stick,
+      'hair_style': l.hairStyle,
+      'face': l.faceShape,
+      'eyes': l.eyes,
+      'brows': l.brows,
+      'flower': l.flower,
+      'earrings': l.earrings,
+      'dimples': l.dimples,
     };
 
 CharLook lookFromJson(Map j) {
@@ -94,12 +101,34 @@ CharLook lookFromJson(Map j) {
     bindi: (j['bindi'] as bool?) ?? base.bindi,
     moustache: (j['moustache'] as bool?) ?? base.moustache,
     stick: (j['stick'] as bool?) ?? base.stick,
+    hairStyle: (j['hair_style'] as String?) ?? '',
+    faceShape: (j['face'] as String?) ?? 'round',
+    eyes: (j['eyes'] as String?) ?? 'normal',
+    brows: (j['brows'] as String?) ?? 'normal',
+    flower: j['flower'] == true,
+    earrings: j['earrings'] == true,
+    dimples: j['dimples'] == true,
   );
 }
 
 /// A new look on a body, with the user's colours. Side-view clothes follow.
 CharLook recolour(CharLook b,
-    {C3? skin, C3? hair, C3? top, C3? bottom, C3? accent, bool? glasses, bool? bindi, bool? moustache, bool? stick}) {
+    {C3? skin,
+    C3? hair,
+    C3? top,
+    C3? bottom,
+    C3? accent,
+    bool? glasses,
+    bool? bindi,
+    bool? moustache,
+    bool? stick,
+    String? hairStyle,
+    String? faceShape,
+    String? eyes,
+    String? brows,
+    bool? flower,
+    bool? earrings,
+    bool? dimples}) {
   final nt = top ?? b.top, nb = bottom ?? b.bottom;
   final changedClothes = top != null || bottom != null;
   final sk = skin ?? b.skin;
@@ -120,6 +149,13 @@ CharLook recolour(CharLook b,
     bindi: bindi ?? b.bindi,
     moustache: moustache ?? b.moustache,
     stick: stick ?? b.stick,
+    hairStyle: hairStyle ?? b.hairStyle,
+    faceShape: faceShape ?? b.faceShape,
+    eyes: eyes ?? b.eyes,
+    brows: brows ?? b.brows,
+    flower: flower ?? b.flower,
+    earrings: earrings ?? b.earrings,
+    dimples: dimples ?? b.dimples,
   );
 }
 
