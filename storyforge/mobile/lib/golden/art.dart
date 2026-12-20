@@ -160,7 +160,10 @@ void face(Cx c, double hx, double hy, double r, double mouth, double blink, Stri
   } else {
     c.setLineWidth(r * 0.05);
     rgb(c, const C3(0.3, 0.1, 0.08));
-    if (expr == 'worried' || expr == 'angry' || expr == 'dazed') {
+    if (expr == 'blank') {
+      c.moveTo(hx - mw * 0.7, my + r * 0.02);
+      c.lineTo(hx + mw * 0.7, my + r * 0.02);
+    } else if (expr == 'worried' || expr == 'angry' || expr == 'dazed') {
       c.moveTo(hx - mw * 0.8, my + r * 0.03);
       c.curveTo(hx - mw * 0.3, my - r * 0.04, hx + mw * 0.3, my - r * 0.04, hx + mw * 0.8,
           my + r * 0.03);
@@ -673,8 +676,10 @@ void person(Cx c, String who, double x, double y, double h,
       c.lineTo(hx + r * 0.12, hy);
       c.stroke();
     }
+    // wrinkles only on an old face (light hair)
+    final old = lk.hair.r + lk.hair.g + lk.hair.b > 1.8;
     c.setLineWidth(r * 0.03);
-    rgb(c, lk.skinD);
+    rgb(c, lk.skinD, old ? 1 : 0);
     c.moveTo(hx - r * 0.75, hy + r * 0.3);
     c.lineTo(hx - r * 0.62, hy + r * 0.42);
     c.stroke();
@@ -736,7 +741,7 @@ void _jasmine(Cx c, double x, double y, double r) {
 
 // ---------------- crow ----------------
 void crow(Cx c, double x, double y, double s, double t,
-    {double mouth = 0, double flap = 0, double blink = 0, double look = 1}) {
+    {double mouth = 0, double flap = 0, double blink = 0, double look = 1, bool silver = true}) {
   final u = s / 100;
   c.save();
   c.translate(x, y);
@@ -806,7 +811,7 @@ void crow(Cx c, double x, double y, double s, double t,
   c.closePath();
   c.fill();
   // silver eye
-  glow(c, hx + 5 * u, hy - 3 * u, 9 * u, const C3(0.8, 0.9, 1), 0.6);
+  if (silver) glow(c, hx + 5 * u, hy - 3 * u, 9 * u, const C3(0.8, 0.9, 1), 0.6);
   if (blink > 0.6) {
     c.setLineWidth(1.5 * u);
     rgb(c, const C3(0.7, 0.75, 0.8));
@@ -814,7 +819,7 @@ void crow(Cx c, double x, double y, double s, double t,
     c.lineTo(hx + 10 * u, hy - 3 * u);
     c.stroke();
   } else {
-    rgb(c, const C3(0.85, 0.9, 0.95));
+    rgb(c, silver ? const C3(0.85, 0.9, 0.95) : const C3(0.12, 0.1, 0.08));
     ell(c, hx + 5 * u, hy - 3 * u, 4.5 * u, 4.5 * u * (1 - blink));
     c.fill();
     rgb(c, const C3(0.1, 0.1, 0.15));

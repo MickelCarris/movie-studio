@@ -91,7 +91,9 @@ String placeFor(String heading) {
   final night = _isNight(h);
   if (_has(h, ['forest', 'wood', 'jungle', 'eye stone', 'stone', 'trees'])) return 'forest';
   if (_has(h, ['kitchen', 'stove', 'cooking'])) return night ? 'kitchen' : 'kitchen_day';
-  if (_has(h, ['bedroom', 'bed', 'window', 'room', 'sleep'])) return 'bedroom';
+  if (_has(h, ['bedroom', 'bed', 'window', 'room', 'sleep'])) {
+    return _has(h, ['morning', 'day', 'sunlight', 'sunrise', 'noon', 'afternoon']) ? 'bedroom_day' : 'bedroom';
+  }
   if (_has(h, ['lane', 'street', 'road', 'path', 'alley'])) return 'lane';
   if (_has(h, ['house', 'home', 'hut', 'inside', 'grandma'])) return night ? 'kitchen' : 'kitchen_day';
   if (_has(h, ['well'])) return 'village_night';
@@ -153,6 +155,7 @@ PlanResult planEpisode(ParsedScript script, CastBook cast) {
         present.add(ch.name);
       }
     }
+    final flashback = _has(sc.heading, ['years ago', 'long ago', 'flashback', 'memory of', 'the past']);
     final startsWithSee = sc.items.isNotEmpty && sc.items.first.speaker == null;
     if (!startsWithSee) {
       shots.add(Shot(id(), 'establish', dur: 3.0, ex: {'place': place, 'who': present.take(3).toList()}));
@@ -181,6 +184,12 @@ PlanResult planEpisode(ParsedScript script, CastBook cast) {
         ex['wall'] = 1;
       }
       shots.add(Shot(id(), 'cu', speaker: ch.name, line: it.text, ex: ex));
+    }
+    if (flashback) {
+      for (var i = first; i < shots.length; i++) {
+        final o = shots[i];
+        shots[i] = Shot(o.id, o.kind, dur: o.dur, speaker: o.speaker, line: o.line, ex: {...o.ex, 'old': 1});
+      }
     }
     if (shots.length == first) continue;
     // Background sound for the whole scene.
@@ -244,6 +253,75 @@ Shot _seeShot(String id, String text, String place, bool night, CastBook cast, L
   final crowName = named.firstWhere((n) => cast.byName(n)?.kind == 'crow', orElse: () => '');
   final mover = named.firstWhere((n) => cast.byName(n)?.kind == 'person', orElse: () => '');
 
+  final person = named.where((n) => cast.byName(n)?.kind == 'person').toList();
+  final bedroom = place.startsWith('bedroom') ? place : 'bedroom';
+  if (_has(text, ['music box', 'musicbox'])) {
+    final state = _has(text, ['stop', 'stops', 'slow', 'slows'])
+        ? 'stop'
+        : _has(text, ['key', 'turn', 'turns', 'wind', 'winds'])
+            ? 'turn'
+            : _has(text, ['play', 'plays', 'playing', 'tune', 'song'])
+                ? 'play'
+                : 'closed';
+    if (state == 'turn') {
+      for (final k in const [0.2, 0.6, 1.0]) {
+        at(k, 'click', 0.6);
+      }
+    }
+    return Shot(id, 'musicbox_cu', dur: 3.0, ex: {'state': state});
+  }
+  if (_has(text, ['lamp', 'flame', 'candle'])) {
+    at(0, 'chimes', 0.6, d: 3.0);
+    return Shot(id, 'lamp_cu', dur: 3.0);
+  }
+  if (_has(text, ['calendar'])) {
+    at(0.4, 'shimmer', 0.4, d: 1.6);
+    return Shot(id, 'calendar_cu', dur: 3.0);
+  }
+  if (_has(text, ['fruit']) && _has(text, ['reflection', 'reflect', 'smile', 'smiles', 'wink', 'winks'])) {
+    return Shot(id, 'reflection_cu', dur: 4.0, ex: {'who': person.isEmpty ? 'Malli' : person.first, if (_has(text, ['wink', 'winks'])) 'wink': 1});
+  }
+  if (_has(text, ['fruit'])) {
+    at(0, 'hum', 0.6, d: 3.4, args: {'f': 50});
+    return Shot(id, 'fruit_cu', dur: 3.4);
+  }
+  if (_has(text, ['trunk', 'chest', 'lid'])) {
+    at(0.4, 'creak', 1.0, d: 1.6);
+    return Shot(id, 'trunk_open', dur: 3.2);
+  }
+  if (_has(text, ['mat', 'bed']) && _has(text, ['empty'])) {
+    at(0, 'sparkle', 0.5, d: 2.4);
+    return Shot(id, 'mat_empty', dur: 3.2);
+  }
+  if (_has(text, ['palm', 'hand']) && _has(text, ['dust', 'sparkle', 'sparkles', 'glitter', 'golden'])) {
+    at(0.2, 'sparkle', 0.7, d: 2.0);
+    return Shot(id, 'palm_cu', dur: 2.8, ex: {'who': person.isEmpty ? 'Malli' : person.first});
+  }
+  if (person.isNotEmpty && _has(text, ['wakes', 'wake', 'woke', 'sits up'])) {
+    return Shot(id, 'wake', dur: 3.6, ex: {'who': person.first, 'place': bedroom});
+  }
+  if (person.isNotEmpty && _has(text, ['window']) && _has(text, ['face', 'pops', 'peeks', 'appears', 'head'])) {
+    return Shot(id, 'window_peek', dur: 2.6, ex: {'who': person.first, 'place': bedroom, if (_has(text, ['munch', 'eating', 'chewing'])) 'munch': 1});
+  }
+  if (person.isNotEmpty && _has(text, ['kneel', 'kneels', 'kneeling']) && _has(text, ['tree'])) {
+    at(0, 'shimmer', 0.4, d: 3.0);
+    return Shot(id, 'kneel_tree', dur: 3.2, ex: {'who': person.first, 'place': place, if (_has(text, ['light', 'glow'])) 'light': 1});
+  }
+  if (person.isNotEmpty && _has(text, ['leaf']) && _has(text, ['lands', 'falls on', 'on her', 'on his', 'head', 'hair'])) {
+    at(1.9, 'sparkle', 0.7, d: 1.2);
+    return Shot(id, 'leaf_on', dur: 3.6, ex: {'who': person.first, 'place': place, 'after': 'blank'});
+  }
+  if (person.length >= 2 && _has(text, ['hug', 'hugs', 'holds', 'hold', 'together', 'embrace'])) {
+    return Shot(id, 'two_shot', dur: 3.2, ex: {'who': person.take(2).toList(), 'hold': 1, 'place': cuBackground(place)});
+  }
+  if (person.length == 1 && _has(text, ['tear', 'tears', 'cries', 'crying', 'frowns', 'looks down', 'stares', 'lowers', 'blank', 'shocked'])) {
+    final tear = _has(text, ['tear', 'tears', 'cries', 'crying']);
+    final expr = _has(text, ['blank']) ? 'blank' : _has(text, ['shocked', 'wide']) ? 'surprised' : 'worried';
+    return Shot(id, 'cu', dur: 2.6, ex: {
+      'who': person.first, 'bg': cuBackground(place), 'expr': expr, if (tear) 'tear': 1,
+      if (_has(text, ['looks down', 'lowers'])) 'look': [0, 0.9],
+    });
+  }
   if (_has(text, ['eye']) && _has(text, ['tree'])) {
     at(0.6, 'creak', 1.0, d: 1.6);
     at(0.8, 'rumble', 0.9, d: 3.0);

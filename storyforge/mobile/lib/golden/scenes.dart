@@ -8,6 +8,7 @@ import 'bgs.dart';
 import 'cast.dart';
 import 'cx.dart';
 import 'pyrandom.dart';
+import 'scenes_more.dart';
 
 const int vw = 1280, vh = 720, fps = 30;
 
@@ -73,7 +74,7 @@ Set<(String, bool)> placesFor(Shot s) {
     case 'lane_run':
       out.add(('lane', false));
     case 'kitchen_stir':
-      out.add(('kitchen', false));
+      out.add((s.ex['day'] != null ? 'kitchen_day' : 'kitchen', false));
     case 'bury' || 'window_open' || 'crow_sill' || 'plant_kneel':
       out.add(('bedroom', false));
     case 'leaf_fall' || 'leaf_glasses':
@@ -88,12 +89,15 @@ Set<(String, bool)> placesFor(Shot s) {
       out.add(('square_eve', false));
     case 'establish' || 'walk':
       out.add(((s.ex['place'] as String?) ?? 'square', false));
+    default:
+      out.addAll(placesForMore(s));
   }
   return out;
 }
 
 /// Known kinds (for checking a shot list before rendering).
 const sceneKinds = {
+  ...moreSceneKinds,
   'cu', 'establish', 'walk', 'well_cu', 'village_night', 'forest_walk', 'forest_kneel', 'crow_land', 'stone_cu',
   'seed_cu', 'lane_run', 'pot_cu', 'kitchen_stir', 'photo_cu', 'bury', 'window_open',
   'crow_sill', 'plant_kneel', 'soil_cu', 'square_tree', 'tree_sway', 'tree_cu', 'leaf_fall',
@@ -115,6 +119,13 @@ class PlaceImages {
     if (i == null) throw StateError('place $name (blur=$blur) not loaded');
     return i;
   }
+}
+
+CharLook? _lookOf(CastBook? cast, String? name) {
+  if (name == null) return null;
+  final ch = cast?.byName(name);
+  if (ch != null && ch.kind == 'person') return ch.look;
+  return const {'Malli': CharLook.malli, 'Bala': CharLook.bala, 'Grandma': CharLook.grandma, 'Murugan': CharLook.murugan}[name];
 }
 
 Aff _view(double z, double cx, double cy) =>
@@ -171,7 +182,7 @@ void paintScene(ui.Canvas cv, Planned s, double t, PlaceImages pl, [CastBook? ca
   final ex = s.ex;
   switch (k) {
     case 'cu':
-      final sp = s.shot.speaker ?? 'Malli';
+      final sp = s.shot.speaker ?? (ex['who'] as String?) ?? 'Malli';
       final bg = (ex['bg'] as String?) ?? 'forest';
       final z = 1.0 + 0.045 * p;
       drawPlace(cv, pl.get(bg, true), 1.0 + 0.02 * p, 640, 330);
@@ -204,12 +215,15 @@ void paintScene(ui.Canvas cv, Planned s, double t, PlaceImages pl, [CastBook? ca
           c.curveTo(400, 610, 800, 630, 1280, 600);
           c.stroke();
         }
-        crow(c, 520, 640, 560, t, mouth: m, blink: blinkAt(t, 2));
+        crow(c, 520, 640, 560, t, mouth: m, blink: blinkAt(t, 2), silver: !s.flag('young'));
       } else {
         var expr = ch?.expr ?? _exprDefault[sp] ?? 'smile';
         if (s.flag('dazed')) expr = 'dazed';
         expr = (ex['expr'] as String?) ?? expr;
-        final Look look = sp == 'Malli' ? (0.35, 0) : (-0.35, 0);
+        final lookEx = ex['look'];
+        final Look look = lookEx is List && lookEx.length == 2
+            ? ((lookEx[0] as num).toDouble(), (lookEx[1] as num).toDouble())
+            : (sp == 'Malli' ? (0.35, 0) : (-0.35, 0));
         final lk = ch?.look ?? CharLook.preset(_who[sp] ?? 'malli');
         person(c, lk.body, 640, 1185, 1110,
             charLook: lk,
@@ -221,6 +235,7 @@ void paintScene(ui.Canvas cv, Planned s, double t, PlaceImages pl, [CastBook? ca
             seedr: s.flag('seed') ? 3.4 : 0,
             arm: const {-1: 0.1, 1: 0.1});
         if (bg == 'kitchen' && s.flag('seed')) glow(c, 700, 640, 300, const C3(1, 0.8, 0.3), 0.25);
+        cuExtras(c, s, t, lk);
       }
     case 'well_cu':
       _blank(cv, const C3(0.02, 0.03, 0.07));
@@ -268,8 +283,13 @@ void paintScene(ui.Canvas cv, Planned s, double t, PlaceImages pl, [CastBook? ca
       final c = Cx(cv, _view(z, cx, cy));
       if (k == 'forest_walk') {
         final double x = 380 + 330 * math.min(1.0, p * 1.12);
-        personSide(c, 'malli', x, 640, 300,
-            t: t, phase: p < 0.89 ? t * 0.95 : pyRound(0.89 * d * 0.95 * 2) / 2, blink: blinkAt(t, 1));
+        final wl = _lookOf(cast, ex['who'] as String?) ?? CharLook.malli;
+        personSide(c, wl.body, x, 640, 300,
+            t: t,
+            phase: s.flag('run') ? t * 2.0 : (p < 0.89 ? t * 0.95 : pyRound(0.89 * d * 0.95 * 2) / 2),
+            blink: blinkAt(t, 1),
+            run: s.flag('run'),
+            charLook: wl);
         rgb(c, const C3(0.55, 0.55, 0.5));
         ell(c, 820, 655, 40, 12);
         c.fill();
@@ -284,8 +304,15 @@ void paintScene(ui.Canvas cv, Planned s, double t, PlaceImages pl, [CastBook? ca
         rgb(c, const C3(0.4, 0.4, 0.36));
         ell(c, sx, 652, 30, 8);
         c.fill();
-        person(c, 'malli', 730, 670, 330,
-            t: t, pose: 'kneel', expr: 'surprised', look: (0.6, 0.6), arm: const {-1: 0.6, 1: 1.1}, blink: blinkAt(t));
+        final kl = _lookOf(cast, ex['who'] as String?) ?? CharLook.malli;
+        person(c, kl.body, 730, 670, 330,
+            t: t,
+            pose: 'kneel',
+            expr: 'surprised',
+            look: (0.6, 0.6),
+            arm: const {-1: 0.6, 1: 1.1},
+            blink: blinkAt(t),
+            charLook: kl);
       } else {
         c.setLineWidth(26);
         rgb(c, const C3(0.2, 0.12, 0.06));
@@ -294,7 +321,8 @@ void paintScene(ui.Canvas cv, Planned s, double t, PlaceImages pl, [CastBook? ca
         c.stroke();
         final q = ease(p / 0.6);
         final x = 1250 - 420 * q, y = 180 + 280 * q - 40 * math.sin(q * pi);
-        crow(c, x, y, 190, t, flap: q < 1 ? math.sin(t * 22) * 0.8 : 0, look: -1, blink: blinkAt(t, 3));
+        crow(c, x, y, 190, t,
+            flap: q < 1 ? math.sin(t * 22) * 0.8 : 0, look: -1, blink: blinkAt(t, 3), silver: !s.flag('young'));
       }
     case 'stone_cu':
       _blank(cv, const C3(0.22, 0.18, 0.1));
@@ -389,9 +417,9 @@ void paintScene(ui.Canvas cv, Planned s, double t, PlaceImages pl, [CastBook? ca
         glow(c, 560 + i * 40 + math.sin(t + i) * 30, 230 - ph * 260, 70, const C3(1, 1, 1), 0.18 * (1 - ph));
       }
     case 'kitchen_stir':
-      drawPlace(cv, pl.get('kitchen', false), 1.15, 640, 420);
+      drawPlace(cv, pl.get(s.flag('day') ? 'kitchen_day' : 'kitchen', false), 1.15, 640, 420);
       final c = Cx(cv, _view(1.15, 640, 420));
-      final frz = t > 1.5;
+      final frz = t > 1.5 && !s.flag('calm');
       if (frz) glow(c, 300, 330, (420 * ease((t - 1.5) / 0.8)).truncateToDouble(), const C3(1, 0.8, 0.3), 0.6);
       for (var i = 0; i < 6; i++) {
         final fh = 40 + 18 * math.sin(t * 13 + i * 1.9), fx = 735.0 + i * 14;
@@ -866,6 +894,11 @@ void paintScene(ui.Canvas cv, Planned s, double t, PlaceImages pl, [CastBook? ca
       drawPlace(cv, pl.get(place, false), z, cx, 380);
       final c = Cx(cv, _view(z, cx, 380));
       final night = place == 'village_night' || place == 'bedroom' || place == 'square_eve';
+      final treeSize = (ex['tree'] as num?)?.toDouble();
+      if (treeSize != null) {
+        tree2(c, 640, 650, treeSize, t, sway: math.sin(t * 1.2) * 0.2);
+        glow(c, 640, 430, 300, const C3(1, 0.8, 0.3), 0.25 + 0.1 * math.sin(t * 2));
+      }
       if (night) _fog(c, t, a: 0.10, y: 590);
       final who = ((ex['who'] as List?) ?? const []).cast<String>();
       final people = <GoldenCharacterRef>[
@@ -898,17 +931,28 @@ void paintScene(ui.Canvas cv, Planned s, double t, PlaceImages pl, [CastBook? ca
       drawPlace(cv, pl.get(place, false), 1.0 + 0.04 * p, cx, 380);
       final c = Cx(cv, _view(1.0 + 0.04 * p, cx, 380));
       if (place == 'village_night' || place == 'bedroom' || place == 'square_eve') _fog(c, t, a: 0.08, y: 600);
+      final treeSize = (ex['tree'] as num?)?.toDouble();
+      if (treeSize != null) {
+        tree2(c, 640 + 220 * dirn, 650, treeSize, t, sway: math.sin(t * 1.1) * 0.2);
+        glow(c, 640 + 220 * dirn, 430, 300, const C3(1, 0.8, 0.3), 0.25 + 0.1 * math.sin(t * 2));
+      }
       final name = (ex['who'] as String?) ?? 'Malli';
       final ch = cast?.byName(name);
-      final travel = run ? 1000.0 : 560.0;
+      final travel = run ? 1000.0 : (treeSize != null ? 380.0 : 560.0);
       final x0 = dirn > 0 ? 640 - travel / 2 : 640 + travel / 2;
       final x = x0 + dirn * travel * math.min(1.0, p * 1.05);
       if (ch?.kind == 'crow') {
         final y = 300 + 60 * math.sin(p * pi * 2);
         crow(c, x, y, 160, t, flap: math.sin(t * 22) * 0.8, look: dirn, blink: blinkAt(t, 3));
       } else {
-        final lk = ch?.look ?? CharLook.malli;
+        final lk = ch?.look ?? _lookOf(cast, name) ?? CharLook.malli;
         final stopAt = 0.95;
+        if (s.flag('lamp')) {
+          final hh = run ? 300.0 : 260.0, u = hh / 100;
+          final fl = 1 + 0.1 * math.sin(t * 17);
+          final lx = x + dirn * 22 * u, ly = 650 - 50 * u + math.sin(t * 5.6) * u;
+          glow(c, lx, ly, 160 * fl, const C3(1, 0.7, 0.3), 0.5);
+        }
         personSide(c, lk.body, x, 650, run ? 300 : 260,
             t: t,
             phase: p < stopAt ? t * (run ? 2.0 : 0.95) : pyRound(stopAt * d * (run ? 2.0 : 0.95) * 2) / 2,
@@ -916,8 +960,18 @@ void paintScene(ui.Canvas cv, Planned s, double t, PlaceImages pl, [CastBook? ca
             blink: blinkAt(t, 1),
             dirn: dirn,
             charLook: lk);
+        if (s.flag('lamp')) {
+          final hh = run ? 300.0 : 260.0, u = hh / 100;
+          final lx = x + dirn * 22 * u, ly = 650 - 50 * u + math.sin(t * 5.6) * u;
+          rgb(c, const C3(0.55, 0.32, 0.15));
+          ell(c, lx, ly + 3 * u, 5 * u, 2.2 * u);
+          c.fill();
+          rgb(c, const C3(1, 0.85, 0.35));
+          ell(c, lx + dirn * 2 * u, ly - 1.5 * u, 1.3 * u, 2.6 * u);
+          c.fill();
+        }
       }
     default:
-      throw ArgumentError('Unknown shot type "$k"');
+      if (!paintMoreScenes(cv, s, t, pl, cast)) throw ArgumentError('Unknown shot type "$k"');
   }
 }
