@@ -86,18 +86,26 @@ Set<(String, bool)> placesFor(Shot s) {
       out.add(('kitchen_day', false));
     case 'walk_tree' || 'lights_rise' || 'tree_eye':
       out.add(('square_eve', false));
+    case 'establish' || 'walk':
+      out.add(((s.ex['place'] as String?) ?? 'square', false));
   }
   return out;
 }
 
 /// Known kinds (for checking a shot list before rendering).
 const sceneKinds = {
-  'cu', 'well_cu', 'village_night', 'forest_walk', 'forest_kneel', 'crow_land', 'stone_cu',
+  'cu', 'establish', 'walk', 'well_cu', 'village_night', 'forest_walk', 'forest_kneel', 'crow_land', 'stone_cu',
   'seed_cu', 'lane_run', 'pot_cu', 'kitchen_stir', 'photo_cu', 'bury', 'window_open',
   'crow_sill', 'plant_kneel', 'soil_cu', 'square_tree', 'tree_sway', 'tree_cu', 'leaf_fall',
   'square_leaves', 'leaf_glasses', 'crow_wall', 'photo_up', 'photo_full', 'anklet_cu',
   'grandma_door', 'walk_tree', 'lights_rise', 'sky_eye', 'tree_eye',
 };
+
+class GoldenCharacterRef {
+  final String name, kind;
+  final CharLook look;
+  const GoldenCharacterRef(this.name, this.kind, this.look);
+}
 
 class PlaceImages {
   final Map<String, ui.Image> m;
@@ -185,7 +193,7 @@ void paintScene(ui.Canvas cv, Planned s, double t, PlaceImages pl, [CastBook? ca
           c.moveTo(0, 675);
           c.lineTo(1280, 675);
           c.stroke();
-        } else if (bg == 'bedroom') {
+        } else if (bg == 'bedroom' || bg == 'kitchen' || bg == 'kitchen_day') {
           rgb(c, const C3(0.35, 0.24, 0.15));
           c.rectangle(0, 620, 1280, 100);
           c.fill();
@@ -850,6 +858,64 @@ void paintScene(ui.Canvas cv, Planned s, double t, PlaceImages pl, [CastBook? ca
       if (t > d - 1.0) {
         c.setRgba(0, 0, 0, ease(1 - (d - t)));
         c.paint();
+      }
+    case 'establish':
+      // A place, slowly pushing in; characters from the cast standing in it.
+      final place = (ex['place'] as String?) ?? 'square';
+      final z = 1.02 + 0.06 * p, cx = 640 + 15 * p;
+      drawPlace(cv, pl.get(place, false), z, cx, 380);
+      final c = Cx(cv, _view(z, cx, 380));
+      final night = place == 'village_night' || place == 'bedroom' || place == 'square_eve';
+      if (night) _fog(c, t, a: 0.10, y: 590);
+      final who = ((ex['who'] as List?) ?? const []).cast<String>();
+      final people = <GoldenCharacterRef>[
+        for (final n in who)
+          if (cast?.byName(n) case final ch? when ch.kind != 'voice') GoldenCharacterRef(n, ch.kind, ch.look)
+      ];
+      final n = people.length;
+      for (var i = 0; i < n; i++) {
+        final ch = people[i];
+        final x = n == 1 ? 640.0 : 420 + 440 * i / (n - 1);
+        if (ch.kind == 'crow') {
+          crow(c, x, 640, 150, t, blink: blinkAt(t, i + 2), look: x > 640 ? -1 : 1);
+        } else {
+          final h = ch.look.body == 'bala' ? 215.0 : ch.look.body == 'malli' ? 205.0 : 250.0;
+          person(c, ch.look.body, x, 660, h,
+              t: t + i * 0.7,
+              blink: blinkAt(t, i + 1),
+              expr: (ex['expr'] as String?) ?? 'smile',
+              look: (x < 640 ? 0.3 : -0.3, 0),
+              charLook: ch.look);
+        }
+      }
+      if (s.flag('glow')) glow(c, 640, 600, 220, const C3(1, 0.8, 0.3), 0.3 + 0.1 * math.sin(t * 3));
+    case 'walk':
+      // A character walks (or runs, or the crow flies) across a place.
+      final place = (ex['place'] as String?) ?? 'square';
+      final run = s.flag('run');
+      final dirn = ((ex['dir'] as num?) ?? 1).toDouble() >= 0 ? 1.0 : -1.0;
+      final cx = 640 + 40 * p * dirn;
+      drawPlace(cv, pl.get(place, false), 1.0 + 0.04 * p, cx, 380);
+      final c = Cx(cv, _view(1.0 + 0.04 * p, cx, 380));
+      if (place == 'village_night' || place == 'bedroom' || place == 'square_eve') _fog(c, t, a: 0.08, y: 600);
+      final name = (ex['who'] as String?) ?? 'Malli';
+      final ch = cast?.byName(name);
+      final travel = run ? 1000.0 : 560.0;
+      final x0 = dirn > 0 ? 640 - travel / 2 : 640 + travel / 2;
+      final x = x0 + dirn * travel * math.min(1.0, p * 1.05);
+      if (ch?.kind == 'crow') {
+        final y = 300 + 60 * math.sin(p * pi * 2);
+        crow(c, x, y, 160, t, flap: math.sin(t * 22) * 0.8, look: dirn, blink: blinkAt(t, 3));
+      } else {
+        final lk = ch?.look ?? CharLook.malli;
+        final stopAt = 0.95;
+        personSide(c, lk.body, x, 650, run ? 300 : 260,
+            t: t,
+            phase: p < stopAt ? t * (run ? 2.0 : 0.95) : pyRound(stopAt * d * (run ? 2.0 : 0.95) * 2) / 2,
+            run: run,
+            blink: blinkAt(t, 1),
+            dirn: dirn,
+            charLook: lk);
       }
     default:
       throw ArgumentError('Unknown shot type "$k"');
