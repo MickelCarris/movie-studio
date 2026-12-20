@@ -148,6 +148,13 @@ jobs:
           # installs over the old StoryForge app and keeps every film).
           sed -i 's#android:label="[^"]*"#android:label="Golden Seed"#' android/app/src/main/AndroidManifest.xml
           grep -q 'android:label="Golden Seed"' android/app/src/main/AndroidManifest.xml
+          # Golden Seed keeps working with the app in the background: a
+          # foreground service with a progress notification and a wake lock.
+          sed -i 's#</application>#    <service android:name=".GoldenWorkService" android:exported="false" android:foregroundServiceType="dataSync" />\n    </application>#' android/app/src/main/AndroidManifest.xml
+          sed -i 's#</manifest>#    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />\n    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />\n    <uses-permission android:name="android.permission.WAKE_LOCK" />\n    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />\n</manifest>#' android/app/src/main/AndroidManifest.xml
+          grep -q 'GoldenWorkService' android/app/src/main/AndroidManifest.xml
+          grep -q 'FOREGROUND_SERVICE_DATA_SYNC' android/app/src/main/AndroidManifest.xml
+          cat android/app/src/main/AndroidManifest.xml
           # Our MainActivity (phone temperature / battery for Golden Seed) must survive the merge.
           grep -q 'golden/device' android/app/src/main/kotlin/com/storyforge/storyforge_ai/MainActivity.kt
           if grep -qi 'termux' android/app/src/main/AndroidManifest.xml; then echo 'Termux still in manifest'; exit 1; fi
