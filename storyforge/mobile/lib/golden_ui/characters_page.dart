@@ -273,6 +273,27 @@ class _CharacterEditorState extends State<CharacterEditor> {
         ]),
       );
 
+  static String _defaultHair(String body) => const {'malli': 'braids', 'bala': 'spiky', 'murugan': 'balding'}[body] ?? '';
+
+  Widget _choices(String label, Map<String, String> options, String current, void Function(String) pick) {
+    if (options.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(label),
+        const SizedBox(height: 6),
+        Wrap(spacing: 8, runSpacing: 4, children: [
+          for (final e in options.entries)
+            ChoiceChip(
+              label: Text(e.value),
+              selected: current == e.key,
+              onSelected: (_) => setState(() => pick(e.key)),
+            ),
+        ]),
+      ]),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final isPerson = ch.kind == 'person';
@@ -335,6 +356,34 @@ class _CharacterEditorState extends State<CharacterEditor> {
           _swatches('Top', _clothes, ch.look.top, (c) => ch.look = recolour(ch.look, top: c)),
           _swatches('Bottom', _clothes, ch.look.bottom, (c) => ch.look = recolour(ch.look, bottom: c)),
           _swatches('Trim / scarf', _clothes, ch.look.accent, (c) => ch.look = recolour(ch.look, accent: c)),
+          _choices('Hair', {
+            if (ch.look.body == 'malli') ...{'braids': 'Two braids', 'ponytail': 'Ponytail', 'bob': 'Short bob', 'buns': 'Two buns'},
+            if (ch.look.body == 'bala') ...{'spiky': 'Spiky', 'neat': 'Neat'},
+            if (ch.look.body == 'murugan') ...{'balding': 'Balding', 'full': 'Full hair'},
+          }, ch.look.hairStyle.isEmpty ? _defaultHair(ch.look.body) : ch.look.hairStyle,
+              (v) => ch.look = recolour(ch.look, hairStyle: v)),
+          _choices('Face', const {'round': 'Round', 'oval': 'Oval', 'wide': 'Wide'}, ch.look.faceShape,
+              (v) => ch.look = recolour(ch.look, faceShape: v)),
+          _choices('Eyes', const {'normal': 'Normal', 'big': 'Big', 'small': 'Small', 'almond': 'Almond'},
+              ch.look.eyes, (v) => ch.look = recolour(ch.look, eyes: v)),
+          _choices('Eyebrows', const {'normal': 'Normal', 'thick': 'Thick'}, ch.look.brows,
+              (v) => ch.look = recolour(ch.look, brows: v)),
+          if (ch.look.body == 'malli')
+            SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Jasmine flowers in the hair'),
+                value: ch.look.flower,
+                onChanged: (v) => setState(() => ch.look = recolour(ch.look, flower: v))),
+          SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Earrings'),
+              value: ch.look.earrings,
+              onChanged: (v) => setState(() => ch.look = recolour(ch.look, earrings: v))),
+          SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Dimples'),
+              value: ch.look.dimples,
+              onChanged: (v) => setState(() => ch.look = recolour(ch.look, dimples: v))),
           SwitchListTile(
               contentPadding: EdgeInsets.zero,
               title: const Text('Glasses'),

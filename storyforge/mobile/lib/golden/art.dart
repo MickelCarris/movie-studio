@@ -100,9 +100,9 @@ void _eye(Cx c, double x, double y, double r, double blink, Look look, double wi
 }
 
 void face(Cx c, double hx, double hy, double r, double mouth, double blink, String expr,
-    double t, Look look, [C3 nose = skinD]) {
-  final er = r * 0.2, ey = hy + r * 0.02, sep = r * 0.42;
-  final wide = const {'surprised': 1.25, 'dazed': 0.8, 'angry': 0.9}[expr] ?? 1.0;
+    double t, Look look, [C3 nose = skinD, double eyeScale = 1, double eyeFlat = 1, double browW = 1]) {
+  final er = r * 0.2 * eyeScale, ey = hy + r * 0.02, sep = r * 0.42;
+  final wide = (const {'surprised': 1.25, 'dazed': 0.8, 'angry': 0.9}[expr] ?? 1.0) * eyeFlat;
   _eye(c, hx - sep, ey, er, blink, look, wide);
   _eye(c, hx + sep, ey, er, blink, look, wide);
   if (expr == 'dazed') {
@@ -119,7 +119,7 @@ void face(Cx c, double hx, double hy, double r, double mouth, double blink, Stri
     }
   }
   // brows
-  c.setLineWidth(r * 0.07);
+  c.setLineWidth(r * 0.07 * browW);
   rgb(c, const C3(0.08, 0.05, 0.04));
   c.setLineCap(ui.StrokeCap.round);
   for (final s in const [-1, 1]) {
@@ -216,6 +216,12 @@ class CharLook {
   final C3 skin, skinD, hair, top, bottom, sleeve, accent, accent2, jewel, glassCol;
   final (C3, C3)? side; // clothes in side/back views (default: top, bottom)
   final bool glasses, bindi, moustache, stick;
+  // Face and hair for new characters ('' = the body's own Episode 1 style).
+  final String hairStyle; // girl: braids|ponytail|bob|buns  boy: spiky|neat  man: balding|full
+  final String faceShape; // round|oval|wide
+  final String eyes; // normal|big|small|almond
+  final String brows; // normal|thick
+  final bool flower, earrings, dimples;
   const CharLook({
     required this.body,
     this.skin = const C3(0.66, 0.45, 0.32),
@@ -233,6 +239,13 @@ class CharLook {
     this.bindi = false,
     this.moustache = false,
     this.stick = false,
+    this.hairStyle = '',
+    this.faceShape = 'round',
+    this.eyes = 'normal',
+    this.brows = 'normal',
+    this.flower = false,
+    this.earrings = false,
+    this.dimples = false,
   });
   (C3, C3) get sideCloth => side ?? (top, bottom);
 
@@ -293,8 +306,33 @@ void person(Cx c, String who, double x, double y, double h,
   final kneel = pose == 'kneel';
   if (kneel) hy += 30 * u;
   hy += breathe;
+  final hs = lk.hairStyle.isEmpty ? (const {'malli': 'braids', 'bala': 'spiky', 'murugan': 'balding'}[body] ?? '') : lk.hairStyle;
+  final fw = const {'oval': 0.92, 'wide': 1.08}[lk.faceShape] ?? 1.0;
+  final fh = const {'oval': 1.1, 'wide': 0.95}[lk.faceShape] ?? 1.0;
   // ---- back lk.hair
-  if (body == 'malli') {
+  if (body == 'malli' && !back && hs == 'bob') {
+    rgb(c, lk.hair);
+    ell(c, hx, hy + r * 0.12, r * 1.16 * fw, r * 1.12 * fh);
+    c.fill();
+  } else if (body == 'malli' && !back && hs == 'ponytail') {
+    c.setLineWidth(r * 0.42);
+    rgb(c, lk.hair);
+    c.setLineCap(ui.StrokeCap.round);
+    final sw = _sin(t * 3) * u * 1.5;
+    c.moveTo(hx + r * 0.55 * fw, hy - r * 0.75);
+    c.curveTo(hx + r * 1.35 * fw, hy - r * 0.4, hx + r * 1.25 * fw + sw, hy + r * 1.1,
+        hx + r * 1.05 * fw + sw, hy + r * 2.0);
+    c.stroke();
+    rgb(c, lk.accent2);
+    ell(c, hx + r * 0.98 * fw, hy - r * 0.6, r * 0.2, r * 0.14);
+    c.fill();
+  } else if (body == 'malli' && hs == 'buns') {
+    rgb(c, lk.hair);
+    for (final s in const [-1, 1]) {
+      ell(c, hx + s * r * 0.62 * fw, hy - r * 0.92 * fh, r * 0.34, r * 0.32);
+      c.fill();
+    }
+  } else if (body == 'malli' && hs == 'braids') {
     for (final s in const [-1, 1]) {
       final bx = hx + s * r * 0.85;
       c.setLineWidth(r * 0.36);
@@ -493,17 +531,39 @@ void person(Cx c, String who, double x, double y, double h,
   if (seedr != 0) seed(c, hx + 3 * u, shy + 11 * u, seedr * u, t);
   // ---- head
   c.setSource(shadeGrad(hx - r, hy - r, hx + r, hy + r, lk.skin, 0.82));
-  ell(c, hx, hy, r, r * 1.05);
+  ell(c, hx, hy, r * fw, r * 1.05 * fh);
   c.fillPreserve();
   rgb(c, ink);
   c.setLineWidth(lw);
   c.stroke();
   rgb(c, lk.skin);
-  ell(c, hx - r * 0.98, hy + r * 0.1, r * 0.17, r * 0.24);
+  ell(c, hx - r * 0.98 * fw, hy + r * 0.1, r * 0.17, r * 0.24);
   c.fill();
-  ell(c, hx + r * 0.98, hy + r * 0.1, r * 0.17, r * 0.24);
+  ell(c, hx + r * 0.98 * fw, hy + r * 0.1, r * 0.17, r * 0.24);
   c.fill();
-  if (!back) face(c, hx, hy, r, mouth, blink, expr, t, look, lk.skinD);
+  if (lk.earrings && !back) {
+    for (final s in const [-1, 1]) {
+      rgb(c, const C3(0.95, 0.75, 0.25));
+      ell(c, hx + s * r * 0.99 * fw, hy + r * 0.36, r * 0.07, r * 0.07);
+      c.fill();
+      ell(c, hx + s * r * 0.99 * fw, hy + r * 0.5, r * 0.09, r * 0.11);
+      c.fill();
+    }
+  }
+  if (!back) {
+    face(c, hx, hy, r, mouth, blink, expr, t, look, lk.skinD,
+        const {'big': 1.2, 'small': 0.82}[lk.eyes] ?? 1.0,
+        lk.eyes == 'almond' ? 0.72 : 1.0,
+        lk.brows == 'thick' ? 1.8 : 1.0);
+    if (lk.dimples) {
+      c.setLineWidth(r * 0.03);
+      rgb(c, lk.skinD);
+      for (final s in const [-1, 1]) {
+        c.arc(hx + s * r * 0.42, hy + r * 0.56, r * 0.05, 0, pi);
+        c.stroke();
+      }
+    }
+  }
   // ---- front lk.hair / accessories
   if (back && body == 'malli') {
     rgb(c, lk.hair);
@@ -527,7 +587,24 @@ void person(Cx c, String who, double x, double y, double h,
       ell(c, hx + s_ * r * 0.32 + sw, hy + r * 2.85, r * 0.2, r * 0.13);
       c.fill();
     }
+  } else if (body == 'malli' && hs == 'bob') {
+    rgb(c, lk.hair);
+    c.moveTo(hx - r * 1.12 * fw, hy + r * 0.62);
+    c.curveTo(hx - r * 1.25 * fw, hy - r * 1.3 * fh, hx + r * 1.25 * fw, hy - r * 1.3 * fh, hx + r * 1.12 * fw, hy + r * 0.62);
+    c.lineTo(hx + r * 0.86 * fw, hy + r * 0.62);
+    c.curveTo(hx + r * 0.9 * fw, hy - r * 0.1, hx + r * 0.75 * fw, hy - r * 0.32, hx + r * 0.6 * fw, hy - r * 0.36);
+    c.lineTo(hx - r * 0.6 * fw, hy - r * 0.36);
+    c.curveTo(hx - r * 0.75 * fw, hy - r * 0.32, hx - r * 0.9 * fw, hy - r * 0.1, hx - r * 0.86 * fw, hy + r * 0.62);
+    c.closePath();
+    c.fill();
+    if (lk.bindi) {
+      rgb(c, const C3(0.8, 0.1, 0.15));
+      ell(c, hx, hy - r * 0.24, r * 0.06, r * 0.06);
+      c.fill();
+    }
+    if (lk.flower) _jasmine(c, hx + r * 0.95 * fw, hy - r * 0.55, r);
   } else if (body == 'malli') {
+    if (lk.flower) _jasmine(c, hx + r * 0.9 * fw, hy - r * 0.6, r);
     rgb(c, lk.hair);
     c.moveTo(hx - r * 1.02, hy + r * 0.05);
     c.curveTo(hx - r * 1.1, hy - r * 1.25, hx + r * 1.1, hy - r * 1.25, hx + r * 1.02, hy + r * 0.05);
@@ -538,6 +615,24 @@ void person(Cx c, String who, double x, double y, double h,
       rgb(c, const C3(0.8, 0.1, 0.15));
       ell(c, hx, hy - r * 0.38, r * 0.06, r * 0.06);
       c.fill();
+    }
+  } else if (body == 'bala' && hs == 'neat') {
+    rgb(c, lk.hair);
+    c.moveTo(hx - r * 1.02 * fw, hy - r * 0.05);
+    c.curveTo(hx - r * 1.1 * fw, hy - r * 1.3 * fh, hx + r * 1.1 * fw, hy - r * 1.3 * fh, hx + r * 1.02 * fw, hy - r * 0.05);
+    c.curveTo(hx + r * 0.9 * fw, hy - r * 0.55, hx + r * 0.3, hy - r * 0.62, hx - r * 0.2, hy - r * 0.55);
+    c.curveTo(hx - r * 0.5, hy - r * 0.7, hx - r * 0.9 * fw, hy - r * 0.5, hx - r * 1.02 * fw, hy - r * 0.05);
+    c.fill();
+    if (lk.glasses) {
+      c.setLineWidth(r * 0.07);
+      rgb(c, lk.glassCol);
+      for (final s in const [-1, 1]) {
+        ell(c, hx + s * r * 0.42, hy + r * 0.02, r * 0.3, r * 0.3);
+        c.stroke();
+      }
+      c.moveTo(hx - r * 0.12, hy);
+      c.lineTo(hx + r * 0.12, hy);
+      c.stroke();
     }
   } else if (body == 'bala') {
     rgb(c, lk.hair);
@@ -593,13 +688,21 @@ void person(Cx c, String who, double x, double y, double h,
     }
   } else if (body == 'murugan') {
     rgb(c, lk.hair);
-    for (final s in const [-1, 1]) {
-      ell(c, hx + s * r * 0.9, hy - r * 0.25, r * 0.25, r * 0.42);
+    if (hs == 'full') {
+      c.moveTo(hx - r * 1.03 * fw, hy + r * 0.1);
+      c.curveTo(hx - r * 1.12 * fw, hy - r * 1.3 * fh, hx + r * 1.12 * fw, hy - r * 1.3 * fh, hx + r * 1.03 * fw, hy + r * 0.1);
+      c.curveTo(hx + r * 0.95 * fw, hy - r * 0.45, hx + r * 0.6, hy - r * 0.62, hx, hy - r * 0.6);
+      c.curveTo(hx - r * 0.6, hy - r * 0.62, hx - r * 0.95 * fw, hy - r * 0.45, hx - r * 1.03 * fw, hy + r * 0.1);
+      c.fill();
+    } else {
+      for (final s in const [-1, 1]) {
+        ell(c, hx + s * r * 0.9, hy - r * 0.25, r * 0.25, r * 0.42);
+        c.fill();
+      }
+      rgb(c, const C3(1, 1, 1), 0.25);
+      ell(c, hx - r * 0.3, hy - r * 0.65, r * 0.3, r * 0.15);
       c.fill();
     }
-    rgb(c, const C3(1, 1, 1), 0.25);
-    ell(c, hx - r * 0.3, hy - r * 0.65, r * 0.3, r * 0.15);
-    c.fill();
     if (lk.moustache) {
       // moustache
       rgb(c, const C3(0.06, 0.05, 0.05));
@@ -617,6 +720,18 @@ void person(Cx c, String who, double x, double y, double h,
     }
   }
   c.restore();
+}
+
+void _jasmine(Cx c, double x, double y, double r) {
+  for (var k = 0; k < 6; k++) {
+    final px = x + _sin(k * 0.9) * r * 0.08, py = y + k * r * 0.16;
+    rgb(c, const C3(0.98, 0.98, 0.94));
+    ell(c, px, py, r * 0.09, r * 0.08);
+    c.fill();
+    rgb(c, const C3(0.75, 0.85, 0.6));
+    ell(c, px, py, r * 0.03, r * 0.03);
+    c.fill();
+  }
 }
 
 // ---------------- crow ----------------
@@ -790,7 +905,17 @@ void personSide(Cx c, String who, double x, double y, double h,
   }
 
   armF(ph + pi, false);
-  if (body == 'malli') {
+  final hs = lk.hairStyle.isEmpty ? 'braids' : lk.hairStyle;
+  if (body == 'malli' && (hs == 'bob' || hs == 'buns')) {
+    final hx = hip0 + lean * 30 * u + 3 * u, hy = hip1 - 41 * u;
+    rgb(c, lk.hair);
+    if (hs == 'bob') {
+      ell(c, hx - 3 * u, hy + 2 * u, 15 * u, 14 * u);
+    } else {
+      ell(c, hx - 6 * u, hy - 13 * u, 5 * u, 4.6 * u);
+    }
+    c.fill();
+  } else if (body == 'malli') {
     // braid behind
     final hx = hip0 + lean * 30 * u + 3 * u, hy = hip1 - 41 * u;
     c.setLineWidth(4.5 * u);
@@ -1018,7 +1143,22 @@ void personBack(Cx c, String who, double x, double y, double h, {double t = 0, d
   c.moveTo(hx, hy - r * 1.0);
   c.lineTo(hx, hy + r * 0.6);
   c.stroke();
-  for (final s in const [-1, 1]) {
+  final hs = lk.hairStyle.isEmpty ? 'braids' : lk.hairStyle;
+  if (hs == 'bob') {
+    rgb(c, lk.hair);
+    ell(c, hx, hy + r * 0.15, r * 1.12, r * 1.12);
+    c.fill();
+    return;
+  }
+  if (hs == 'buns') {
+    rgb(c, lk.hair);
+    for (final s in const [-1, 1]) {
+      ell(c, hx + s * r * 0.62, hy - r * 0.92, r * 0.34, r * 0.32);
+      c.fill();
+    }
+    return;
+  }
+  for (final s in hs == 'ponytail' ? const [0] : const [-1, 1]) {
     final bx = hx + s * r * 0.45;
     c.setLineWidth(r * 0.32);
     rgb(c, lk.hair);
