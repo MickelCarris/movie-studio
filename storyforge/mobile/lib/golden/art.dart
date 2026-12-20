@@ -100,7 +100,7 @@ void _eye(Cx c, double x, double y, double r, double blink, Look look, double wi
 }
 
 void face(Cx c, double hx, double hy, double r, double mouth, double blink, String expr,
-    double t, Look look) {
+    double t, Look look, [C3 nose = skinD]) {
   final er = r * 0.2, ey = hy + r * 0.02, sep = r * 0.42;
   final wide = const {'surprised': 1.25, 'dazed': 0.8, 'angry': 0.9}[expr] ?? 1.0;
   _eye(c, hx - sep, ey, er, blink, look, wide);
@@ -133,7 +133,7 @@ void face(Cx c, double hx, double hy, double r, double mouth, double blink, Stri
   }
   // nose
   c.setLineWidth(r * 0.05);
-  rgb(c, skinD);
+  rgb(c, nose);
   c.moveTo(hx - r * 0.07, hy + r * 0.28);
   c.curveTo(hx, hy + r * 0.34, hx + r * 0.05, hy + r * 0.34, hx + r * 0.09, hy + r * 0.29);
   c.stroke();
@@ -208,6 +208,57 @@ void hand(Cx c, double x, double y, double r, double ang, [C3 k = skin]) {
   c.restore();
 }
 
+
+/// How a character looks. The four Episode 1 characters are presets, so they
+/// are drawn exactly as before; new characters pick a body and colours.
+class CharLook {
+  final String body; // 'malli' girl | 'bala' boy | 'grandma' old woman | 'murugan' man
+  final C3 skin, skinD, hair, top, bottom, sleeve, accent, accent2, jewel, glassCol;
+  final (C3, C3)? side; // clothes in side/back views (default: top, bottom)
+  final bool glasses, bindi, moustache, stick;
+  const CharLook({
+    required this.body,
+    this.skin = const C3(0.66, 0.45, 0.32),
+    this.skinD = const C3(0.52, 0.33, 0.23),
+    this.hair = const C3(0.08, 0.06, 0.06),
+    required this.top,
+    required this.bottom,
+    required this.sleeve,
+    required this.accent,
+    this.accent2 = const C3(1, 0.85, 0.1),
+    this.jewel = const C3(0.95, 0.75, 0.25),
+    this.glassCol = const C3(0.15, 0.12, 0.1),
+    this.side,
+    this.glasses = false,
+    this.bindi = false,
+    this.moustache = false,
+    this.stick = false,
+  });
+  (C3, C3) get sideCloth => side ?? (top, bottom);
+
+  static const malli = CharLook(
+      body: 'malli', top: C3(0.98, 0.75, 0.2), bottom: C3(0.93, 0.68, 0.12), sleeve: C3(0.93, 0.68, 0.12),
+      accent: C3(0.75, 0.2, 0.15), side: (C3(0.95, 0.7, 0.14), C3(0.93, 0.68, 0.12)), bindi: true);
+  static const bala = CharLook(
+      body: 'bala', top: C3(0.25, 0.62, 0.3), bottom: C3(0.45, 0.3, 0.18), sleeve: C3(0.25, 0.62, 0.3),
+      accent: C3(0.85, 0.95, 0.8), glasses: true);
+  static const grandma = CharLook(
+      body: 'grandma', hair: C3(0.92, 0.92, 0.9), top: C3(0.55, 0.08, 0.14), bottom: C3(0.55, 0.08, 0.14),
+      sleeve: C3(0.62, 0.1, 0.18), accent: C3(0.62, 0.1, 0.18), accent2: C3(0.85, 0.65, 0.2),
+      glassCol: C3(0.75, 0.75, 0.78), side: (C3(0.62, 0.1, 0.18), C3(0.55, 0.08, 0.14)),
+      glasses: true, bindi: true, stick: true);
+  static const murugan = CharLook(
+      body: 'murugan', hair: C3(0.15, 0.13, 0.12), top: C3(0.99, 0.99, 0.97), bottom: C3(0.95, 0.95, 0.92),
+      sleeve: C3(0.97, 0.97, 0.95), accent: C3(0.95, 0.5, 0.1), side: (C3(0.97, 0.97, 0.95), C3(0.95, 0.95, 0.92)),
+      moustache: true);
+  static CharLook preset(String who) => switch (who) {
+        'bala' => bala,
+        'grandma' => grandma,
+        'murugan' => murugan,
+        _ => malli,
+      };
+}
+
 const cloth = {
   'malli': (C3(0.95, 0.7, 0.14), C3(0.93, 0.68, 0.12)),
   'bala': (C3(0.25, 0.62, 0.3), C3(0.45, 0.3, 0.18)),
@@ -216,7 +267,7 @@ const cloth = {
 };
 
 void person(Cx c, String who, double x, double y, double h,
-    {double t = 0,
+    {CharLook? charLook, double t = 0,
     double mouth = 0,
     double blink = 0,
     String expr = 'smile',
@@ -228,37 +279,39 @@ void person(Cx c, String who, double x, double y, double h,
     double flip = 1,
     bool stick = true,
     bool back = false}) {
+  final lk = charLook ?? CharLook.preset(who);
+  final body = lk.body;
   final u = h / 100.0, lw = u * 0.7;
   c.save();
   c.translate(x, y);
   c.scale(flip, 1);
   c.translate(-x, -y);
-  final chub = who == 'bala' ? 1.3 : 1.0;
+  final chub = body == 'bala' ? 1.3 : 1.0;
   var hx = x, hy = y - 77 * u;
-  final r = 14 * u * (who == 'bala' ? 1.06 : 1.0);
+  final r = 14 * u * (body == 'bala' ? 1.06 : 1.0);
   final breathe = _sin(t * 2.2) * 0.6 * u;
   final kneel = pose == 'kneel';
   if (kneel) hy += 30 * u;
   hy += breathe;
-  // ---- back hair
-  if (who == 'malli') {
+  // ---- back lk.hair
+  if (body == 'malli') {
     for (final s in const [-1, 1]) {
       final bx = hx + s * r * 0.85;
       c.setLineWidth(r * 0.36);
-      rgb(c, hair);
+      rgb(c, lk.hair);
       c.setLineCap(ui.StrokeCap.round);
       final sw = _sin(t * 3 + s) * u * 1.5;
       c.moveTo(bx, hy);
       c.curveTo(bx + s * r * 0.35, hy + r * 1.2, bx + s * r * 0.15 + sw, hy + r * 2.2,
           bx + s * r * 0.2 + sw, hy + r * 2.9);
       c.stroke();
-      rgb(c, const C3(1, 0.85, 0.1));
+      rgb(c, lk.accent2);
       ell(c, bx + s * r * 0.2 + sw, hy + r * 2.95, r * 0.2, r * 0.13);
       c.fill();
     }
   }
-  if (who == 'grandma') {
-    rgb(c, const C3(0.92, 0.92, 0.9));
+  if (body == 'grandma') {
+    rgb(c, lk.hair);
     ell(c, hx, hy - r * 0.95, r * 0.42, r * 0.33);
     c.fill();
     rgb(c, const C3(0.6, 0.6, 0.6));
@@ -270,7 +323,7 @@ void person(Cx c, String who, double x, double y, double h,
   final hipy = y - 35 * u, ph = walk * 2 * pi;
   final legw = 6.5 * u * chub;
   if (kneel) {
-    rgb(c, skinD);
+    rgb(c, lk.skinD);
     ell(c, x - 9 * u, y - 2 * u, 6 * u, 3 * u);
     c.fill();
     ell(c, x + 9 * u, y - 2 * u, 6 * u, 3 * u);
@@ -279,10 +332,10 @@ void person(Cx c, String who, double x, double y, double h,
     for (final (s, phase) in const [(-1, 0.0), (1, pi)]) {
       final sw = _sin(ph + phase) * (walk != 0 ? 12 * u : 0);
       taper(c, x + s * 4.5 * u * chub, hipy, x + s * 4.6 * u + sw * 0.5, hipy + 17 * u,
-          legw * 1.1, legw * 0.85, skin, out: 1.3 * u);
+          legw * 1.1, legw * 0.85, lk.skin, out: 1.3 * u);
       taper(c, x + s * 4.6 * u + sw * 0.5, hipy + 17 * u, x + s * 4.5 * u + sw, y - 3 * u,
-          legw * 0.85, legw * 0.65, skin, out: 1.3 * u);
-      rgb(c, skin);
+          legw * 0.85, legw * 0.65, lk.skin, out: 1.3 * u);
+      rgb(c, lk.skin);
       c.save();
       c.translate(x + s * 4.5 * u + sw + s * 1.5 * u, y - 1.5 * u);
       c.moveTo(-4 * u, 0);
@@ -294,8 +347,8 @@ void person(Cx c, String who, double x, double y, double h,
       c.setLineWidth(0.6 * u);
       c.stroke();
       c.restore();
-      if (who == 'malli' && s == -1) {
-        rgb(c, const C3(0.95, 0.75, 0.25));
+      if (body == 'malli' && s == -1) {
+        rgb(c, lk.jewel);
         c.setLineWidth(1.3 * u);
         ell(c, x + s * 4.5 * u + sw, y - 5 * u, 3.6 * u, 1.2 * u);
         c.stroke();
@@ -305,7 +358,7 @@ void person(Cx c, String who, double x, double y, double h,
   // ---- body
   final shy = y - 62 * u + (kneel ? 30 * u : 0) + breathe;
   double tw = 10 * u;
-  if (who == 'malli') {
+  if (body == 'malli') {
     final hem = shy + 31 * u + (!kneel ? 0 : -6 * u);
     final fl = _sin(t * 2.5) * 0.8 * u;
     c.moveTo(hx - 10 * u, shy + 12 * u);
@@ -314,8 +367,8 @@ void person(Cx c, String who, double x, double y, double h,
     c.curveTo(hx + 8 * u, hem + 3 * u, hx - 8 * u, hem + 3 * u, hx - 18 * u + fl, hem);
     c.curveTo(hx - 17 * u + fl, hem - 4 * u, hx - 13 * u, shy + 20 * u, hx - 10 * u, shy + 12 * u);
     c.closePath();
-    fillStroke(c, const C3(0.93, 0.68, 0.12), lw: lw);
-    c.setSource(shadeGrad(hx, shy, hx, shy + 14 * u, const C3(0.98, 0.75, 0.2)));
+    fillStroke(c, lk.bottom, lw: lw);
+    c.setSource(shadeGrad(hx, shy, hx, shy + 14 * u, lk.top));
     c.moveTo(hx - 9 * u, shy);
     c.curveTo(hx - 3 * u, shy - 1.5 * u, hx + 3 * u, shy - 1.5 * u, hx + 9 * u, shy);
     c.curveTo(hx + 11.5 * u, shy + 5 * u, hx + 11.5 * u, shy + 10 * u, hx + 11 * u, shy + 14 * u);
@@ -327,12 +380,12 @@ void person(Cx c, String who, double x, double y, double h,
     c.setLineWidth(lw);
     c.stroke();
     c.setLineWidth(2.2 * u);
-    rgb(c, const C3(0.75, 0.2, 0.15));
+    rgb(c, lk.accent);
     c.moveTo(hx - 17.5 * u + fl, hem - 1.5 * u);
     c.curveTo(hx - 8 * u, hem + 1.5 * u, hx + 8 * u, hem + 1.5 * u, hx + 17.5 * u + fl, hem - 1.5 * u);
     c.stroke();
     tw = 10 * u;
-  } else if (who == 'bala') {
+  } else if (body == 'bala') {
     void bodyPath() {
       c.moveTo(hx - 12 * u, shy);
       c.curveTo(hx - 18 * u, shy + 10 * u, hx - 18 * u, shy + 22 * u, hx - 14 * u, shy + 27 * u);
@@ -341,7 +394,7 @@ void person(Cx c, String who, double x, double y, double h,
       c.closePath();
     }
 
-    c.setSource(shadeGrad(hx - 16 * u, shy, hx + 16 * u, shy, const C3(0.25, 0.62, 0.3), 0.8));
+    c.setSource(shadeGrad(hx - 16 * u, shy, hx + 16 * u, shy, lk.top, 0.8));
     bodyPath();
     c.fillPreserve();
     rgb(c, ink);
@@ -350,18 +403,18 @@ void person(Cx c, String who, double x, double y, double h,
     c.save();
     bodyPath();
     c.clip();
-    rgb(c, const C3(0.85, 0.95, 0.8));
+    rgb(c, lk.accent);
     for (var k = 0; k < 5; k++) {
       c.rectangle(hx - 20 * u, shy + 4 * u + k * 5 * u, 40 * u, 1.8 * u);
       c.fill();
     }
     c.restore();
-    rgb(c, const C3(0.45, 0.3, 0.18));
+    rgb(c, lk.bottom);
     c.rectangle(hx - 14 * u, shy + 26 * u, 28 * u, 9 * u);
-    fillStroke(c, const C3(0.45, 0.3, 0.18), lw: lw);
+    fillStroke(c, lk.bottom, lw: lw);
     tw = 12 * u;
-  } else if (who == 'grandma') {
-    c.setSource(shadeGrad(hx - 14 * u, shy, hx + 14 * u, shy, const C3(0.55, 0.08, 0.14), 0.75));
+  } else if (body == 'grandma') {
+    c.setSource(shadeGrad(hx - 14 * u, shy, hx + 14 * u, shy, lk.top, 0.75));
     c.moveTo(hx - 10 * u, shy);
     c.curveTo(hx - 3 * u, shy - 1.5 * u, hx + 3 * u, shy - 1.5 * u, hx + 10 * u, shy);
     c.curveTo(hx + 14 * u, shy + 12 * u, hx + 13 * u, y - 20 * u, hx + 15 * u, y - 2 * u);
@@ -372,29 +425,29 @@ void person(Cx c, String who, double x, double y, double h,
     rgb(c, ink);
     c.setLineWidth(lw);
     c.stroke();
-    rgb(c, const C3(0.85, 0.65, 0.2));
+    rgb(c, lk.accent2);
     c.rectangle(hx - 15 * u, y - 6 * u, 30 * u, 2.5 * u);
     c.fill();
     c.setLineWidth(7 * u);
-    rgb(c, const C3(0.62, 0.1, 0.18));
+    rgb(c, lk.accent);
     c.moveTo(hx - 11 * u, shy + 2 * u);
     c.lineTo(hx + 9 * u, shy + 22 * u);
     c.stroke();
     c.setLineWidth(1.4 * u);
-    rgb(c, const C3(0.85, 0.65, 0.2));
+    rgb(c, lk.accent2);
     c.moveTo(hx - 13 * u, shy + 5 * u);
     c.lineTo(hx + 7 * u, shy + 25 * u);
     c.stroke();
     tw = 10 * u;
-  } else if (who == 'murugan') {
-    rgb(c, const C3(0.97, 0.97, 0.95));
+  } else if (body == 'murugan') {
+    rgb(c, lk.bottom);
     c.moveTo(hx - 13 * u, shy + 27 * u);
     c.lineTo(hx + 13 * u, shy + 27 * u);
     c.lineTo(hx + 12 * u, y - 2 * u);
     c.lineTo(hx - 12 * u, y - 2 * u);
     c.closePath();
-    fillStroke(c, const C3(0.95, 0.95, 0.92), lw: lw);
-    c.setSource(shadeGrad(hx - 14 * u, shy, hx + 14 * u, shy, const C3(0.99, 0.99, 0.97), 0.85));
+    fillStroke(c, lk.bottom, lw: lw);
+    c.setSource(shadeGrad(hx - 14 * u, shy, hx + 14 * u, shy, lk.top, 0.85));
     c.moveTo(hx - 12 * u, shy);
     c.curveTo(hx - 4 * u, shy - 1.5 * u, hx + 4 * u, shy - 1.5 * u, hx + 12 * u, shy);
     c.curveTo(hx + 15 * u, shy + 8 * u, hx + 15 * u, shy + 20 * u, hx + 14 * u, shy + 28 * u);
@@ -411,7 +464,7 @@ void person(Cx c, String who, double x, double y, double h,
       c.fill();
     }
     c.setLineWidth(5 * u);
-    rgb(c, const C3(0.95, 0.5, 0.1));
+    rgb(c, lk.accent);
     c.moveTo(hx + 8 * u, shy - 1 * u);
     c.curveTo(hx + 14 * u, shy + 6 * u, hx + 15 * u, shy + 16 * u, hx + 14 * u, shy + 24 * u);
     c.stroke();
@@ -423,19 +476,13 @@ void person(Cx c, String who, double x, double y, double h,
     final sx = hx + s * tw * 0.95, sy = shy + 3 * u;
     final ang = a[s] ?? (walk == 0 ? 0.15 : 0.15 + _sin(ph + (s == 1 ? pi : 0)) * 0.5);
     final ex = sx + s * _sin(ang) * 20 * u, ey = sy + _cos(ang) * 20 * u;
-    final sleeve = who == 'malli'
-        ? const C3(0.93, 0.68, 0.12)
-        : who == 'bala'
-            ? const C3(0.25, 0.62, 0.3)
-            : who == 'grandma'
-                ? const C3(0.62, 0.1, 0.18)
-                : const C3(0.97, 0.97, 0.95);
+    final sleeve = lk.sleeve;
     final mx = sx + (ex - sx) * 0.5 + s * 1.2 * u, my = sy + (ey - sy) * 0.5;
-    taper(c, sx, sy, mx, my, 6.2 * u * chub, 5 * u, skin);
-    taper(c, mx, my, ex, ey, 5 * u, 4 * u, skin);
+    taper(c, sx, sy, mx, my, 6.2 * u * chub, 5 * u, lk.skin);
+    taper(c, mx, my, ex, ey, 5 * u, 4 * u, lk.skin);
     taper(c, sx, sy, sx + (ex - sx) * 0.4, sy + (ey - sy) * 0.4, 8 * u * chub, 6.5 * u * chub, sleeve);
-    hand(c, ex, ey + 1 * u, 3 * u, -s * ang * 0.5);
-    if (who == 'grandma' && s == 1 && stick) {
+    hand(c, ex, ey + 1 * u, 3 * u, -s * ang * 0.5, lk.skin);
+    if (lk.stick && s == 1 && stick) {
       c.setLineWidth(2.4 * u);
       rgb(c, const C3(0.45, 0.28, 0.12));
       c.moveTo(ex, ey - 6 * u);
@@ -445,21 +492,21 @@ void person(Cx c, String who, double x, double y, double h,
   }
   if (seedr != 0) seed(c, hx + 3 * u, shy + 11 * u, seedr * u, t);
   // ---- head
-  c.setSource(shadeGrad(hx - r, hy - r, hx + r, hy + r, skin, 0.82));
+  c.setSource(shadeGrad(hx - r, hy - r, hx + r, hy + r, lk.skin, 0.82));
   ell(c, hx, hy, r, r * 1.05);
   c.fillPreserve();
   rgb(c, ink);
   c.setLineWidth(lw);
   c.stroke();
-  rgb(c, skin);
+  rgb(c, lk.skin);
   ell(c, hx - r * 0.98, hy + r * 0.1, r * 0.17, r * 0.24);
   c.fill();
   ell(c, hx + r * 0.98, hy + r * 0.1, r * 0.17, r * 0.24);
   c.fill();
-  if (!back) face(c, hx, hy, r, mouth, blink, expr, t, look);
-  // ---- front hair / accessories
-  if (back && who == 'malli') {
-    rgb(c, hair);
+  if (!back) face(c, hx, hy, r, mouth, blink, expr, t, look, lk.skinD);
+  // ---- front lk.hair / accessories
+  if (back && body == 'malli') {
+    rgb(c, lk.hair);
     ell(c, hx, hy - r * 0.05, r * 1.04, r * 1.08);
     c.fill();
     c.setLineWidth(r * 0.04);
@@ -469,29 +516,31 @@ void person(Cx c, String who, double x, double y, double h,
     c.stroke();
     for (final s_ in const [-1, 1]) {
       c.setLineWidth(r * 0.34);
-      rgb(c, hair);
+      rgb(c, lk.hair);
       c.setLineCap(ui.StrokeCap.round);
       final sw = _sin(t * 3 + s_) * u;
       c.moveTo(hx + s_ * r * 0.3, hy + r * 0.6);
       c.curveTo(hx + s_ * r * 0.35, hy + r * 1.4, hx + s_ * r * 0.3 + sw, hy + r * 2.2,
           hx + s_ * r * 0.32 + sw, hy + r * 2.8);
       c.stroke();
-      rgb(c, const C3(1, 0.85, 0.1));
+      rgb(c, lk.accent2);
       ell(c, hx + s_ * r * 0.32 + sw, hy + r * 2.85, r * 0.2, r * 0.13);
       c.fill();
     }
-  } else if (who == 'malli') {
-    rgb(c, hair);
+  } else if (body == 'malli') {
+    rgb(c, lk.hair);
     c.moveTo(hx - r * 1.02, hy + r * 0.05);
     c.curveTo(hx - r * 1.1, hy - r * 1.25, hx + r * 1.1, hy - r * 1.25, hx + r * 1.02, hy + r * 0.05);
     c.curveTo(hx + r * 0.8, hy - r * 0.6, hx + r * 0.15, hy - r * 0.75, hx, hy - r * 0.72);
     c.curveTo(hx - r * 0.15, hy - r * 0.75, hx - r * 0.8, hy - r * 0.6, hx - r * 1.02, hy + r * 0.05);
     c.fill();
-    rgb(c, const C3(0.8, 0.1, 0.15));
-    ell(c, hx, hy - r * 0.38, r * 0.06, r * 0.06);
-    c.fill();
-  } else if (who == 'bala') {
-    rgb(c, hair);
+    if (lk.bindi) {
+      rgb(c, const C3(0.8, 0.1, 0.15));
+      ell(c, hx, hy - r * 0.38, r * 0.06, r * 0.06);
+      c.fill();
+    }
+  } else if (body == 'bala') {
+    rgb(c, lk.hair);
     c.moveTo(hx - r * 1.0, hy - r * 0.1);
     for (var k = 0; k < 9; k++) {
       final ang = pi + k * pi / 8;
@@ -501,43 +550,49 @@ void person(Cx c, String who, double x, double y, double h,
     c.lineTo(hx + r * 1.0, hy - r * 0.1);
     c.curveTo(hx + r * 0.5, hy - r * 0.55, hx - r * 0.5, hy - r * 0.55, hx - r * 1.0, hy - r * 0.1);
     c.fill();
-    c.setLineWidth(r * 0.07);
-    rgb(c, const C3(0.15, 0.12, 0.1));
-    for (final s in const [-1, 1]) {
-      ell(c, hx + s * r * 0.42, hy + r * 0.02, r * 0.3, r * 0.3);
+    if (lk.glasses) {
+      c.setLineWidth(r * 0.07);
+      rgb(c, lk.glassCol);
+      for (final s in const [-1, 1]) {
+        ell(c, hx + s * r * 0.42, hy + r * 0.02, r * 0.3, r * 0.3);
+        c.stroke();
+      }
+      c.moveTo(hx - r * 0.12, hy);
+      c.lineTo(hx + r * 0.12, hy);
       c.stroke();
     }
-    c.moveTo(hx - r * 0.12, hy);
-    c.lineTo(hx + r * 0.12, hy);
-    c.stroke();
-  } else if (who == 'grandma') {
-    rgb(c, const C3(0.92, 0.92, 0.9));
+  } else if (body == 'grandma') {
+    rgb(c, lk.hair);
     c.moveTo(hx - r * 1.02, hy);
     c.curveTo(hx - r * 1.05, hy - r * 1.2, hx + r * 1.05, hy - r * 1.2, hx + r * 1.02, hy);
     c.curveTo(hx + r * 0.7, hy - r * 0.65, hx - r * 0.7, hy - r * 0.65, hx - r * 1.02, hy);
     c.fill();
-    c.setLineWidth(r * 0.06);
-    rgb(c, const C3(0.75, 0.75, 0.78));
-    for (final s in const [-1, 1]) {
-      ell(c, hx + s * r * 0.42, hy + r * 0.02, r * 0.3, r * 0.28);
+    if (lk.glasses) {
+      c.setLineWidth(r * 0.06);
+      rgb(c, lk.glassCol);
+      for (final s in const [-1, 1]) {
+        ell(c, hx + s * r * 0.42, hy + r * 0.02, r * 0.3, r * 0.28);
+        c.stroke();
+      }
+      c.moveTo(hx - r * 0.12, hy);
+      c.lineTo(hx + r * 0.12, hy);
       c.stroke();
     }
-    c.moveTo(hx - r * 0.12, hy);
-    c.lineTo(hx + r * 0.12, hy);
-    c.stroke();
     c.setLineWidth(r * 0.03);
-    rgb(c, skinD);
+    rgb(c, lk.skinD);
     c.moveTo(hx - r * 0.75, hy + r * 0.3);
     c.lineTo(hx - r * 0.62, hy + r * 0.42);
     c.stroke();
     c.moveTo(hx + r * 0.75, hy + r * 0.3);
     c.lineTo(hx + r * 0.62, hy + r * 0.42);
     c.stroke();
-    rgb(c, const C3(0.8, 0.1, 0.15));
-    ell(c, hx, hy - r * 0.38, r * 0.06, r * 0.06);
-    c.fill();
-  } else if (who == 'murugan') {
-    rgb(c, const C3(0.15, 0.13, 0.12));
+    if (lk.bindi) {
+      rgb(c, const C3(0.8, 0.1, 0.15));
+      ell(c, hx, hy - r * 0.38, r * 0.06, r * 0.06);
+      c.fill();
+    }
+  } else if (body == 'murugan') {
+    rgb(c, lk.hair);
     for (final s in const [-1, 1]) {
       ell(c, hx + s * r * 0.9, hy - r * 0.25, r * 0.25, r * 0.42);
       c.fill();
@@ -545,18 +600,20 @@ void person(Cx c, String who, double x, double y, double h,
     rgb(c, const C3(1, 1, 1), 0.25);
     ell(c, hx - r * 0.3, hy - r * 0.65, r * 0.3, r * 0.15);
     c.fill();
-    // moustache
-    rgb(c, const C3(0.06, 0.05, 0.05));
-    final my = hy + r * 0.42;
-    for (final s in const [-1, 1]) {
-      c.moveTo(hx, my);
-      c.curveTo(hx + s * r * 0.3, my - r * 0.12, hx + s * r * 0.6, my - r * 0.05, hx + s * r * 0.62,
-          my + r * 0.02);
-      c.curveTo(hx + s * r * 0.72, my - r * 0.18, hx + s * r * 0.8, my - r * 0.1, hx + s * r * 0.72,
-          my + r * 0.06);
-      c.curveTo(hx + s * r * 0.5, my + r * 0.12, hx + s * r * 0.2, my + r * 0.08, hx, my + r * 0.05);
-      c.closePath();
-      c.fill();
+    if (lk.moustache) {
+      // moustache
+      rgb(c, const C3(0.06, 0.05, 0.05));
+      final my = hy + r * 0.42;
+      for (final s in const [-1, 1]) {
+        c.moveTo(hx, my);
+        c.curveTo(hx + s * r * 0.3, my - r * 0.12, hx + s * r * 0.6, my - r * 0.05, hx + s * r * 0.62,
+            my + r * 0.02);
+        c.curveTo(hx + s * r * 0.72, my - r * 0.18, hx + s * r * 0.8, my - r * 0.1, hx + s * r * 0.72,
+            my + r * 0.06);
+        c.curveTo(hx + s * r * 0.5, my + r * 0.12, hx + s * r * 0.2, my + r * 0.08, hx, my + r * 0.05);
+        c.closePath();
+        c.fill();
+      }
     }
   }
   c.restore();
@@ -670,7 +727,10 @@ void personSide(Cx c, String who, double x, double y, double h,
     double blink = 0,
     String expr = 'smile',
     double seedr = 0,
-    double dirn = 1}) {
+    double dirn = 1,
+    CharLook? charLook}) {
+  final lk = charLook ?? CharLook.preset(who);
+  final body = lk.body;
   final u = h / 100, lw = u * 0.7, ph = phase * 2 * pi;
   c.save();
   c.translate(x, 0);
@@ -680,13 +740,13 @@ void personSide(Cx c, String who, double x, double y, double h,
   final bob = _sin(ph).abs() * (run ? 3 : 1.5) * u;
   final lean = run ? 0.12 : 0.03;
   final hip0 = x, hip1 = y - 36 * u - bob + (run ? 2 * u : 0);
-  final chub = who == 'bala' ? 1.25 : 1.0;
-  final top = cloth[who]!.$1, bot = cloth[who]!.$2;
+  final chub = body == 'bala' ? 1.25 : 1.0;
+  final top = lk.sideCloth.$1, bot = lk.sideCloth.$2;
   void leg(double phi, bool near) {
     final th = A * _sin(phi), kn = K * math.max(0, _cos(phi)) + 0.08;
     final kx = hip0 + _sin(th) * 18 * u, ky = hip1 + _cos(th) * 18 * u;
     final sa = th - kn, ax = kx + _sin(sa) * 17 * u, ay = ky + _cos(sa) * 17 * u;
-    const k = skin;
+    final k = lk.skin;
     final o = 1.4 * u;
     taper(c, hip0, hip1, kx, ky, 7.5 * u * chub + o, 6 * u + o, ink);
     taper(c, kx, ky, ax, ay, 6 * u + o, 4.6 * u + o, ink);
@@ -705,9 +765,9 @@ void personSide(Cx c, String who, double x, double y, double h,
     c.setLineWidth(0.7 * u);
     c.stroke();
     c.restore();
-    if (who == 'malli' && near) {
+    if (body == 'malli' && near) {
       c.setLineWidth(1.2 * u);
-      rgb(c, const C3(0.95, 0.75, 0.25));
+      rgb(c, lk.jewel);
       ell(c, ax, ay - 2.5 * u, 3 * u, 1 * u);
       c.stroke();
     }
@@ -719,7 +779,7 @@ void personSide(Cx c, String who, double x, double y, double h,
     final ex = sx + _sin(a) * 12 * u, ey = sy + _cos(a) * 12 * u;
     final fa = a + (!run ? 0.35 : 1.3);
     final hx_ = ex + _sin(fa) * 11 * u, hy_ = ey + _cos(fa) * 11 * u;
-    const k = skin;
+    final k = lk.skin;
     final o = 1.3 * u;
     taper(c, sx, sy, ex, ey, 5.5 * u * chub + o, 4.6 * u + o, ink);
     taper(c, ex, ey, hx_, hy_, 4.6 * u + o, 3.8 * u + o, ink);
@@ -730,17 +790,17 @@ void personSide(Cx c, String who, double x, double y, double h,
   }
 
   armF(ph + pi, false);
-  if (who == 'malli') {
+  if (body == 'malli') {
     // braid behind
     final hx = hip0 + lean * 30 * u + 3 * u, hy = hip1 - 41 * u;
     c.setLineWidth(4.5 * u);
-    rgb(c, hair);
+    rgb(c, lk.hair);
     c.setLineCap(ui.StrokeCap.round);
     final sw = _sin(ph) * 2 * u;
     c.moveTo(hx - 8 * u, hy - 4 * u);
     c.curveTo(hx - 14 * u, hy + 8 * u, hx - 15 * u - sw, hy + 20 * u, hx - 16 * u - sw, hy + 30 * u);
     c.stroke();
-    rgb(c, const C3(1, 0.85, 0.1));
+    rgb(c, lk.accent2);
     ell(c, hx - 16 * u - sw, hy + 31 * u, 2.6 * u, 1.7 * u);
     c.fill();
   }
@@ -748,7 +808,7 @@ void personSide(Cx c, String who, double x, double y, double h,
   leg(ph, true);
   // torso (side)
   final tx = hip0 + lean * 14 * u, ty = hip1;
-  if (who == 'malli') {
+  if (body == 'malli') {
     c.moveTo(tx - 6 * u, ty - 26 * u);
     c.curveTo(tx + 2 * u, ty - 28 * u, tx + 8 * u, ty - 24 * u, tx + 8 * u, ty - 12 * u);
     c.lineTo(tx + 7 * u, ty - 6 * u);
@@ -764,7 +824,7 @@ void personSide(Cx c, String who, double x, double y, double h,
     c.curveTo(tx - 12 * u, ty + 2 * u, tx - 9 * u, ty - 4 * u, tx - 7 * u, ty - 8 * u);
     c.closePath();
     fillStroke(c, bot, lw: lw);
-    rgb(c, const C3(0.75, 0.2, 0.15));
+    rgb(c, lk.accent);
     c.moveTo(tx - 13 * u + sw, ty + 8 * u);
     c.curveTo(tx - 8 * u, ty + 10 * u, tx + 5 * u, ty + 10 * u, tx + 15 * u + sw, ty + 8 * u);
     c.setLineWidth(1.6 * u);
@@ -778,8 +838,8 @@ void personSide(Cx c, String who, double x, double y, double h,
     c.curveTo(tx - w * 1.05, ty - 8 * u, tx - w * 1.05, ty - 20 * u, tx - w * 0.8, ty - 26 * u);
     c.closePath();
     fillStroke(c, top, lw: lw);
-    if (who == 'bala') {
-      rgb(c, const C3(0.85, 0.95, 0.8));
+    if (body == 'bala') {
+      rgb(c, lk.accent);
       for (var k = 0; k < 4; k++) {
         c.rectangle(tx - w, ty - 22 * u + k * 5.5 * u, w * 2, 1.6 * u);
         c.fill();
@@ -796,9 +856,9 @@ void personSide(Cx c, String who, double x, double y, double h,
   armF(ph, true);
   // head (profile)
   final hx = tx + 3 * u + lean * 10 * u, hy = ty - 40 * u;
-  final r = 13.5 * u * (who == 'bala' ? 1.05 : 1);
-  taper(c, tx + 1 * u, ty - 27 * u, hx, hy + r * 0.6, 6 * u, 5.5 * u, skin);
-  c.setSource(shadeGrad(hx - r, hy, hx + r, hy, skin, 0.85));
+  final r = 13.5 * u * (body == 'bala' ? 1.05 : 1);
+  taper(c, tx + 1 * u, ty - 27 * u, hx, hy + r * 0.6, 6 * u, 5.5 * u, lk.skin);
+  c.setSource(shadeGrad(hx - r, hy, hx + r, hy, lk.skin, 0.85));
   c.moveTo(hx - r * 0.95, hy);
   c.curveTo(hx - r * 1.0, hy - r * 1.2, hx + r * 0.9, hy - r * 1.25, hx + r * 0.95, hy - r * 0.25);
   c.curveTo(hx + r * 1.18, hy + r * 0.05, hx + r * 1.12, hy + r * 0.2, hx + r * 0.98, hy + r * 0.28);
@@ -810,7 +870,7 @@ void personSide(Cx c, String who, double x, double y, double h,
   rgb(c, ink);
   c.setLineWidth(lw);
   c.stroke();
-  rgb(c, skinD);
+  rgb(c, lk.skinD);
   ell(c, hx - r * 0.12, hy + r * 0.12, r * 0.16, r * 0.24);
   c.fill();
   final ex = hx + r * 0.52, ey = hy - r * 0.02;
@@ -844,18 +904,18 @@ void personSide(Cx c, String who, double x, double y, double h,
   c.moveTo(hx + r * 0.72, hy + r * 0.55);
   c.curveTo(hx + r * 0.8, hy + r * 0.62, hx + r * 0.88, hy + r * 0.6, hx + r * 0.92, hy + r * 0.55);
   c.stroke();
-  if (who == 'malli') {
-    rgb(c, hair);
+  if (body == 'malli') {
+    rgb(c, lk.hair);
     c.moveTo(hx - r * 0.98, hy + r * 0.35);
     c.curveTo(hx - r * 1.1, hy - r * 1.3, hx + r * 0.95, hy - r * 1.35, hx + r * 0.9, hy - r * 0.45);
     c.curveTo(hx + r * 0.5, hy - r * 0.72, hx, hy - r * 0.6, hx - r * 0.35, hy - r * 0.15);
     c.curveTo(hx - r * 0.5, hy + r * 0.15, hx - r * 0.7, hy + r * 0.35, hx - r * 0.98, hy + r * 0.35);
     c.fill();
-    rgb(c, const C3(1, 0.85, 0.1));
+    rgb(c, lk.accent2);
     ell(c, hx - r * 0.85, hy + r * 0.25, r * 0.14, r * 0.1);
     c.fill();
-  } else if (who == 'bala') {
-    rgb(c, hair);
+  } else if (body == 'bala') {
+    rgb(c, lk.hair);
     c.moveTo(hx - r, hy + r * 0.1);
     for (var k = 0; k < 7; k++) {
       final ang = pi * 0.95 + k * pi / 7;
@@ -866,7 +926,7 @@ void personSide(Cx c, String who, double x, double y, double h,
     c.curveTo(hx + r * 0.2, hy - r * 0.5, hx - r * 0.3, hy - r * 0.2, hx - r, hy + r * 0.1);
     c.fill();
     c.setLineWidth(r * 0.07);
-    rgb(c, const C3(0.15, 0.12, 0.1));
+    rgb(c, lk.glassCol);
     ell(c, ex + r * 0.02, ey, r * 0.24, r * 0.24);
     c.stroke();
     c.moveTo(ex - r * 0.22, ey);
@@ -883,9 +943,11 @@ void personSit(Cx c, String who, double x, double y, double h,
     double blink = 0,
     String expr = 'smile',
     Look look = (0, 0),
-    Map<int, double>? arm}) {
+    Map<int, double>? arm,
+    CharLook? charLook}) {
+  final lk = charLook ?? CharLook.preset(who);
   final u = h / 100;
-  final bot = cloth[who]!.$2;
+  final bot = lk.sideCloth.$2;
   rgb(c, const C3(0, 0, 0), 0.25);
   ell(c, x, y, 24 * u, 4 * u);
   c.fill();
@@ -900,7 +962,7 @@ void personSit(Cx c, String who, double x, double y, double h,
   c.moveTo(x - 22 * u, y - 3 * u);
   c.curveTo(x - 10 * u, y, x + 10 * u, y, x + 22 * u, y - 3 * u);
   c.stroke();
-  rgb(c, skinD);
+  rgb(c, lk.skinD);
   ell(c, x - 14 * u, y - 3 * u, 4 * u, 2 * u);
   c.fill();
   ell(c, x + 14 * u, y - 3 * u, 4 * u, 2 * u);
@@ -910,20 +972,21 @@ void personSit(Cx c, String who, double x, double y, double h,
   c.rectangle(x - 200 * u, y - 200 * u, 400 * u, 186 * u);
   c.clip();
   person(c, who, x, y + 27 * u, h,
-      t: t, mouth: mouth, blink: blink, expr: expr, look: look, arm: arm, stick: false);
+      t: t, mouth: mouth, blink: blink, expr: expr, look: look, arm: arm, stick: false, charLook: lk);
   c.restore();
 }
 
 /// Seen from behind (facing into the picture). arms 0..1 raise.
-void personBack(Cx c, String who, double x, double y, double h, {double t = 0, double arms = 0.0}) {
+void personBack(Cx c, String who, double x, double y, double h, {double t = 0, double arms = 0.0, CharLook? charLook}) {
+  final lk = charLook ?? CharLook.preset(who);
   final u = h / 100;
-  final top = cloth[who]!.$1, bot = cloth[who]!.$2;
+  final top = lk.sideCloth.$1, bot = lk.sideCloth.$2;
   final hx = x, hy = y - 77 * u, r = 14 * u;
   for (final s in const [-1, 1]) {
     final sx = hx + s * 9.5 * u, sy = y - 59 * u, a = 0.15 + arms * 2.3;
     final ex = sx + s * _sin(a) * 20 * u, ey = sy + _cos(a) * 20 * u;
-    taper(c, sx, sy, ex, ey, 6 * u, 4.5 * u, skin);
-    hand(c, ex, ey, 3 * u, arms > 0.5 ? pi : 0);
+    taper(c, sx, sy, ex, ey, 6 * u, 4.5 * u, lk.skin);
+    hand(c, ex, ey, 3 * u, arms > 0.5 ? pi : 0, lk.skin);
     taper(c, sx, sy, sx + (ex - sx) * 0.4, sy + (ey - sy) * 0.4, 8 * u, 6.5 * u, top);
   }
   final shy = y - 62 * u;
@@ -942,12 +1005,12 @@ void personBack(Cx c, String who, double x, double y, double h, {double t = 0, d
   c.curveTo(hx - 17 * u, hem - 4 * u, hx - 13 * u, shy + 20 * u, hx - 10 * u, shy + 12 * u);
   c.closePath();
   fillStroke(c, bot, lw: 0.7 * u);
-  rgb(c, skin);
+  rgb(c, lk.skin);
   ell(c, hx - r * 0.98, hy + r * 0.1, r * 0.17, r * 0.24);
   c.fill();
   ell(c, hx + r * 0.98, hy + r * 0.1, r * 0.17, r * 0.24);
   c.fill();
-  rgb(c, hair);
+  rgb(c, lk.hair);
   ell(c, hx, hy, r, r * 1.05);
   c.fill();
   c.setLineWidth(r * 0.04);
@@ -958,12 +1021,12 @@ void personBack(Cx c, String who, double x, double y, double h, {double t = 0, d
   for (final s in const [-1, 1]) {
     final bx = hx + s * r * 0.45;
     c.setLineWidth(r * 0.32);
-    rgb(c, hair);
+    rgb(c, lk.hair);
     c.setLineCap(ui.StrokeCap.round);
     c.moveTo(bx, hy + r * 0.5);
     c.curveTo(bx + s * r * 0.1, hy + r * 1.4, bx, hy + r * 2.2, bx + s * r * 0.05, hy + r * 2.9);
     c.stroke();
-    rgb(c, const C3(1, 0.85, 0.1));
+    rgb(c, lk.accent2);
     ell(c, bx + s * r * 0.05, hy + r * 2.95, r * 0.2, r * 0.13);
     c.fill();
   }

@@ -264,6 +264,16 @@ class Kaggle {
     );
   }
 
+  /// Golden Seed voices: Kokoro on Kaggle's CPU (no GPU hours). [job]:
+  /// {lines: [{id, text, voice, speed, lang}]}. Returns "username/slug".
+  Future<String> startGoldenVoices(Map<String, dynamic> job) => _push(
+        asset: 'assets/golden/golden_voices.ipynb',
+        slug: 'golden-seed-voices',
+        title: 'Golden Seed Voices',
+        job: job,
+        gpu: false,
+      );
+
   /// Pushes the script-writer notebook (an open LLM on Kaggle's GPU).
   Future<String> startScriptWriter(String pid,
       {required String system, required String user, required String language}) {
@@ -281,6 +291,7 @@ class Kaggle {
     required String title,
     required Map<String, dynamic> job,
     List<String> kernelSources = const [],
+    bool gpu = true,
   }) async {
     final jobB64 = base64Encode(utf8.encode(jsonEncode(job)));
     final nb = Map<String, dynamic>.from(jsonDecode(await rootBundle.loadString(asset)) as Map);
@@ -308,7 +319,7 @@ class Kaggle {
       'language': 'python',
       'kernelType': 'notebook',
       'isPrivate': true,
-      'enableGpu': true,
+      'enableGpu': gpu,
       'enableInternet': true,
       'datasetDataSources': <String>[],
       'competitionDataSources': <String>[],

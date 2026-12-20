@@ -43,6 +43,7 @@ flutter:
     # (made by the APK build with Kokoro; audio is never stored in the repo).
     - assets/golden/ep1/vo1/
     - assets/golden/ep1/vo2/
+    - assets/golden/golden_voices.ipynb
   fonts:
     # Golden Seed subtitles (English, and Tamil as the fallback).
     - family: GoldenSub

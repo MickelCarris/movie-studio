@@ -8,6 +8,7 @@ import 'dart:ui' as ui;
 
 import 'audio.dart';
 import 'bgs.dart';
+import 'cast.dart';
 import 'encoder.dart';
 import 'episode.dart';
 import 'scenes.dart';
@@ -67,12 +68,12 @@ void drawSubtitle(ui.Canvas cv, String txt) {
 }
 
 /// Draws frame [t] (seconds into the film) as RGBA bytes.
-Future<Uint8List> renderFrame(Timeline tl, double t, PlaceImages pl, {bool subtitles = true}) async {
+Future<Uint8List> renderFrame(Timeline tl, double t, PlaceImages pl, {bool subtitles = true, CastBook? cast}) async {
   final rec = ui.PictureRecorder();
   final cv = ui.Canvas(rec, const ui.Rect.fromLTWH(0, 0, 1280, 720));
   final s = t < tl.total ? tl.at(t) : tl.shots.last;
   final lt = t - s.t0;
-  paintScene(cv, s, lt, pl);
+  paintScene(cv, s, lt, pl, cast);
   if (lt < 0.12 && !identical(s, tl.shots.first)) {
     final k = 0.55 + 0.45 * lt / 0.12;
     cv.drawRect(const ui.Rect.fromLTWH(0, 0, 1280, 720),
@@ -186,7 +187,7 @@ class FilmMaker {
           }
           say('Drawing the film', 0.08 + 0.84 * done, 'Frame $fi of $total${eta == null ? '' : ' · $eta'}');
         }
-        final bytes = await renderFrame(tl, fi / fps, pl, subtitles: subtitles);
+        final bytes = await renderFrame(tl, fi / fps, pl, subtitles: subtitles, cast: ep.cast);
         if (pending != null) await pending;
         pending = writer.add(bytes);
       }

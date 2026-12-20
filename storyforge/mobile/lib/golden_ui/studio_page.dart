@@ -16,8 +16,10 @@ import '../golden/ep1.dart';
 import '../golden/episode.dart';
 import '../golden/film_maker.dart';
 import '../golden/scenes.dart';
+import 'characters_page.dart';
 import 'device_guard.dart';
 import 'ffkit_runner.dart';
+import 'voice_maker.dart';
 
 class GoldenSettings {
   double maxTemp = 40;
@@ -78,6 +80,7 @@ class _GoldenStudioPageState extends State<GoldenStudioPage> {
   GoldenSettings? _set;
   List<File> _films = [];
   FilmMaker? _maker;
+  VoiceMaker? _voiceMaker;
   FilmProgress? _progress;
   String? _paused;
   String? _error;
@@ -124,7 +127,7 @@ class _GoldenStudioPageState extends State<GoldenStudioPage> {
     if (mounted) setState(() => _films = list);
   }
 
-  Future<void> _make(Episode ep, String voiceFolder, String fileName) async {
+  Future<void> _make(Episode ep, String voiceFolder, String fileName, {bool kaggleVoices = false}) async {
     final set = _set!;
     setState(() {
       _error = null;
@@ -147,8 +150,20 @@ class _GoldenStudioPageState extends State<GoldenStudioPage> {
       cancelled: () => cancelled,
     );
     await DeviceGuard.keepAwake(true);
+    VoiceMaker? vm;
     try {
-      final voices = await _testVoices(ep, voiceFolder);
+      final Map<String, Wav> voices;
+      if (kaggleVoices) {
+        vm = VoiceMaker();
+        _voiceMaker = vm;
+        final cast = await CastStore.load();
+        ep = Episode(ep.title, ep.shots, ep.sound, cast: cast);
+        voices = await vm.makeOnKaggle(englishLines(ep), onProgress: (m) {
+          if (mounted) setState(() => _progress = FilmProgress('Making the voices', 0.0, m));
+        });
+      } else {
+        voices = await _testVoices(ep, voiceFolder);
+      }
       final out = '${(await _filmsDir()).path}/$fileName';
       final f = await maker.make(ep, voices, out,
           subtitles: set.subtitles,
@@ -160,10 +175,13 @@ class _GoldenStudioPageState extends State<GoldenStudioPage> {
     } on FilmCancelled {
       cancelled = true;
       if (mounted) setState(() => _error = 'Stopped. Nothing was saved.');
+    } on StateError catch (e) {
+      if (mounted) setState(() => _error = e.message == 'Stopped.' ? 'Stopped. Nothing was saved.' : e.message);
     } catch (e) {
       if (mounted) setState(() => _error = 'Could not make the film:\n$e');
     } finally {
       cancelled = true;
+      _voiceMaker = null;
       maker.dispose();
       await DeviceGuard.keepAwake(false);
       try {
@@ -191,7 +209,10 @@ class _GoldenStudioPageState extends State<GoldenStudioPage> {
         ],
       ),
     );
-    if (ok == true) _maker?.cancel();
+    if (ok == true) {
+      _voiceMaker?.cancel();
+      _maker?.cancel();
+    }
   }
 
   /// Draws a few frames of Episode 1 right away, so the look can be checked.
@@ -263,7 +284,13 @@ class _GoldenStudioPageState extends State<GoldenStudioPage> {
   Widget build(BuildContext context) {
     final set = _set;
     return Scaffold(
-      appBar: AppBar(title: const Text('Make without Kaggle')),
+      appBar: AppBar(title: const Text('Make without Kaggle'), actions: [
+        IconButton(
+          icon: const Icon(Icons.people_alt_outlined),
+          tooltip: 'Characters',
+          onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CharactersPage())),
+        ),
+      ]),
       body: set == null
           ? const Center(child: CircularProgressIndicator())
           : ListView(padding: const EdgeInsets.all(12), children: [
@@ -326,6 +353,15 @@ class _GoldenStudioPageState extends State<GoldenStudioPage> {
                             : () => _make(ep1Part2, ep1VoiceAssets['part2']!, 'The Golden Seed - Episode 1 Part 2.mp4'),
                         icon: const Icon(Icons.movie_creation_outlined),
                         label: const Text('Make Part 2'),
+                      ),
+                      OutlinedButton.icon(
+                        onPressed: _busy
+                            ? null
+                            : () => _make(ep1Part1, ep1VoiceAssets['part1']!,
+                                'The Golden Seed - Episode 1 Part 1 (Kaggle voices).mp4',
+                                kaggleVoices: true),
+                        icon: const Icon(Icons.record_voice_over),
+                        label: const Text('Part 1 with fresh Kaggle voices'),
                       ),
                       TextButton.icon(
                         onPressed: _busy || _previewing ? null : _preview,
