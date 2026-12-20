@@ -373,13 +373,55 @@ void paintPlace(Cx c, String name) {
       c.rectangle(80, 250, 360, 16);
       c.fill();
       _jars(c);
+    case 'bedroom_day':
+      // Malli's room in the morning: warm walls, sky in the window, a sunbeam.
+      _lin(c, 0, 720, [(0, const C3(0.78, 0.65, 0.48)), (1, const C3(0.62, 0.5, 0.35))]);
+      c.paint();
+      rgb(c, const C3(0.5, 0.38, 0.26));
+      c.rectangle(0, 580, 1280, 140);
+      c.fill();
+      _lin(c, 140, 440, [(0, const C3(0.5, 0.72, 0.98)), (1, const C3(0.82, 0.92, 1))]);
+      c.rectangle(460, 140, 360, 300);
+      c.fill();
+      glow(c, 560, 200, 140, const C3(1, 0.97, 0.8), 0.8);
+      rgb(c, const C3(1, 1, 1), 0.85);
+      for (final (x, y, w) in const [(700.0, 230.0, 60.0), (745.0, 222.0, 45.0), (640.0, 300.0, 50.0)]) {
+        ell(c, x, y, w, w * 0.4);
+        c.fill();
+      }
+      rgb(c, const C3(0.42, 0.28, 0.16));
+      c.setLineWidth(18);
+      c.rectangle(460, 140, 360, 300);
+      c.stroke();
+      c.setLineWidth(10);
+      c.moveTo(640, 140);
+      c.lineTo(640, 440);
+      c.stroke();
+      rgb(c, const C3(0.45, 0.31, 0.19));
+      c.rectangle(440, 440, 400, 26);
+      c.fill();
+      for (var k = 0; k < 4; k++) {
+        final g = LinearGradient(640, 300, 800, 720)
+          ..stopRgba(0, 1, 0.95, 0.8, 0.2)
+          ..stopRgba(1, 1, 0.95, 0.8, 0);
+        c.setSource(g);
+        c.moveTo(480.0 + k * 80, 440);
+        c.lineTo(540.0 + k * 80, 440);
+        c.lineTo(700.0 + k * 120, 720);
+        c.lineTo(600.0 + k * 120, 720);
+        c.closePath();
+        c.fill();
+      }
+      rgb(c, const C3(0.7, 0.42, 0.35));
+      c.rectangle(80, 560, 380, 40);
+      c.fill();
     default:
       throw ArgumentError('Unknown place: $name');
   }
 }
 
 const placeNames = [
-  'forest', 'village_night', 'lane', 'kitchen', 'bedroom', 'square', 'square_eve', 'kitchen_day'
+  'forest', 'village_night', 'lane', 'kitchen', 'bedroom', 'square', 'square_eve', 'kitchen_day', 'bedroom_day'
 ];
 
 /// Cache of painted places (sharp and blurred), as GPU images.

@@ -67,13 +67,33 @@ void drawSubtitle(ui.Canvas cv, String txt) {
   }
 }
 
+const _sepia = <double>[
+  0.36, 0.62, 0.15, 0, 18, //
+  0.30, 0.55, 0.13, 0, 10,
+  0.22, 0.42, 0.10, 0, 0,
+  0, 0, 0, 1, 0,
+];
+
 /// Draws frame [t] (seconds into the film) as RGBA bytes.
 Future<Uint8List> renderFrame(Timeline tl, double t, PlaceImages pl, {bool subtitles = true, CastBook? cast}) async {
   final rec = ui.PictureRecorder();
   final cv = ui.Canvas(rec, const ui.Rect.fromLTWH(0, 0, 1280, 720));
   final s = t < tl.total ? tl.at(t) : tl.shots.last;
   final lt = t - s.t0;
+  final old = s.flag('old');
+  if (old) {
+    // Flashback: faded old-photo colours.
+    cv.saveLayer(const ui.Rect.fromLTWH(0, 0, 1280, 720), ui.Paint()..colorFilter = const ui.ColorFilter.matrix(_sepia));
+  }
   paintScene(cv, s, lt, pl, cast);
+  if (old) {
+    cv.restore();
+    cv.drawRect(
+        const ui.Rect.fromLTWH(0, 0, 1280, 720),
+        ui.Paint()
+          ..shader = ui.Gradient.radial(const ui.Offset(640, 360), 760,
+              const [ui.Color(0x00000000), ui.Color(0x99301808)], const [0.55, 1.0]));
+  }
   if (lt < 0.12 && !identical(s, tl.shots.first)) {
     final k = 0.55 + 0.45 * lt / 0.12;
     cv.drawRect(const ui.Rect.fromLTWH(0, 0, 1280, 720),
