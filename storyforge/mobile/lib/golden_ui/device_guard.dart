@@ -52,6 +52,33 @@ class DeviceGuard {
     } catch (_) {}
   }
 
+  /// Starts the background helper (ongoing notification + phone stays awake).
+  static Future<void> workStart(String text) async {
+    try {
+      await _ch.invokeMethod('workStart', {'title': 'Golden Seed', 'text': text});
+    } catch (_) {}
+  }
+
+  static DateTime _lastUpdate = DateTime(2000);
+  static Future<void> workUpdate(String text, double? fraction) async {
+    final now = DateTime.now();
+    if (now.difference(_lastUpdate).inMilliseconds < 2000) return;
+    _lastUpdate = now;
+    try {
+      await _ch.invokeMethod('workUpdate', {
+        'title': 'Golden Seed',
+        'text': text,
+        'progress': fraction == null ? -1 : (fraction * 100).round().clamp(0, 100),
+      });
+    } catch (_) {}
+  }
+
+  static Future<void> workStop() async {
+    try {
+      await _ch.invokeMethod('workStop');
+    } catch (_) {}
+  }
+
   String? _reason(DeviceStatus s, {required bool resuming}) {
     // Resume only after cooling 3 °C below the limit, so it doesn't flicker.
     final limit = resuming ? maxTemp - 3 : maxTemp;

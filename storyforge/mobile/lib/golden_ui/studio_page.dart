@@ -150,6 +150,7 @@ class _GoldenStudioPageState extends State<GoldenStudioPage> {
       cancelled: () => cancelled,
     );
     await DeviceGuard.keepAwake(true);
+    await DeviceGuard.workStart('Making your film…');
     VoiceMaker? vm;
     try {
       final Map<String, Wav> voices;
@@ -159,6 +160,7 @@ class _GoldenStudioPageState extends State<GoldenStudioPage> {
         final cast = await CastStore.load();
         ep = Episode(ep.title, ep.shots, ep.sound, cast: cast);
         voices = await vm.makeOnKaggle(englishLines(ep), onProgress: (m) {
+          DeviceGuard.workUpdate('Voices: $m', null);
           if (mounted) setState(() => _progress = FilmProgress('Making the voices', 0.0, m));
         });
       } else {
@@ -169,6 +171,7 @@ class _GoldenStudioPageState extends State<GoldenStudioPage> {
           subtitles: set.subtitles,
           guard: guard.check,
           onProgress: (p) {
+            DeviceGuard.workUpdate('${p.stage} ${(p.fraction * 100).round()}%', p.fraction);
             if (mounted) setState(() => _progress = p);
           });
       if (mounted) setState(() => _justMade = f);
@@ -184,6 +187,7 @@ class _GoldenStudioPageState extends State<GoldenStudioPage> {
       _voiceMaker = null;
       maker.dispose();
       await DeviceGuard.keepAwake(false);
+      await DeviceGuard.workStop();
       try {
         if (await work.exists()) await work.delete(recursive: true);
       } catch (_) {}
@@ -337,7 +341,8 @@ class _GoldenStudioPageState extends State<GoldenStudioPage> {
                     Text('Test film: Episode 1', style: Theme.of(context).textTheme.titleMedium),
                     const SizedBox(height: 6),
                     const Text('Remakes the approved Episode 1 (English voices) here on the phone, '
-                        'to check the quality before we make new episodes. Keep the app open while it works.'),
+                        'to check the quality before we make new episodes. You can switch to other apps: '
+                        'a notification shows the progress.'),
                     const SizedBox(height: 12),
                     Wrap(spacing: 8, runSpacing: 8, children: [
                       FilledButton.icon(

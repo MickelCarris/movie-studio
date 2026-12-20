@@ -67,17 +67,37 @@ class VoiceMaker {
     }
     if (missing.isNotEmpty) {
       final kaggle = await Kaggle.fromSettings();
-      onProgress?.call('Sending ${missing.length} lines to Kaggle (CPU, no GPU hours)…');
-      final ref = await kaggle.startGoldenVoices({
-        'lines': [
-          for (final l in missing.values)
-            {'id': l.key, 'text': l.text, 'voice': l.voice, 'speed': l.speed, 'lang': l.lang}
-        ]
-      });
-      final sw = Stopwatch()..start();
-      // A run of the same notebook can still show the previous run's result
-      // for a moment: wait until Kaggle reports this run as queued/running.
+      // A job sent earlier (the app was closed or stopped while Kaggle worked)
+      // that covers these lines is picked up again instead of sent twice.
+      final jobFile = File('${dir.path}/kaggle_job.json');
+      String? ref;
       var seenRunning = false;
+      try {
+        if (await jobFile.exists()) {
+          final j = jsonDecode(await jobFile.readAsString()) as Map;
+          final keys = ((j['keys'] as List?) ?? const []).cast<String>().toSet();
+          final age = DateTime.now().millisecondsSinceEpoch - ((j['at'] as num?) ?? 0).toInt();
+          if (keys.containsAll(missing.keys) && age < 6 * 3600 * 1000) {
+            ref = j['ref'] as String?;
+            seenRunning = true; // it is our own run: a finished status is real
+            onProgress?.call('Picking up the voices Kaggle is already making…');
+          }
+        }
+      } catch (_) {}
+      if (ref == null) {
+        onProgress?.call('Sending ${missing.length} lines to Kaggle (CPU, no GPU hours)…');
+        ref = await kaggle.startGoldenVoices({
+          'lines': [
+            for (final l in missing.values)
+              {'id': l.key, 'text': l.text, 'voice': l.voice, 'speed': l.speed, 'lang': l.lang}
+          ]
+        });
+        await jobFile.writeAsString(jsonEncode(
+            {'ref': ref, 'keys': missing.keys.toList(), 'at': DateTime.now().millisecondsSinceEpoch}));
+      }
+      final sw = Stopwatch()..start();
+      // A new run of the same notebook can still show the previous run's
+      // result for a moment: wait until Kaggle reports it queued/running.
       while (true) {
         if (_cancel) throw StateError('Stopped.');
         await Future<void>.delayed(const Duration(seconds: 15));
@@ -93,6 +113,9 @@ class VoiceMaker {
         if (!seenRunning && sw.elapsed.inSeconds < 90) continue;
         if (st.state == 'complete') break;
         if (st.state == 'error' || st.state == 'cancelled') {
+          try {
+            await jobFile.delete();
+          } catch (_) {}
           throw StateError('Kaggle could not make the voices.\n${st.failureMessage ?? ''}');
         }
         if (sw.elapsed.inMinutes > 40) throw StateError('Kaggle took too long. Try again later.');
@@ -114,6 +137,10 @@ class VoiceMaker {
         await Future<void>.delayed(const Duration(seconds: 15));
       }
       final still = missing.values.where((l) => !fileFor(l).existsSync()).length;
+      // Done (or not recoverable from this run): the next tap starts fresh.
+      try {
+        await jobFile.delete();
+      } catch (_) {}
       if (still > 0) {
         throw StateError('Only ${missing.length - still} of ${missing.length} voice lines arrived from Kaggle. '
             'Tap the button again: finished lines are kept.');

@@ -3,6 +3,7 @@ package com.storyforge.storyforge_ai
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageManager
 import android.os.BatteryManager
 import android.os.Build
 import android.os.PowerManager
@@ -50,6 +51,33 @@ class MainActivity : FlutterActivity() {
                             if (on) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                             else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                         }
+                        result.success(null)
+                    }
+                    "workStart" -> {
+                        try {
+                            if (Build.VERSION.SDK_INT >= 33 &&
+                                checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED) {
+                                requestPermissions(arrayOf("android.permission.POST_NOTIFICATIONS"), 4208)
+                            }
+                            val i = Intent(this, GoldenWorkService::class.java)
+                                .putExtra("title", call.argument<String>("title") ?: "Golden Seed")
+                                .putExtra("text", call.argument<String>("text") ?: "Making your film…")
+                            if (Build.VERSION.SDK_INT >= 26) startForegroundService(i) else startService(i)
+                            result.success(true)
+                        } catch (e: Exception) {
+                            result.success(false)
+                        }
+                    }
+                    "workUpdate" -> {
+                        GoldenWorkService.instance?.update(
+                            call.argument<String>("title") ?: "Golden Seed",
+                            call.argument<String>("text") ?: "",
+                            call.argument<Int>("progress") ?: -1
+                        )
+                        result.success(null)
+                    }
+                    "workStop" -> {
+                        try { stopService(Intent(this, GoldenWorkService::class.java)) } catch (e: Exception) {}
                         result.success(null)
                     }
                     else -> result.notImplemented()
