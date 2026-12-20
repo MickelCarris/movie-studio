@@ -104,7 +104,7 @@ class GeminiVoiceMaker {
   String? _model;
 
   /// Returns shot id -> voice for every talking shot of [ep] (already in Tamil).
-  Future<Map<String, Wav>> make(Episode ep, {void Function(String)? onProgress}) async {
+  Future<Map<String, Wav>> make(Episode ep, {Map<String, String> how = const {}, void Function(String)? onProgress}) async {
     final key = (this.key ?? (await AppSettings.load()).geminiKey ?? '').trim();
     if (key.isEmpty) throw GeminiVoiceError('Add your Gemini key in Settings first (it is free).');
     final cache = cacheDir ?? await _dir('voice_cache_ta');
@@ -115,7 +115,9 @@ class GeminiVoiceMaker {
       if (_cancel) throw StateError('Stopped.');
       final ch = ep.cast.byName(sh.speaker);
       if (ch == null) throw GeminiVoiceError('"${sh.speaker}" (shot ${sh.id}) is not in the cast yet.');
-      final style = ch.taStyle.isEmpty ? 'natural and expressive' : ch.taStyle;
+      final base = ch.taStyle.isEmpty ? 'natural and expressive' : ch.taStyle;
+      final style = "$base, speaking natural everyday Chennai Tamil like in today's Tamil films"
+          "${how[sh.id] != null ? ', ${how[sh.id]}' : ''}";
       final f = File('${cache.path}/${stableHash('gemini-ta|${ch.taVoice}|$style|${sh.line}')}.wav');
       if (!await f.exists()) {
         onProgress?.call('Tamil voice ${done + 1} of ${talk.length} (${sh.speaker})');
@@ -141,8 +143,8 @@ class GeminiVoiceMaker {
               'role': 'user',
               'parts': [
                 newStyle
-                    ? {'text': text, 'speech_metadata': {'style': 'Spoken Tamil, $style'}}
-                    : {'text': 'Say this in Tamil like a $style: $text'}
+                    ? {'text': text, 'speech_metadata': {'style': style}}
+                    : {'text': 'Read this Tamil line aloud as $style: $text'}
               ]
             }
           ],
