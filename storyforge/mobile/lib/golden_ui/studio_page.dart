@@ -132,7 +132,7 @@ class _GoldenStudioPageState extends State<GoldenStudioPage> {
   }
 
   Future<void> _make(Episode ep, String voiceFolder, String fileName,
-      {bool kaggleVoices = false, bool tamil = false, bool ownCast = false, Map<String, String>? tamilScript}) async {
+      {bool kaggleVoices = false, bool tamil = false, bool ownCast = false, Map<String, String>? tamilScript, Map<String, String> tamilHow = const {}}) async {
     final set = _set!;
     setState(() {
       _error = null;
@@ -167,7 +167,7 @@ class _GoldenStudioPageState extends State<GoldenStudioPage> {
           if (mounted) setState(() => _progress = FilmProgress('Making the Tamil voices', 0.0, m));
         }
         ep = await tamilEpisode(ep, given: tamilScript, onProgress: say);
-        voices = await gm.make(ep, onProgress: say);
+        voices = await gm.make(ep, how: tamilHow, onProgress: say);
       } else if (kaggleVoices) {
         vm = VoiceMaker();
         _voiceMaker = vm;
@@ -224,7 +224,7 @@ class _GoldenStudioPageState extends State<GoldenStudioPage> {
     final cast = await CastStore.load();
     final ep = part == 1 ? ep2Part1(cast) : ep2Part2(cast);
     final name = 'The Golden Seed - Episode 2 Part $part${tamil ? ' (Tamil)' : ''}.mp4';
-    await _make(ep, '', name, kaggleVoices: !tamil, tamil: tamil, ownCast: true, tamilScript: ep2Tamil);
+    await _make(ep, '', name, kaggleVoices: !tamil, tamil: tamil, ownCast: true, tamilScript: ep2Tamil, tamilHow: ep2TamilHow);
   }
 
   Future<void> _stop() async {
