@@ -70,8 +70,9 @@ const _p1 = <Shot>[
   Shot('e06', 'tree_eye', dur: 5.2),
   // SCENE 2 - Morning. Malli's bedroom.
   Shot('e07', 'wake', dur: 3.6, ex: {'who': 'Malli', 'place': 'bedroom_day'}),
-  Shot('e08', 'window_peek', dur: 2.4, ex: {'who': 'Bala', 'munch': 1, 'place': 'bedroom_day'}),
-  Shot('e09', 'window_peek', speaker: 'Bala', line: 'Malli! I remembered my favourite snack! Banana chips! I wrote it on my hand.', ex: {'who': 'Bala', 'place': 'bedroom_day'}),
+  Shot('e08', 'window_peek', dur: 2.6, ex: {'who': 'Bala', 'munch': 1, 'place': 'bedroom_day'}),
+  Shot('e09', 'window_peek', speaker: 'Bala', line: 'Malli! I remembered my favourite snack! Banana chips! I wrote it on my hand.', ex: {'who': 'Bala', 'place': 'bedroom_day', 'showhand': 1}),
+  Shot('e09b', 'palm_cu', dur: 2.4, ex: {'who': 'Bala', 'text': 'BANANNA', 'place': 'bedroom_day'}),
   Shot('e10', 'cu', speaker: 'Malli', line: 'Bala... that says "bananna".', ex: {'bg': 'bedroom_day', 'expr': 'smile'}),
   Shot('e11', 'window_peek', speaker: 'Bala', line: 'The leaves can take my memory. Not my spelling.', ex: {'who': 'Bala', 'place': 'bedroom_day'}),
   Shot('e12', 'mat_empty', dur: 3.4),
@@ -183,7 +184,8 @@ final _s1 = <Map<String, Object>>[
   _at('e04', 0, 'hum', 0.7, d: 'd', args: {'f': 42}),
   _at('e06', 0.6, 'creak', 1.0, d: 1.6), _at('e06', 0.8, 'rumble', 0.9, d: 3.0),
   // scene 2
-  _at('e08', 0.1, 'whoosh', 0.3, d: 0.5), for (var k = 0; k < 8; k++) _at('e08', 0.6 + k * 0.22, 'click', 0.35),
+  _at('e08', 0.1, 'whoosh', 0.3, d: 0.5), for (final b in const [1.0, 1.6, 2.2]) _at('e08', b, 'crunch', 0.6),
+  _at('e09b', 0.1, 'whoosh', 0.25, d: 0.4),
   _at('e12', 0, 'sparkle', 0.5, d: 2.4), _at('e12', 0, 'shimmer', 0.4, d: 3.4),
   // scene 3
   _at('e14', 0, 'rustle', 0.9, d: 3.4),

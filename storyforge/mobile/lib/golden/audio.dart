@@ -550,6 +550,26 @@ class Sfx {
     return norm(h, 0.6);
   }
 
+  /// One crisp bite of a chip: a burst of tiny dry cracks.
+  Float64List crunch() {
+    final n = _n(0.2);
+    final x = Float64List(n);
+    for (var k = 0; k < 16; k++) {
+      final m = _n(R.uniform(0.004, 0.012));
+      final o = _n(0.13 * math.pow(R.random(), 1.6).toDouble());
+      final g = bp(R.noise(m), 1800, 7000);
+      final amp = R.uniform(0.4, 1.0) * (1 - o / n);
+      for (var i = 0; i < m && o + i < n; i++) {
+        x[o + i] += g[i] * amp * math.exp(-i / (0.003 * sr));
+      }
+    }
+    final body = lp(R.noise(_n(0.05)), 900);
+    for (var i = 0; i < body.length; i++) {
+      x[i] += body[i] * 0.5 * math.exp(-i / (0.015 * sr));
+    }
+    return norm(x, 0.6);
+  }
+
   Float64List thud() {
     final n = _n(0.25);
     final l = lp(R.noise(n), 400);
@@ -849,6 +869,8 @@ class Sfx {
         return click();
       case 'thud':
         return thud();
+      case 'crunch':
+        return crunch();
       case 'creak':
         return creak(d);
       case 'chimes':
@@ -883,6 +905,6 @@ class Sfx {
 
 const soundNames = {
   'jingle', 'step', 'scrape', 'flap', 'hum', 'shimmer', 'drip', 'ripple_wash', 'crickets',
-  'birds', 'wind', 'crackle', 'bubbles', 'click', 'thud', 'creak', 'chimes', 'rustle',
+  'birds', 'wind', 'crackle', 'bubbles', 'click', 'thud', 'crunch', 'creak', 'chimes', 'rustle',
   'whoosh', 'sparkle', 'rumble', 'drone', 'cluster', 'glass', 'pulse', 'riser', 'hit', 'musicbox',
 };
