@@ -23,6 +23,7 @@ import 'core/project_store.dart';
 import 'core/screenplay.dart';
 import 'core/script_writer.dart';
 import 'core/voice.dart';
+import 'golden_ui/studio_page.dart';
 import 'recover_page.dart';
 import 'script_page.dart';
 import 'settings_page.dart';
@@ -35,13 +36,37 @@ class StoryForgeApp extends StatelessWidget {
   const StoryForgeApp({super.key});
   @override
   Widget build(BuildContext context) => MaterialApp(
-        title: 'StoryForge AI',
+        title: 'Golden Seed',
         theme: ThemeData(
           colorSchemeSeed: const Color(0xFF6C3CE1),
           useMaterial3: true,
           brightness: Brightness.dark,
         ),
-        home: const HomePage(),
+        home: const RootTabs(),
+      );
+}
+
+/// Two tabs: the Kaggle films (unchanged) and Golden Seed films made on the
+/// phone without Kaggle.
+class RootTabs extends StatefulWidget {
+  const RootTabs({super.key});
+  @override
+  State<RootTabs> createState() => _RootTabsState();
+}
+
+class _RootTabsState extends State<RootTabs> {
+  int _tab = 0;
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        body: IndexedStack(index: _tab, children: const [HomePage(), GoldenStudioPage()]),
+        bottomNavigationBar: NavigationBar(
+          selectedIndex: _tab,
+          onDestinationSelected: (i) => setState(() => _tab = i),
+          destinations: const [
+            NavigationDestination(icon: Icon(Icons.cloud_outlined), label: 'With Kaggle'),
+            NavigationDestination(icon: Icon(Icons.phone_android), label: 'Without Kaggle'),
+          ],
+        ),
       );
 }
 
@@ -170,7 +195,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(
-          title: const Text('StoryForge AI 🎬'),
+          title: const Text('Golden Seed 🎬'),
           actions: [
             IconButton(
               icon: const Icon(Icons.cloud_download_outlined),

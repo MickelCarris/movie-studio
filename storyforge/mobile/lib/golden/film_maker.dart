@@ -1,0 +1,235 @@
+// Makes the finished film on the phone: draws every frame, mixes the sound,
+// and joins them with FFmpeg. No Kaggle, no GPU hours, no internet.
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+
+import 'audio.dart';
+import 'bgs.dart';
+import 'encoder.dart';
+import 'episode.dart';
+import 'scenes.dart';
+
+const subtitleFont = 'GoldenSub';
+
+class FilmProgress {
+  final String stage;
+  final double fraction; // 0..1 of the whole job
+  final String? detail;
+  const FilmProgress(this.stage, this.fraction, [this.detail]);
+}
+
+class FilmCancelled implements Exception {
+  @override
+  String toString() => 'Stopped.';
+}
+
+List<String> wrapWords(String txt, [int n = 44]) {
+  final lines = <String>[''];
+  for (final w in txt.split(RegExp(r'\s+')).where((w) => w.isNotEmpty)) {
+    if (lines.last.length + w.length + 1 > n && lines.last.isNotEmpty) {
+      lines.add(w);
+    } else {
+      lines[lines.length - 1] = '${lines.last} $w'.trim();
+    }
+  }
+  return lines;
+}
+
+void drawSubtitle(ui.Canvas cv, String txt) {
+  final lines = wrapWords(txt);
+  for (var i = 0; i < lines.length; i++) {
+    ui.Paragraph para(ui.Paint fg) {
+      final b = ui.ParagraphBuilder(ui.ParagraphStyle(textAlign: ui.TextAlign.center, maxLines: 1))
+        ..pushStyle(ui.TextStyle(
+            fontFamily: subtitleFont,
+            fontFamilyFallback: const ['GoldenSubTa'],
+            fontSize: 34,
+            fontWeight: ui.FontWeight.bold,
+            foreground: fg))
+        ..addText(lines[i]);
+      return b.build()..layout(const ui.ParagraphConstraints(width: 1280));
+    }
+
+    final stroke = para(ui.Paint()
+      ..style = ui.PaintingStyle.stroke
+      ..strokeWidth = 6
+      ..strokeJoin = ui.StrokeJoin.round
+      ..color = const ui.Color.fromARGB(217, 0, 0, 0));
+    final fill = para(ui.Paint()..color = const ui.Color(0xFFFFFFFF));
+    final baseline = 720 - 40 - (lines.length - 1 - i) * 44.0;
+    final top = baseline - fill.alphabeticBaseline;
+    cv.drawParagraph(stroke, ui.Offset(0, top));
+    cv.drawParagraph(fill, ui.Offset(0, top));
+  }
+}
+
+/// Draws frame [t] (seconds into the film) as RGBA bytes.
+Future<Uint8List> renderFrame(Timeline tl, double t, PlaceImages pl, {bool subtitles = true}) async {
+  final rec = ui.PictureRecorder();
+  final cv = ui.Canvas(rec, const ui.Rect.fromLTWH(0, 0, 1280, 720));
+  final s = t < tl.total ? tl.at(t) : tl.shots.last;
+  final lt = t - s.t0;
+  paintScene(cv, s, lt, pl);
+  if (lt < 0.12 && !identical(s, tl.shots.first)) {
+    final k = 0.55 + 0.45 * lt / 0.12;
+    cv.drawRect(const ui.Rect.fromLTWH(0, 0, 1280, 720),
+        ui.Paint()..color = ui.Color.fromRGBO(0, 0, 0, (1 - k).clamp(0.0, 1.0)));
+  }
+  final env = s.env;
+  if (subtitles && s.shot.talks && env != null) {
+    final vd = env.length / fps;
+    if (s.lead - 0.05 <= lt && lt <= s.lead + vd + 0.25) drawSubtitle(cv, s.shot.line!);
+  }
+  final pic = rec.endRecording();
+  final img = await pic.toImage(1280, 720);
+  final bd = await img.toByteData(format: ui.ImageByteFormat.rawRgba);
+  img.dispose();
+  pic.dispose();
+  if (bd == null) throw StateError('Could not read the drawn frame');
+  return bd.buffer.asUint8List(bd.offsetInBytes, bd.lengthInBytes);
+}
+
+Future<PlaceImages> loadPlaces(Places places, Iterable<Shot> shots) async {
+  final need = <(String, bool)>{for (final s in shots) ...placesFor(s)};
+  final m = <String, ui.Image>{};
+  for (final (name, blur) in need) {
+    m['$name|$blur'] = await places.get(name, blur: blur);
+  }
+  return PlaceImages(m);
+}
+
+Map<String, double>? _parseLoudnorm(String log) {
+  final i = log.lastIndexOf('{');
+  final j = log.lastIndexOf('}');
+  if (i < 0 || j < i) return null;
+  try {
+    final m = jsonDecode(log.substring(i, j + 1)) as Map<String, dynamic>;
+    double? g(String k) => double.tryParse('${m[k]}');
+    final v = {
+      'i': g('input_i'),
+      'tp': g('input_tp'),
+      'lra': g('input_lra'),
+      'thresh': g('input_thresh'),
+      'offset': g('target_offset'),
+    };
+    if (v.values.any((x) => x == null || x.isInfinite || x.isNaN)) return null;
+    return v.map((k, x) => MapEntry(k, x!));
+  } catch (_) {
+    return null;
+  }
+}
+
+class FilmMaker {
+  final FfRunner ff;
+  final Directory work;
+  final int? threads;
+  final Places places = Places();
+  bool _cancel = false;
+  VideoWriter? _writer;
+
+  FilmMaker(this.ff, this.work, {this.threads});
+
+  void cancel() {
+    _cancel = true;
+    _writer?.abort();
+  }
+
+  void _check() {
+    if (_cancel) throw FilmCancelled();
+  }
+
+  /// Makes [ep] into [outPath]. [guard] is awaited every second of video
+  /// (it waits while the phone is too hot or the battery is low).
+  Future<File> make(Episode ep, Map<String, Wav> voices, String outPath,
+      {void Function(FilmProgress)? onProgress,
+      Future<void> Function()? guard,
+      bool subtitles = true}) async {
+    void say(String s, double f, [String? d]) => onProgress?.call(FilmProgress(s, f, d));
+    final problems = ep.check();
+    if (problems.isNotEmpty) throw StateError(problems.join('\n'));
+    await work.create(recursive: true);
+    say('Planning the shots', 0.0);
+    final tl = planTimeline(ep.shots, voices);
+    _check();
+
+    say('Mixing voices and sound effects', 0.02);
+    final mix = mixEpisode(ep, tl, voices);
+    final mixPath = '${work.path}/mix.wav';
+    await File(mixPath).writeAsBytes(wavBytes(mix, sr), flush: true);
+    _check();
+
+    say('Painting the places', 0.06);
+    final pl = await loadPlaces(places, ep.shots);
+    _check();
+
+    final videoPath = '${work.path}/video_only.mp4';
+    final total = (tl.total * fps).round();
+    final writer = VideoWriter(ff, videoPath, threads: threads);
+    _writer = writer;
+    await writer.start();
+    final sw = Stopwatch()..start();
+    try {
+      Future<void>? pending;
+      for (var fi = 0; fi < total; fi++) {
+        _check();
+        if (fi % fps == 0) {
+          if (guard != null) await guard();
+          _check();
+          final done = fi / total;
+          String? eta;
+          if (fi > 0) {
+            final left = sw.elapsedMilliseconds / fi * (total - fi) / 1000;
+            eta = '${(left / 60).floor()} min ${(left % 60).round()} s left';
+          }
+          say('Drawing the film', 0.08 + 0.84 * done, 'Frame $fi of $total${eta == null ? '' : ' · $eta'}');
+        }
+        final bytes = await renderFrame(tl, fi / fps, pl, subtitles: subtitles);
+        if (pending != null) await pending;
+        pending = writer.add(bytes);
+      }
+      if (pending != null) await pending;
+      await writer.finish();
+    } catch (e) {
+      await writer.abort();
+      if (_cancel) throw FilmCancelled();
+      rethrow;
+    } finally {
+      _writer = null;
+    }
+    _check();
+
+    say('Joining picture and sound', 0.93);
+    final measure = await ff.run(['-hide_banner', '-nostats', '-v', 'info', '-i', mixPath,
+      '-af', 'loudnorm=I=-16:TP=-1.5:LRA=11:print_format=json', '-f', 'null', '-']);
+    final ln = measure.ok ? _parseLoudnorm(measure.log) : null;
+    final af = ln == null
+        ? 'loudnorm=I=-16:TP=-1.5:LRA=11'
+        : 'loudnorm=I=-16:TP=-1.5:LRA=11:measured_I=${ln['i']}:measured_TP=${ln['tp']}'
+            ':measured_LRA=${ln['lra']}:measured_thresh=${ln['thresh']}:offset=${ln['offset']}:linear=true';
+    final tmpOut = '${work.path}/final_tmp.mp4';
+    final r = await ff.run(['-y', '-v', 'error', '-i', videoPath, '-i', mixPath,
+      '-map', '0:v:0', '-map', '1:a:0', '-c:v', 'copy', '-af', af,
+      '-c:a', 'aac', '-b:a', '192k', '-ar', '48000', '-shortest', '-movflags', '+faststart', tmpOut]);
+    if (!r.ok || !File(tmpOut).existsSync()) {
+      throw EncodeError('Could not join picture and sound:\n${tailOf(r.log)}');
+    }
+    final out = File(outPath);
+    await out.parent.create(recursive: true);
+    if (out.existsSync()) await out.delete();
+    final f = await File(tmpOut).rename(outPath).catchError((_) async {
+      await File(tmpOut).copy(outPath);
+      await File(tmpOut).delete();
+      return File(outPath);
+    });
+    try {
+      await File(videoPath).delete();
+    } catch (_) {}
+    say('Done', 1.0, 'Made in ${(sw.elapsed.inSeconds / 60).toStringAsFixed(1)} min');
+    return f;
+  }
+
+  void dispose() => places.dispose();
+}

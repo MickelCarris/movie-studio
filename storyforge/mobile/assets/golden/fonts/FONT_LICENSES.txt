@@ -1,0 +1,9 @@
+Fonts bundled for Golden Seed subtitles
+
+DejaVuSans-Bold.ttf - DejaVu Fonts (Bitstream Vera Fonts copyright (c) 2003 by
+Bitstream, Inc.; DejaVu changes are in the public domain). Free to use, copy,
+embed and redistribute under the Bitstream Vera Fonts licence.
+https://dejavu-fonts.github.io/License.html
+
+MuktaMalar-Bold.ttf - Mukta Malar, copyright Ek Type. SIL Open Font License 1.1.
+https://scripts.sil.org/OFL
