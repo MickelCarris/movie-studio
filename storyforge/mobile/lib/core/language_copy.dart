@@ -192,3 +192,16 @@ Future<String> copyInLanguage(String pid, String dst, {void Function(String)? on
   return nid;
 }
 
+
+/// Translates [lines] with Gemini (the key from the app settings), in
+/// batches of up to 30. Throws [CopyError] with the reason when it can't.
+Future<List<String>> translateLinesWithGemini(List<String> lines, String dst) async {
+  final out = <String>[];
+  for (var i = 0; i < lines.length; i += 30) {
+    final part = lines.sublist(i, i + 30 > lines.length ? lines.length : i + 30);
+    final t = await _geminiTranslate(part, dst);
+    if (t == null) throw CopyError('Add your Gemini key in Settings first (it is free).');
+    out.addAll(t);
+  }
+  return out;
+}

@@ -13,6 +13,7 @@ import 'package:share_plus/share_plus.dart';
 import '../golden/audio.dart';
 import '../golden/bgs.dart';
 import '../golden/ep1.dart';
+import '../golden/ep2.dart';
 import '../golden/episode.dart';
 import '../golden/film_maker.dart';
 import '../golden/scenes.dart';
@@ -20,6 +21,7 @@ import 'characters_page.dart';
 import 'device_guard.dart';
 import 'episodes_page.dart';
 import 'ffkit_runner.dart';
+import 'gemini_voices.dart';
 import 'voice_maker.dart';
 
 class GoldenSettings {
@@ -82,6 +84,7 @@ class _GoldenStudioPageState extends State<GoldenStudioPage> {
   List<File> _films = [];
   FilmMaker? _maker;
   VoiceMaker? _voiceMaker;
+  GeminiVoiceMaker? _geminiMaker;
   FilmProgress? _progress;
   String? _paused;
   String? _error;
@@ -128,7 +131,8 @@ class _GoldenStudioPageState extends State<GoldenStudioPage> {
     if (mounted) setState(() => _films = list);
   }
 
-  Future<void> _make(Episode ep, String voiceFolder, String fileName, {bool kaggleVoices = false}) async {
+  Future<void> _make(Episode ep, String voiceFolder, String fileName,
+      {bool kaggleVoices = false, bool tamil = false, bool ownCast = false}) async {
     final set = _set!;
     setState(() {
       _error = null;
@@ -155,11 +159,22 @@ class _GoldenStudioPageState extends State<GoldenStudioPage> {
     VoiceMaker? vm;
     try {
       final Map<String, Wav> voices;
-      if (kaggleVoices) {
+      if (tamil) {
+        final gm = GeminiVoiceMaker();
+        _geminiMaker = gm;
+        void say(String m) {
+          DeviceGuard.workUpdate(m, null);
+          if (mounted) setState(() => _progress = FilmProgress('Making the Tamil voices', 0.0, m));
+        }
+        ep = await tamilEpisode(ep, onProgress: say);
+        voices = await gm.make(ep, onProgress: say);
+      } else if (kaggleVoices) {
         vm = VoiceMaker();
         _voiceMaker = vm;
-        final cast = await CastStore.load();
-        ep = Episode(ep.title, ep.shots, ep.sound, cast: cast);
+        if (!ownCast) {
+          final cast = await CastStore.load();
+          ep = Episode(ep.title, ep.shots, ep.sound, cast: cast);
+        }
         voices = await vm.makeOnKaggle(englishLines(ep), onProgress: (m) {
           DeviceGuard.workUpdate('Voices: $m', null);
           if (mounted) setState(() => _progress = FilmProgress('Making the voices', 0.0, m));
@@ -176,6 +191,8 @@ class _GoldenStudioPageState extends State<GoldenStudioPage> {
             if (mounted) setState(() => _progress = p);
           });
       if (mounted) setState(() => _justMade = f);
+    } on GeminiVoiceError catch (e) {
+      if (mounted) setState(() => _error = e.message);
     } on FilmCancelled {
       cancelled = true;
       if (mounted) setState(() => _error = 'Stopped. Nothing was saved.');
@@ -186,6 +203,7 @@ class _GoldenStudioPageState extends State<GoldenStudioPage> {
     } finally {
       cancelled = true;
       _voiceMaker = null;
+      _geminiMaker = null;
       maker.dispose();
       await DeviceGuard.keepAwake(false);
       await DeviceGuard.workStop();
@@ -202,6 +220,13 @@ class _GoldenStudioPageState extends State<GoldenStudioPage> {
     }
   }
 
+  Future<void> _makeEp2(int part, {required bool tamil}) async {
+    final cast = await CastStore.load();
+    final ep = part == 1 ? ep2Part1(cast) : ep2Part2(cast);
+    final name = 'The Golden Seed - Episode 2 Part $part${tamil ? ' (Tamil)' : ''}.mp4';
+    await _make(ep, '', name, kaggleVoices: !tamil, tamil: tamil, ownCast: true);
+  }
+
   Future<void> _stop() async {
     final ok = await showDialog<bool>(
       context: context,
@@ -216,6 +241,7 @@ class _GoldenStudioPageState extends State<GoldenStudioPage> {
     );
     if (ok == true) {
       _voiceMaker?.cancel();
+      _geminiMaker?.cancel();
       _maker?.cancel();
     }
   }
@@ -391,6 +417,33 @@ class _GoldenStudioPageState extends State<GoldenStudioPage> {
                               borderRadius: BorderRadius.circular(8), child: Image.memory(p, gaplessPlayback: true)),
                         ),
                     ],
+                  ]),
+                ),
+              ),
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text('Episode 2: The Deal', style: Theme.of(context).textTheme.titleMedium),
+                    const SizedBox(height: 6),
+                    const Text('English voices come from Kaggle (free, CPU). Tamil: Gemini translates the lines '
+                        'into spoken Tamil and makes the voices with your free Gemini key; finished lines are kept, '
+                        'so if the daily limit runs out, tap again the next day.'),
+                    const SizedBox(height: 12),
+                    Wrap(spacing: 8, runSpacing: 8, children: [
+                      for (final part in const [1, 2])
+                        OutlinedButton.icon(
+                          onPressed: _busy ? null : () => _makeEp2(part, tamil: false),
+                          icon: const Icon(Icons.movie_creation_outlined),
+                          label: Text('Part $part (English)'),
+                        ),
+                      for (final part in const [1, 2])
+                        FilledButton.icon(
+                          onPressed: _busy ? null : () => _makeEp2(part, tamil: true),
+                          icon: const Icon(Icons.translate),
+                          label: Text('Part $part (Tamil)'),
+                        ),
+                    ]),
                   ]),
                 ),
               ),

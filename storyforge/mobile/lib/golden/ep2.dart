@@ -94,7 +94,7 @@ const _p1 = <Shot>[
   Shot('e26', 'kitchen_stir', dur: 3.4, ex: {'day': 1, 'calm': 1}),
   Shot('e27', 'cu', speaker: 'Malli', line: 'Grandma, where were you last night?', ex: {'bg': 'kitchen_day', 'expr': 'worried'}),
   Shot('e28', 'cu', speaker: 'Grandma', line: 'Sleeping, child. Where else?', ex: {'bg': 'kitchen_day', 'expr': 'smile'}),
-  Shot('e29', 'palm_cu', dur: 2.8, ex: {'who': 'Malli'}),
+  Shot('e29', 'sandals_cu', dur: 2.8, ex: {'who': 'Grandma'}),
   Shot('e30', 'cu', speaker: 'Malli', line: "Then why is the tree's dust on your sandals?", ex: {'bg': 'kitchen_day', 'expr': 'surprised'}),
   Shot('e31', 'pot_cu', dur: 2.6),
   Shot('e32', 'cu', speaker: 'Grandma', line: 'Some doors should stay closed, Malli.', ex: {'bg': 'kitchen_day', 'expr': 'worried'}),
