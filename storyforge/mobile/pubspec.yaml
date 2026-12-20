@@ -1,5 +1,5 @@
 name: storyforge_ai
-description: Story → Animated Film, free, runs entirely in the app (no Termux)
+description: Golden Seed - Story to animated film, free, runs entirely in the app
 
 publish_to: 'none'
 version: 1.0.0+1
@@ -41,3 +41,16 @@ flutter:
     - assets/storyforge_film.ipynb
     # Approved character model pictures (name in lower case .jpg), used in every scene.
     - assets/cast/
+    # Golden Seed (Make without Kaggle): Episode 1 voice lines for the test film.
+    - assets/golden/ep1/vo1/
+    - assets/golden/ep1/vo2/
+  fonts:
+    # Golden Seed subtitles (English, and Tamil as the fallback).
+    - family: GoldenSub
+      fonts:
+        - asset: assets/golden/fonts/DejaVuSans-Bold.ttf
+          weight: 700
+    - family: GoldenSubTa
+      fonts:
+        - asset: assets/golden/fonts/MuktaMalar-Bold.ttf
+          weight: 700

@@ -93,3 +93,15 @@ draws, title, glitter).
   (no GPU hours), same voices.
 - Tamil voices: Gemini TTS for now (user's key, batched per character). Not allowed: capturing or
   cloning Gemini voices (Gemini API terms).
+
+## Kokoro details that matter (checked 20 Dec 2026)
+- Model: kokoro-onnx 0.6.1 with model-files-v1.0 (kokoro-v1.0.onnx sha256 7d5df8ec…, voices-v1.0.bin bca610b8…).
+- British voices (bf_emma Grandma, bm_fable Kaakai, bm_george Tree) use lang 'en-gb'; the rest 'en-us'.
+  With this, every Episode 1 line comes out bit-identical (make_test_voices.py).
+
+## Golden Seed app engine (storyforge/mobile/lib/golden)
+- cx.dart = cairo behaviour in Flutter; art/bgs/scenes = line-by-line port of art.py/bgs.py/render.py
+  (Python random reproduced exactly, so the tree and places are identical; stills 41-53 dB PSNR vs Python).
+- audio.dart/episode.dart = sfx.py, score.py, tree_fx, mixer (same filters at 24 kHz).
+- Whole Episode 1 Part 1 made by the engine matches the approved v4 (same length 132.57 s, same frames,
+  loudness pattern 0.975 correlation). Part 2 matches too (92.87 s).

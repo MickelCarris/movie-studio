@@ -1,0 +1,438 @@
+// "Make without Kaggle": Golden Seed films drawn and assembled on the phone,
+// in the approved Episode 1 style. No Kaggle, no GPU hours, no internet.
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:ui' as ui;
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:share_plus/share_plus.dart';
+
+import '../golden/audio.dart';
+import '../golden/bgs.dart';
+import '../golden/ep1.dart';
+import '../golden/episode.dart';
+import '../golden/film_maker.dart';
+import '../golden/scenes.dart';
+import 'device_guard.dart';
+import 'ffkit_runner.dart';
+
+class GoldenSettings {
+  double maxTemp = 40;
+  bool onlyWhileCharging = false;
+  bool subtitles = true;
+
+  static Future<File> _file() async {
+    final d = Directory('${(await getApplicationDocumentsDirectory()).path}/golden');
+    await d.create(recursive: true);
+    return File('${d.path}/settings.json');
+  }
+
+  static Future<GoldenSettings> load() async {
+    final s = GoldenSettings();
+    try {
+      final f = await _file();
+      if (await f.exists()) {
+        final m = jsonDecode(await f.readAsString()) as Map;
+        s.maxTemp = ((m['max_temp'] as num?)?.toDouble() ?? 40).clamp(35.0, 45.0).toDouble();
+        s.onlyWhileCharging = m['only_while_charging'] == true;
+        s.subtitles = m['subtitles'] != false;
+      }
+    } catch (_) {}
+    return s;
+  }
+
+  Future<void> save() async {
+    final f = await _file();
+    await f.writeAsString(jsonEncode(
+        {'max_temp': maxTemp, 'only_while_charging': onlyWhileCharging, 'subtitles': subtitles}));
+  }
+}
+
+Future<Directory> _filmsDir() async {
+  final d = Directory('${(await getApplicationDocumentsDirectory()).path}/golden/films');
+  await d.create(recursive: true);
+  return d;
+}
+
+/// Loads the bundled Episode 1 voice lines for [ep] from the app's assets.
+Future<Map<String, Wav>> _testVoices(Episode ep, String folder) async {
+  final m = <String, Wav>{};
+  for (final s in ep.shots) {
+    if (!s.talks) continue;
+    final b = await rootBundle.load('$folder/${s.id}.wav');
+    m[s.id] = readWav(b.buffer.asUint8List(b.offsetInBytes, b.lengthInBytes));
+  }
+  return m;
+}
+
+class GoldenStudioPage extends StatefulWidget {
+  const GoldenStudioPage({super.key});
+  @override
+  State<GoldenStudioPage> createState() => _GoldenStudioPageState();
+}
+
+class _GoldenStudioPageState extends State<GoldenStudioPage> {
+  GoldenSettings? _set;
+  List<File> _films = [];
+  FilmMaker? _maker;
+  FilmProgress? _progress;
+  String? _paused;
+  String? _error;
+  File? _justMade;
+  DeviceStatus _dev = DeviceStatus.unknown;
+  Timer? _devTimer;
+  List<Uint8List>? _previews;
+  bool _previewing = false;
+
+  bool get _busy => _maker != null;
+
+  @override
+  void initState() {
+    super.initState();
+    _init();
+  }
+
+  Future<void> _init() async {
+    final s = await GoldenSettings.load();
+    await _loadFilms();
+    if (!mounted) return;
+    setState(() => _set = s);
+    _readDevice();
+    _devTimer = Timer.periodic(const Duration(seconds: 15), (_) => _readDevice());
+  }
+
+  @override
+  void dispose() {
+    _devTimer?.cancel();
+    _maker?.cancel();
+    DeviceGuard.keepAwake(false);
+    super.dispose();
+  }
+
+  Future<void> _readDevice() async {
+    final d = await DeviceGuard.status();
+    if (mounted) setState(() => _dev = d);
+  }
+
+  Future<void> _loadFilms() async {
+    final d = await _filmsDir();
+    final list = d.listSync().whereType<File>().where((f) => f.path.endsWith('.mp4')).toList()
+      ..sort((a, b) => b.statSync().modified.compareTo(a.statSync().modified));
+    if (mounted) setState(() => _films = list);
+  }
+
+  Future<void> _make(Episode ep, String voiceFolder, String fileName) async {
+    final set = _set!;
+    setState(() {
+      _error = null;
+      _justMade = null;
+      _paused = null;
+      _progress = const FilmProgress('Getting ready', 0);
+    });
+    final work = Directory('${(await getTemporaryDirectory()).path}/golden_work');
+    if (await work.exists()) await work.delete(recursive: true);
+    // Two encoder threads keep the phone cooler; the drawing is the main work.
+    final maker = FilmMaker(FfKitRunner(), work, threads: 2);
+    setState(() => _maker = maker);
+    var cancelled = false;
+    final guard = DeviceGuard(
+      maxTemp: set.maxTemp,
+      onlyWhileCharging: set.onlyWhileCharging,
+      onPause: (why) {
+        if (mounted) setState(() => _paused = why);
+      },
+      cancelled: () => cancelled,
+    );
+    await DeviceGuard.keepAwake(true);
+    try {
+      final voices = await _testVoices(ep, voiceFolder);
+      final out = '${(await _filmsDir()).path}/$fileName';
+      final f = await maker.make(ep, voices, out,
+          subtitles: set.subtitles,
+          guard: guard.check,
+          onProgress: (p) {
+            if (mounted) setState(() => _progress = p);
+          });
+      if (mounted) setState(() => _justMade = f);
+    } on FilmCancelled {
+      cancelled = true;
+      if (mounted) setState(() => _error = 'Stopped. Nothing was saved.');
+    } catch (e) {
+      if (mounted) setState(() => _error = 'Could not make the film:\n$e');
+    } finally {
+      cancelled = true;
+      maker.dispose();
+      await DeviceGuard.keepAwake(false);
+      try {
+        if (await work.exists()) await work.delete(recursive: true);
+      } catch (_) {}
+      if (mounted) {
+        setState(() {
+          _maker = null;
+          _paused = null;
+        });
+      }
+      await _loadFilms();
+    }
+  }
+
+  Future<void> _stop() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: const Text('Stop making this film?'),
+        content: const Text('The film made so far will be thrown away.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Keep going')),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Stop')),
+        ],
+      ),
+    );
+    if (ok == true) _maker?.cancel();
+  }
+
+  /// Draws a few frames of Episode 1 right away, so the look can be checked.
+  Future<void> _preview() async {
+    setState(() {
+      _previewing = true;
+      _previews = null;
+    });
+    final places = Places();
+    try {
+      final ep = ep1Part1;
+      final tl = planTimeline(ep.shots, await _testVoices(ep, ep1VoiceAssets['part1']!));
+      final ids = ['s06', 's09', 's17', 's32'];
+      final pl = await loadPlaces(places, ep.shots.where((s) => ids.contains(s.id)));
+      final out = <Uint8List>[];
+      for (final id in ids) {
+        final s = tl.byId(id);
+        final rec = ui.PictureRecorder();
+        final cv = Canvas(rec, const Rect.fromLTWH(0, 0, 1280, 720));
+        paintScene(cv, s, s.d * 0.6, pl);
+        final img = await rec.endRecording().toImage(1280, 720);
+        final png = await img.toByteData(format: ui.ImageByteFormat.png);
+        img.dispose();
+        if (png != null) out.add(png.buffer.asUint8List());
+      }
+      if (mounted) setState(() => _previews = out);
+    } catch (e) {
+      if (mounted) setState(() => _error = 'Could not draw the preview:\n$e');
+    } finally {
+      places.dispose();
+      if (mounted) setState(() => _previewing = false);
+    }
+  }
+
+  Future<void> _share(File f) async {
+    await Share.shareXFiles([XFile(f.path, mimeType: 'video/mp4')],
+        text: f.uri.pathSegments.last.replaceAll('.mp4', ''));
+  }
+
+  Future<void> _delete(File f) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: const Text('Delete this film?'),
+        content: Text('"${f.uri.pathSegments.last}" will be deleted from this phone. This cannot be undone.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Delete')),
+        ],
+      ),
+    );
+    if (ok == true) {
+      await f.delete();
+      if (_justMade?.path == f.path) _justMade = null;
+      await _loadFilms();
+    }
+  }
+
+  String _devText() {
+    final d = _dev;
+    final parts = <String>[
+      if (d.temp > -50) 'Battery ${d.temp.toStringAsFixed(1)} °C',
+      if (d.level >= 0) '${d.level}%${d.charging ? ' charging' : ''}',
+    ];
+    return parts.isEmpty ? 'Phone status not available' : parts.join(' · ');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final set = _set;
+    return Scaffold(
+      appBar: AppBar(title: const Text('Make without Kaggle')),
+      body: set == null
+          ? const Center(child: CircularProgressIndicator())
+          : ListView(padding: const EdgeInsets.all(12), children: [
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text('Golden Seed films, made on this phone',
+                        style: Theme.of(context).textTheme.titleMedium),
+                    const SizedBox(height: 6),
+                    const Text('Drawn in the Episode 1 style: same faces, same Golden Tree, '
+                        'same sound effects. No Kaggle, no GPU hours, no internet.'),
+                    const SizedBox(height: 6),
+                    Text(_devText(), style: Theme.of(context).textTheme.bodySmall),
+                  ]),
+                ),
+              ),
+              if (_busy || _progress != null && _justMade == null && _error == null) _progressCard(),
+              if (_error != null)
+                Card(
+                  color: Theme.of(context).colorScheme.errorContainer,
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: SelectableText(_error!),
+                  ),
+                ),
+              if (_justMade != null)
+                Card(
+                  child: ListTile(
+                    leading: const Icon(Icons.check_circle, color: Colors.green),
+                    title: const Text('Film ready'),
+                    subtitle: Text(_progress?.detail ?? ''),
+                    trailing: FilledButton.icon(
+                      onPressed: () => _share(_justMade!),
+                      icon: const Icon(Icons.share),
+                      label: const Text('Save / share'),
+                    ),
+                  ),
+                ),
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text('Test film: Episode 1', style: Theme.of(context).textTheme.titleMedium),
+                    const SizedBox(height: 6),
+                    const Text('Remakes the approved Episode 1 (English voices) here on the phone, '
+                        'to check the quality before we make new episodes. Keep the app open while it works.'),
+                    const SizedBox(height: 12),
+                    Wrap(spacing: 8, runSpacing: 8, children: [
+                      FilledButton.icon(
+                        onPressed: _busy
+                            ? null
+                            : () => _make(ep1Part1, ep1VoiceAssets['part1']!, 'The Golden Seed - Episode 1 Part 1.mp4'),
+                        icon: const Icon(Icons.movie_creation),
+                        label: const Text('Make Part 1'),
+                      ),
+                      OutlinedButton.icon(
+                        onPressed: _busy
+                            ? null
+                            : () => _make(ep1Part2, ep1VoiceAssets['part2']!, 'The Golden Seed - Episode 1 Part 2.mp4'),
+                        icon: const Icon(Icons.movie_creation_outlined),
+                        label: const Text('Make Part 2'),
+                      ),
+                      TextButton.icon(
+                        onPressed: _busy || _previewing ? null : _preview,
+                        icon: const Icon(Icons.image_outlined),
+                        label: Text(_previewing ? 'Drawing…' : 'Preview pictures'),
+                      ),
+                    ]),
+                    if (_previews != null) ...[
+                      const SizedBox(height: 12),
+                      for (final p in _previews!)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: ClipRRect(
+                              borderRadius: BorderRadius.circular(8), child: Image.memory(p, gaplessPlayback: true)),
+                        ),
+                    ],
+                  ]),
+                ),
+              ),
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text('Phone safety', style: Theme.of(context).textTheme.titleMedium),
+                    const SizedBox(height: 4),
+                    Text('Pause when the battery reaches ${set.maxTemp.round()} °C '
+                        '(starts again after cooling by 3 °C)'),
+                    Slider(
+                      value: set.maxTemp,
+                      min: 35,
+                      max: 45,
+                      divisions: 10,
+                      label: '${set.maxTemp.round()} °C',
+                      onChanged: _busy ? null : (v) => setState(() => set.maxTemp = v),
+                      onChangeEnd: (_) => set.save(),
+                    ),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Only while charging'),
+                      subtitle: const Text('Otherwise it pauses when the battery is below 20%'),
+                      value: set.onlyWhileCharging,
+                      onChanged: _busy
+                          ? null
+                          : (v) {
+                              setState(() => set.onlyWhileCharging = v);
+                              set.save();
+                            },
+                    ),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Subtitles in the video'),
+                      value: set.subtitles,
+                      onChanged: _busy
+                          ? null
+                          : (v) {
+                              setState(() => set.subtitles = v);
+                              set.save();
+                            },
+                    ),
+                  ]),
+                ),
+              ),
+              if (_films.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(4, 12, 4, 4),
+                  child: Text('Films made on this phone', style: Theme.of(context).textTheme.titleSmall),
+                ),
+              for (final f in _films)
+                Card(
+                  child: ListTile(
+                    leading: const Icon(Icons.movie),
+                    title: Text(f.uri.pathSegments.last.replaceAll('.mp4', '')),
+                    subtitle: Text('${(f.lengthSync() / 1048576).toStringAsFixed(1)} MB'),
+                    trailing: IconButton(icon: const Icon(Icons.share), onPressed: () => _share(f)),
+                    onLongPress: _busy ? null : () => _delete(f),
+                  ),
+                ),
+            ]),
+    );
+  }
+
+  Widget _progressCard() {
+    final p = _progress;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(p?.stage ?? 'Working…', style: Theme.of(context).textTheme.titleMedium),
+          const SizedBox(height: 8),
+          LinearProgressIndicator(value: p?.fraction),
+          if (p?.detail != null) ...[const SizedBox(height: 6), Text(p!.detail!)],
+          if (_paused != null) ...[
+            const SizedBox(height: 8),
+            Row(children: [
+              const Icon(Icons.thermostat, color: Colors.orange),
+              const SizedBox(width: 8),
+              Expanded(child: Text(_paused!)),
+            ]),
+          ],
+          const SizedBox(height: 8),
+          if (_busy)
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton.icon(onPressed: _stop, icon: const Icon(Icons.stop), label: const Text('Stop')),
+            ),
+        ]),
+      ),
+    );
+  }
+}

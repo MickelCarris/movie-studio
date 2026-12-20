@@ -1,0 +1,234 @@
+// An episode = shot list + voice lines + sound plan. This file places the
+// shots on the timeline (each talking shot lasts as long as its voice line),
+// works out mouth movement from the voice, and mixes the soundtrack.
+import 'dart:math' as math;
+import 'dart:typed_data';
+
+import 'audio.dart';
+import 'scenes.dart';
+
+class Episode {
+  final String title;
+  final List<Shot> shots;
+  final List<Map<String, Object>> sound; // sound plan (see SoundMixer)
+  final Map<String, String> voiceFx; // speaker -> 'tree' | 'room'
+  const Episode(this.title, this.shots, this.sound,
+      {this.voiceFx = const {'Tree': 'tree', 'Narrator': 'room'}});
+
+  /// Problems that would stop a render (unknown shot types, places, sounds).
+  List<String> check() {
+    final out = <String>[];
+    final ids = <String>{};
+    for (final s in shots) {
+      if (!ids.add(s.id)) out.add('Shot ${s.id} is listed twice');
+      if (!sceneKinds.contains(s.kind)) out.add('Shot ${s.id}: unknown type "${s.kind}"');
+      if (!s.talks && (s.dur == null || s.dur! <= 0)) out.add('Shot ${s.id} needs a length');
+    }
+    for (final e in sound) {
+      final fx = e['fx'] as String?;
+      if (fx != null && !soundNames.contains(fx)) out.add('Unknown sound "$fx"');
+      for (final k in ['shot', 'to']) {
+        final v = e[k] as String?;
+        if (v != null && !ids.contains(v)) out.add('Sound refers to missing shot $v');
+      }
+      for (final l in (e['layers'] as List?) ?? const []) {
+        final f = (l as Map)['fx'] as String?;
+        if (f != null && !soundNames.contains(f)) out.add('Unknown sound "$f"');
+      }
+    }
+    return out;
+  }
+}
+
+/// Mouth openness per video frame, from the loudness of the voice line.
+List<double> mouthEnvelope(Wav w) {
+  final hop = w.rate ~/ fps;
+  final n = w.data.length ~/ hop;
+  if (n == 0) return const [];
+  final rms = List<double>.generate(n, (i) {
+    var s = 0.0;
+    for (var j = i * hop; j < (i + 1) * hop; j++) {
+      s += w.data[j] * w.data[j];
+    }
+    return math.sqrt(s / hop);
+  });
+  final sm = List<double>.generate(n, (i) {
+    final a = i > 0 ? rms[i - 1] : 0.0, c = i + 1 < n ? rms[i + 1] : 0.0;
+    return 0.25 * a + 0.5 * rms[i] + 0.25 * c;
+  });
+  final mx = sm.reduce(math.max);
+  return sm.map((v) => (v / (mx + 1e-9) * 1.6).clamp(0.0, 1.0)).toList();
+}
+
+class Timeline {
+  final List<Planned> shots;
+  final double total;
+  Timeline(this.shots, this.total);
+  Planned byId(String id) => shots.firstWhere((s) => s.id == id,
+      orElse: () => throw ArgumentError('No shot $id'));
+  Planned at(double t) {
+    for (final s in shots) {
+      if (s.t0 <= t && t < s.t0 + s.d + 1e-9) return s;
+    }
+    return shots.last;
+  }
+}
+
+/// Places the shots: talking shots last for the voice line plus a short pause.
+Timeline planTimeline(List<Shot> shots, Map<String, Wav> voices) {
+  final out = <Planned>[];
+  var t = 0.0;
+  for (final s in shots) {
+    double d;
+    double lead = 0;
+    List<double>? env;
+    if (s.talks) {
+      final w = voices[s.id];
+      if (w == null) throw StateError('Voice for shot ${s.id} is missing');
+      lead = 0.25;
+      d = w.seconds + lead + (s.speaker == 'Narrator' ? 0.75 : 0.4) +
+          ((s.ex['hold'] as num?)?.toDouble() ?? 0) +
+          ((s.ex['tail'] as num?)?.toDouble() ?? 0);
+      env = mouthEnvelope(w);
+    } else {
+      d = s.dur!;
+    }
+    out.add(Planned(s, t, d, lead, env));
+    t += d;
+  }
+  return Timeline(out, t);
+}
+
+/// Evaluates small timing formulas from the sound plan: 1.5, "d*0.6",
+/// "d-1.0", "lead+0.1" (d = shot length, lead = pause before the voice).
+double evalTime(Object? v, Planned s) {
+  if (v == null) return 0;
+  if (v is num) return v.toDouble();
+  final str = v.toString().replaceAll(' ', '');
+  final terms = RegExp(r'([+-]?)([^+-]+)').allMatches(str);
+  var total = 0.0;
+  for (final m in terms) {
+    final sign = m.group(1) == '-' ? -1.0 : 1.0;
+    var prod = 1.0;
+    for (final f in m.group(2)!.split('*')) {
+      prod *= switch (f) {
+        'd' => s.d,
+        'lead' => s.lead,
+        _ => double.tryParse(f) ?? (throw FormatException('Bad time "$v"')),
+      };
+    }
+    total += sign * prod;
+  }
+  return total;
+}
+
+/// Mixes voices, sound effects and eerie music, like the approved Episode 1.
+class SoundMixer {
+  final Timeline tl;
+  final Sfx fx;
+  late final int n;
+  late final Float64List vo, out, mus;
+  SoundMixer(this.tl, {int seed = 1}) : fx = Sfx(seed) {
+    n = ((tl.total + 0.5) * sr).floor();
+    vo = Float64List(n);
+    out = Float64List(n);
+    mus = Float64List(n);
+  }
+
+  void _put(Float64List buf, double t, Float64List x, double g) => addAt(buf, x, (t * sr).floor(), g);
+
+  void voices(Map<String, Wav> lines, Map<String, String> voiceFx) {
+    for (final s in tl.shots) {
+      if (!s.shot.talks) continue;
+      final w = lines[s.id];
+      if (w == null) continue;
+      var a = Float64List.fromList(toRate(w));
+      var ss = 0.0;
+      for (final v in a) {
+        ss += v * v;
+      }
+      final k = 0.08 / (math.sqrt(ss / math.max(1, a.length)) + 1e-9);
+      for (var i = 0; i < a.length; i++) {
+        a[i] *= k;
+      }
+      final eff = voiceFx[s.shot.speaker];
+      if (eff == 'tree') {
+        a = fx.treeFx(a);
+      } else if (eff == 'room') {
+        a = fx.reverb(a, 1.0, 0.12);
+      }
+      _put(vo, s.t0 + s.lead, a, 1);
+    }
+  }
+
+  Map<String, num> _args(Map<String, Object> e) =>
+      Map<String, num>.from((e['args'] as Map?)?.cast<String, num>() ?? const {});
+
+  double _g(Map e) => (e['g'] as num?)?.toDouble() ?? 1.0;
+
+  void apply(List<Map<String, Object>> plan) {
+    for (final e in plan) {
+      final type = e['type'] as String;
+      final s = tl.byId(e['shot'] as String);
+      switch (type) {
+        case 'amb': // background sound across shots
+          final to = tl.byId((e['to'] as String?) ?? s.id);
+          final d = to.t0 + to.d - s.t0;
+          _put(out, s.t0, fx.make(e['fx'] as String, d, _args(e)), _g(e));
+        case 'at': // one sound at a moment in a shot
+          final d = e.containsKey('d') ? evalTime(e['d'], s) : 1.0;
+          _put(out, s.t0 + evalTime(e['dt'], s), fx.make(e['fx'] as String, d, _args(e)), _g(e));
+        case 'every': // footsteps etc.
+          final step = (e['step'] as num).toDouble();
+          final frac = (e['frac'] as num?)?.toDouble() ?? 1.0;
+          final skip = (e['skip'] as num?)?.toInt() ?? 1;
+          final off = (e['off'] as num?)?.toDouble() ?? 0;
+          final count = (s.d * frac / step).floor();
+          for (var k = 0; k < count; k += skip) {
+            _put(out, s.t0 + k * step + off, fx.make(e['fx'] as String, 1.0, _args(e)), _g(e));
+          }
+        case 'cue': // music layers across shots
+          final to = tl.byId((e['to'] as String?) ?? s.id);
+          final t0 = s.t0 + ((e['da'] as num?)?.toDouble() ?? 0);
+          final d = to.t0 + to.d - s.t0 + ((e['db'] as num?)?.toDouble() ?? 0) -
+              ((e['da'] as num?)?.toDouble() ?? 0);
+          for (final l in (e['layers'] as List).cast<Map>()) {
+            final lm = Map<String, Object>.from(l);
+            _put(mus, t0, fx.fade(fx.make(lm['fx'] as String, d, _args(lm)), 1.2, 1.5), _g(lm));
+          }
+        case 'hit':
+          _put(mus, s.t0 + evalTime(e['dt'], s), fx.hit(), _g(e));
+        case 'riser': // rises to the moment dt
+          final d = (e['d'] as num?)?.toDouble() ?? 2.5;
+          _put(mus, s.t0 + evalTime(e['dt'], s) - d, fx.riser(d), _g(e));
+        default:
+          throw ArgumentError('Unknown sound plan entry "$type"');
+      }
+    }
+  }
+
+  /// Final mix: effects and music duck under the voices; peak 0.9.
+  Float64List mix() {
+    final e = movingAvgAbs(vo, (0.15 * sr).floor());
+    final m = Float64List(n);
+    var peak = 0.0;
+    for (var i = 0; i < n; i++) {
+      final v = (e[i] / 0.05).clamp(0.0, 1.0);
+      final x = vo[i] + out[i] * 0.55 * (1 - 0.5 * v) + mus[i] * 0.5 * (1 - 0.55 * v);
+      m[i] = x;
+      if (x.abs() > peak) peak = x.abs();
+    }
+    final k = 0.9 / (peak + 1e-9);
+    for (var i = 0; i < n; i++) {
+      m[i] *= k;
+    }
+    return m;
+  }
+}
+
+Float64List mixEpisode(Episode ep, Timeline tl, Map<String, Wav> lines, {int seed = 1}) {
+  final m = SoundMixer(tl, seed: seed)
+    ..voices(lines, ep.voiceFx)
+    ..apply(ep.sound);
+  return m.mix();
+}

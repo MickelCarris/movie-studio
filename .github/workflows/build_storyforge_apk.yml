@@ -144,6 +144,12 @@ jobs:
           # (flutter_tts getEngines()/getVoices(): Google's, Hear2Read, ...).
           sed -i 's#</manifest>#    <uses-permission android:name="android.permission.INTERNET" />\n    <queries>\n        <intent>\n            <action android:name="android.intent.action.VIEW" />\n            <data android:scheme="https" />\n        </intent>\n        <intent>\n            <action android:name="android.intent.action.TTS_SERVICE" />\n        </intent>\n    </queries>\n</manifest>#' android/app/src/main/AndroidManifest.xml
           grep -q 'TTS_SERVICE' android/app/src/main/AndroidManifest.xml
+          # App name on the phone: Golden Seed (same package, so it still
+          # installs over the old StoryForge app and keeps every film).
+          sed -i 's#android:label="[^"]*"#android:label="Golden Seed"#' android/app/src/main/AndroidManifest.xml
+          grep -q 'android:label="Golden Seed"' android/app/src/main/AndroidManifest.xml
+          # Our MainActivity (phone temperature / battery for Golden Seed) must survive the merge.
+          grep -q 'golden/device' android/app/src/main/kotlin/com/storyforge/storyforge_ai/MainActivity.kt
           if grep -qi 'termux' android/app/src/main/AndroidManifest.xml; then echo 'Termux still in manifest'; exit 1; fi
           # The notebook the app pushes to Kaggle: always the current one.
           mkdir -p assets
@@ -153,6 +159,34 @@ jobs:
           cp ../kaggle/storyforge_lipsync.ipynb assets/storyforge_lipsync.ipynb
           cp ../kaggle/storyforge_film.ipynb assets/storyforge_film.ipynb
           flutter pub get
+
+      # Golden Seed test film: its English voice lines are made here with Kokoro
+      # (same model, voices and speeds as the approved Episode 1, so they come
+      # out identical), because audio files are never stored in the repository.
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Cache the Kokoro voice model
+        uses: actions/cache@v4
+        with:
+          path: ~/kokoro
+          key: kokoro-model-files-v1.0
+
+      - name: Make the Golden Seed test voices
+        run: |
+          mkdir -p ~/kokoro
+          cd ~/kokoro
+          base=https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0
+          [ -f kokoro-v1.0.onnx ] || curl -fsSL --retry 3 -o kokoro-v1.0.onnx "$base/kokoro-v1.0.onnx"
+          [ -f voices-v1.0.bin ] || curl -fsSL --retry 3 -o voices-v1.0.bin "$base/voices-v1.0.bin"
+          echo "7d5df8ecf7d4b1878015a32686053fd0eebe2bc377234608764cc0ef3636a6c5  kokoro-v1.0.onnx" | sha256sum -c -
+          echo "bca610b8308e8d99f32e6fe4197e7ec01679264efed0cac9140fe9c29f1fbf7d  voices-v1.0.bin" | sha256sum -c -
+          pip install --quiet kokoro-onnx==0.6.1 soundfile
+          cd "$GITHUB_WORKSPACE"
+          python3 storyforge/claude_studio/ep1/make_test_voices.py ~/kokoro/kokoro-v1.0.onnx ~/kokoro/voices-v1.0.bin storyforge/mobile/assets/golden/ep1
+          test "$(ls storyforge/mobile/assets/golden/ep1/vo1/*.wav | wc -l)" -eq 21
+          test "$(ls storyforge/mobile/assets/golden/ep1/vo2/*.wav | wc -l)" -eq 17
 
       - name: Analyze (fails on real errors only)
         working-directory: storyforge/mobile

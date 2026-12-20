@@ -1,0 +1,1102 @@
+// The Golden Seed characters and objects, copied line by line from the
+// approved Episode 1 drawing code (art.py), so faces, clothes and the tree are
+// exactly the same in every new video.
+import 'dart:math' as math;
+import 'dart:ui' as ui;
+
+import 'cx.dart';
+import 'pyrandom.dart';
+
+const skin = C3(0.66, 0.45, 0.32);
+const skinD = C3(0.52, 0.33, 0.23);
+const hair = C3(0.08, 0.06, 0.06);
+const ink = C3(0.12, 0.07, 0.05);
+const gold = C3(1.0, 0.80, 0.25);
+
+double _sin(double x) => math.sin(x);
+double _cos(double x) => math.cos(x);
+
+void fillStroke(Cx c, C3 k, {C3 line = ink, double? lw, double a = 1}) {
+  rgb(c, k, a);
+  if (lw != null && lw != 0) {
+    c.fillPreserve();
+    rgb(c, line, a);
+    c.setLineWidth(lw);
+    c.stroke();
+  } else {
+    c.fill();
+  }
+}
+
+void glow(Cx c, double x, double y, double r, C3 k, [double a = 0.8]) {
+  if (r <= 0) return;
+  final g = RadialGradient(x, y, 0, x, y, r)
+    ..stopRgba(0, k.r, k.g, k.b, a)
+    ..stopRgba(1, k.r, k.g, k.b, 0);
+  c.setSource(g);
+  c.arc(x, y, r, 0, 2 * pi);
+  c.fill();
+}
+
+LinearGradient shadeGrad(double x0, double y0, double x1, double y1, C3 k,
+    [double dark = 0.75]) =>
+    LinearGradient(x0, y0, x1, y1)
+      ..stopRgb(0, k.r, k.g, k.b)
+      ..stopRgb(1, k.r * dark, k.g * dark, k.b * dark);
+
+void seed(Cx c, double x, double y, double r, double t, {double sym = 1.0}) {
+  glow(c, x, y, r * 4.5, const C3(1, 0.75, 0.2), 0.55 + 0.15 * _sin(t * 5));
+  final g = RadialGradient(x - r * 0.3, y - r * 0.4, r * 0.1, x, y, r * 1.2)
+    ..stopRgb(0, 1, 0.97, 0.7)
+    ..stopRgb(0.6, 1, 0.75, 0.2)
+    ..stopRgb(1, 0.7, 0.42, 0.05);
+  c.setSource(g);
+  ell(c, x, y, r * 0.78, r);
+  c.fill();
+  if (sym > 0) {
+    c.setLineWidth(math.max(1, r * 0.07));
+    c.setRgba(1, 1, 0.85, math.min(1, sym) * (0.6 + 0.4 * _sin(t * 7)));
+    for (var i = 0; i < 5; i++) {
+      final a = t * 0.6 + i * 1.25;
+      final px = x + _cos(a) * r * 0.4, py = y + _sin(a * 1.3) * r * 0.55;
+      c.arc(px, py, r * 0.13, 0, pi * 1.3);
+      c.stroke();
+      c.moveTo(px - r * 0.1, py + r * 0.2);
+      c.lineTo(px + r * 0.12, py + r * 0.2);
+      c.stroke();
+    }
+  }
+}
+
+// ---------------- people ----------------
+typedef Look = (double, double);
+
+void _eye(Cx c, double x, double y, double r, double blink, Look look, double wide) {
+  if (blink > 0.6) {
+    c.setLineWidth(r * 0.35);
+    rgb(c, const C3(0.1, 0.06, 0.05));
+    c.moveTo(x - r, y);
+    c.curveTo(x - r * 0.4, y + r * 0.5, x + r * 0.4, y + r * 0.5, x + r, y);
+    c.stroke();
+    return;
+  }
+  final ry = r * 1.15 * wide * (1 - blink);
+  rgb(c, const C3(1, 1, 1));
+  ell(c, x, y, r, ry);
+  c.fill();
+  rgb(c, const C3(0.25, 0.14, 0.07));
+  ell(c, x + look.$1 * r * 0.3, y + look.$2 * r * 0.3, r * 0.62, math.min(ry, r * 0.7));
+  c.fill();
+  rgb(c, const C3(0.03, 0.02, 0.02));
+  ell(c, x + look.$1 * r * 0.3, y + look.$2 * r * 0.3, r * 0.32, math.min(ry, r * 0.36));
+  c.fill();
+  rgb(c, const C3(1, 1, 1));
+  ell(c, x + look.$1 * r * 0.3 - r * 0.2, y - r * 0.25, r * 0.16, r * 0.16);
+  c.fill();
+  c.setLineWidth(r * 0.18);
+  rgb(c, const C3(0.1, 0.06, 0.05));
+  ell(c, x, y, r, ry);
+  c.stroke();
+}
+
+void face(Cx c, double hx, double hy, double r, double mouth, double blink, String expr,
+    double t, Look look) {
+  final er = r * 0.2, ey = hy + r * 0.02, sep = r * 0.42;
+  final wide = const {'surprised': 1.25, 'dazed': 0.8, 'angry': 0.9}[expr] ?? 1.0;
+  _eye(c, hx - sep, ey, er, blink, look, wide);
+  _eye(c, hx + sep, ey, er, blink, look, wide);
+  if (expr == 'dazed') {
+    c.setLineWidth(er * 0.2);
+    rgb(c, const C3(0.2, 0.1, 0.05));
+    for (final s in const [-1, 1]) {
+      final cx = hx + s * sep;
+      c.save();
+      for (var k = 0; k < 3; k++) {
+        c.arc(cx, ey, er * 0.25 * (k + 1), t * 4 + k, t * 4 + k + 3.5);
+        c.stroke();
+      }
+      c.restore();
+    }
+  }
+  // brows
+  c.setLineWidth(r * 0.07);
+  rgb(c, const C3(0.08, 0.05, 0.04));
+  c.setLineCap(ui.StrokeCap.round);
+  for (final s in const [-1, 1]) {
+    final bx = hx + s * sep, by = ey - er * 1.75;
+    final tilt = (const {'angry': 0.35, 'worried': -0.35, 'surprised': -0.1}[expr] ?? 0) * s;
+    final lift = expr == 'surprised' ? er * 0.4 : 0.0;
+    c.moveTo(bx - er * 0.9, by - lift + tilt * er * 1.2);
+    c.curveTo(bx - er * 0.3, by - er * 0.4 - lift, bx + er * 0.3, by - er * 0.4 - lift,
+        bx + er * 0.9, by - lift - tilt * er * 1.2);
+    c.stroke();
+  }
+  // nose
+  c.setLineWidth(r * 0.05);
+  rgb(c, skinD);
+  c.moveTo(hx - r * 0.07, hy + r * 0.28);
+  c.curveTo(hx, hy + r * 0.34, hx + r * 0.05, hy + r * 0.34, hx + r * 0.09, hy + r * 0.29);
+  c.stroke();
+  // cheeks
+  rgb(c, const C3(0.85, 0.45, 0.4), 0.25);
+  ell(c, hx - r * 0.55, hy + r * 0.32, r * 0.15, r * 0.09);
+  c.fill();
+  ell(c, hx + r * 0.55, hy + r * 0.32, r * 0.15, r * 0.09);
+  c.fill();
+  final my = hy + r * 0.52, mw = r * 0.26;
+  if (mouth > 0.05) {
+    final oh = r * 0.05 + mouth * r * 0.22;
+    rgb(c, const C3(0.32, 0.07, 0.08));
+    c.moveTo(hx - mw, my);
+    c.curveTo(hx - mw * 0.6, my + oh * 1.4, hx + mw * 0.6, my + oh * 1.4, hx + mw, my);
+    c.curveTo(hx + mw * 0.5, my - oh * 0.3, hx - mw * 0.5, my - oh * 0.3, hx - mw, my);
+    c.fill();
+    rgb(c, const C3(0.85, 0.4, 0.42));
+    ell(c, hx, my + oh * 0.75, mw * 0.45, oh * 0.3);
+    c.fill();
+    rgb(c, const C3(1, 1, 1));
+    c.rectangle(hx - mw * 0.55, my - oh * 0.12, mw * 1.1, oh * 0.22);
+    c.fill();
+  } else {
+    c.setLineWidth(r * 0.05);
+    rgb(c, const C3(0.3, 0.1, 0.08));
+    if (expr == 'worried' || expr == 'angry' || expr == 'dazed') {
+      c.moveTo(hx - mw * 0.8, my + r * 0.03);
+      c.curveTo(hx - mw * 0.3, my - r * 0.04, hx + mw * 0.3, my - r * 0.04, hx + mw * 0.8,
+          my + r * 0.03);
+    } else {
+      c.moveTo(hx - mw, my - r * 0.02);
+      c.curveTo(hx - mw * 0.4, my + r * 0.1, hx + mw * 0.4, my + r * 0.1, hx + mw, my - r * 0.02);
+    }
+    c.stroke();
+  }
+}
+
+void taper(Cx c, double x0, double y0, double x1, double y1, double w0, double w1, C3 k,
+    {C3 line = ink, double out = 0}) {
+  if (out != 0) taper(c, x0, y0, x1, y1, w0 + out, w1 + out, line);
+  final dx = x1 - x0, dy = y1 - y0;
+  final L = math.sqrt(dx * dx + dy * dy) + 1e-6;
+  final nx = -dy / L, ny = dx / L;
+  rgb(c, k);
+  c.newPath();
+  c.moveTo(x0 + nx * w0 / 2, y0 + ny * w0 / 2);
+  c.lineTo(x1 + nx * w1 / 2, y1 + ny * w1 / 2);
+  c.lineTo(x1 - nx * w1 / 2, y1 - ny * w1 / 2);
+  c.lineTo(x0 - nx * w0 / 2, y0 - ny * w0 / 2);
+  c.closePath();
+  c.fill();
+  c.arc(x0, y0, w0 / 2, 0, 2 * pi);
+  c.fill();
+  c.arc(x1, y1, w1 / 2, 0, 2 * pi);
+  c.fill();
+}
+
+/// taper() with a sleeve outline (the `lw=` form in art.py draws no outline).
+void hand(Cx c, double x, double y, double r, double ang, [C3 k = skin]) {
+  c.save();
+  c.translate(x, y);
+  c.rotate(ang);
+  rgb(c, k);
+  c.moveTo(-r * 0.7, -r * 0.2);
+  c.curveTo(-r * 0.8, r * 1.1, r * 0.8, r * 1.1, r * 0.7, -r * 0.2);
+  c.curveTo(r * 0.5, -r * 0.7, -r * 0.5, -r * 0.7, -r * 0.7, -r * 0.2);
+  c.fillPreserve();
+  rgb(c, ink);
+  c.setLineWidth(r * 0.15);
+  c.stroke();
+  c.restore();
+}
+
+const cloth = {
+  'malli': (C3(0.95, 0.7, 0.14), C3(0.93, 0.68, 0.12)),
+  'bala': (C3(0.25, 0.62, 0.3), C3(0.45, 0.3, 0.18)),
+  'grandma': (C3(0.62, 0.1, 0.18), C3(0.55, 0.08, 0.14)),
+  'murugan': (C3(0.97, 0.97, 0.95), C3(0.95, 0.95, 0.92)),
+};
+
+void person(Cx c, String who, double x, double y, double h,
+    {double t = 0,
+    double mouth = 0,
+    double blink = 0,
+    String expr = 'smile',
+    String pose = 'stand',
+    double walk = 0.0,
+    Look look = (0, 0),
+    Map<int, double>? arm,
+    double seedr = 0,
+    double flip = 1,
+    bool stick = true,
+    bool back = false}) {
+  final u = h / 100.0, lw = u * 0.7;
+  c.save();
+  c.translate(x, y);
+  c.scale(flip, 1);
+  c.translate(-x, -y);
+  final chub = who == 'bala' ? 1.3 : 1.0;
+  var hx = x, hy = y - 77 * u;
+  final r = 14 * u * (who == 'bala' ? 1.06 : 1.0);
+  final breathe = _sin(t * 2.2) * 0.6 * u;
+  final kneel = pose == 'kneel';
+  if (kneel) hy += 30 * u;
+  hy += breathe;
+  // ---- back hair
+  if (who == 'malli') {
+    for (final s in const [-1, 1]) {
+      final bx = hx + s * r * 0.85;
+      c.setLineWidth(r * 0.36);
+      rgb(c, hair);
+      c.setLineCap(ui.StrokeCap.round);
+      final sw = _sin(t * 3 + s) * u * 1.5;
+      c.moveTo(bx, hy);
+      c.curveTo(bx + s * r * 0.35, hy + r * 1.2, bx + s * r * 0.15 + sw, hy + r * 2.2,
+          bx + s * r * 0.2 + sw, hy + r * 2.9);
+      c.stroke();
+      rgb(c, const C3(1, 0.85, 0.1));
+      ell(c, bx + s * r * 0.2 + sw, hy + r * 2.95, r * 0.2, r * 0.13);
+      c.fill();
+    }
+  }
+  if (who == 'grandma') {
+    rgb(c, const C3(0.92, 0.92, 0.9));
+    ell(c, hx, hy - r * 0.95, r * 0.42, r * 0.33);
+    c.fill();
+    rgb(c, const C3(0.6, 0.6, 0.6));
+    c.setLineWidth(lw);
+    ell(c, hx, hy - r * 0.95, r * 0.42, r * 0.33);
+    c.stroke();
+  }
+  // ---- legs
+  final hipy = y - 35 * u, ph = walk * 2 * pi;
+  final legw = 6.5 * u * chub;
+  if (kneel) {
+    rgb(c, skinD);
+    ell(c, x - 9 * u, y - 2 * u, 6 * u, 3 * u);
+    c.fill();
+    ell(c, x + 9 * u, y - 2 * u, 6 * u, 3 * u);
+    c.fill();
+  } else {
+    for (final (s, phase) in const [(-1, 0.0), (1, pi)]) {
+      final sw = _sin(ph + phase) * (walk != 0 ? 12 * u : 0);
+      taper(c, x + s * 4.5 * u * chub, hipy, x + s * 4.6 * u + sw * 0.5, hipy + 17 * u,
+          legw * 1.1, legw * 0.85, skin, out: 1.3 * u);
+      taper(c, x + s * 4.6 * u + sw * 0.5, hipy + 17 * u, x + s * 4.5 * u + sw, y - 3 * u,
+          legw * 0.85, legw * 0.65, skin, out: 1.3 * u);
+      rgb(c, skin);
+      c.save();
+      c.translate(x + s * 4.5 * u + sw + s * 1.5 * u, y - 1.5 * u);
+      c.moveTo(-4 * u, 0);
+      c.curveTo(-4 * u, -3 * u, 4 * u, -3 * u, 4.5 * u, 0.5 * u);
+      c.curveTo(2 * u, 2 * u, -2 * u, 2 * u, -4 * u, 0);
+      c.closePath();
+      c.fillPreserve();
+      rgb(c, ink);
+      c.setLineWidth(0.6 * u);
+      c.stroke();
+      c.restore();
+      if (who == 'malli' && s == -1) {
+        rgb(c, const C3(0.95, 0.75, 0.25));
+        c.setLineWidth(1.3 * u);
+        ell(c, x + s * 4.5 * u + sw, y - 5 * u, 3.6 * u, 1.2 * u);
+        c.stroke();
+      }
+    }
+  }
+  // ---- body
+  final shy = y - 62 * u + (kneel ? 30 * u : 0) + breathe;
+  double tw = 10 * u;
+  if (who == 'malli') {
+    final hem = shy + 31 * u + (!kneel ? 0 : -6 * u);
+    final fl = _sin(t * 2.5) * 0.8 * u;
+    c.moveTo(hx - 10 * u, shy + 12 * u);
+    c.lineTo(hx + 10 * u, shy + 12 * u);
+    c.curveTo(hx + 13 * u, shy + 20 * u, hx + 17 * u + fl, hem - 4 * u, hx + 18 * u + fl, hem);
+    c.curveTo(hx + 8 * u, hem + 3 * u, hx - 8 * u, hem + 3 * u, hx - 18 * u + fl, hem);
+    c.curveTo(hx - 17 * u + fl, hem - 4 * u, hx - 13 * u, shy + 20 * u, hx - 10 * u, shy + 12 * u);
+    c.closePath();
+    fillStroke(c, const C3(0.93, 0.68, 0.12), lw: lw);
+    c.setSource(shadeGrad(hx, shy, hx, shy + 14 * u, const C3(0.98, 0.75, 0.2)));
+    c.moveTo(hx - 9 * u, shy);
+    c.curveTo(hx - 3 * u, shy - 1.5 * u, hx + 3 * u, shy - 1.5 * u, hx + 9 * u, shy);
+    c.curveTo(hx + 11.5 * u, shy + 5 * u, hx + 11.5 * u, shy + 10 * u, hx + 11 * u, shy + 14 * u);
+    c.lineTo(hx - 11 * u, shy + 14 * u);
+    c.curveTo(hx - 11.5 * u, shy + 10 * u, hx - 11.5 * u, shy + 5 * u, hx - 9 * u, shy);
+    c.closePath();
+    c.fillPreserve();
+    rgb(c, ink);
+    c.setLineWidth(lw);
+    c.stroke();
+    c.setLineWidth(2.2 * u);
+    rgb(c, const C3(0.75, 0.2, 0.15));
+    c.moveTo(hx - 17.5 * u + fl, hem - 1.5 * u);
+    c.curveTo(hx - 8 * u, hem + 1.5 * u, hx + 8 * u, hem + 1.5 * u, hx + 17.5 * u + fl, hem - 1.5 * u);
+    c.stroke();
+    tw = 10 * u;
+  } else if (who == 'bala') {
+    void bodyPath() {
+      c.moveTo(hx - 12 * u, shy);
+      c.curveTo(hx - 18 * u, shy + 10 * u, hx - 18 * u, shy + 22 * u, hx - 14 * u, shy + 27 * u);
+      c.lineTo(hx + 14 * u, shy + 27 * u);
+      c.curveTo(hx + 18 * u, shy + 22 * u, hx + 18 * u, shy + 10 * u, hx + 12 * u, shy);
+      c.closePath();
+    }
+
+    c.setSource(shadeGrad(hx - 16 * u, shy, hx + 16 * u, shy, const C3(0.25, 0.62, 0.3), 0.8));
+    bodyPath();
+    c.fillPreserve();
+    rgb(c, ink);
+    c.setLineWidth(lw);
+    c.stroke();
+    c.save();
+    bodyPath();
+    c.clip();
+    rgb(c, const C3(0.85, 0.95, 0.8));
+    for (var k = 0; k < 5; k++) {
+      c.rectangle(hx - 20 * u, shy + 4 * u + k * 5 * u, 40 * u, 1.8 * u);
+      c.fill();
+    }
+    c.restore();
+    rgb(c, const C3(0.45, 0.3, 0.18));
+    c.rectangle(hx - 14 * u, shy + 26 * u, 28 * u, 9 * u);
+    fillStroke(c, const C3(0.45, 0.3, 0.18), lw: lw);
+    tw = 12 * u;
+  } else if (who == 'grandma') {
+    c.setSource(shadeGrad(hx - 14 * u, shy, hx + 14 * u, shy, const C3(0.55, 0.08, 0.14), 0.75));
+    c.moveTo(hx - 10 * u, shy);
+    c.curveTo(hx - 3 * u, shy - 1.5 * u, hx + 3 * u, shy - 1.5 * u, hx + 10 * u, shy);
+    c.curveTo(hx + 14 * u, shy + 12 * u, hx + 13 * u, y - 20 * u, hx + 15 * u, y - 2 * u);
+    c.curveTo(hx + 5 * u, y, hx - 5 * u, y, hx - 15 * u, y - 2 * u);
+    c.curveTo(hx - 13 * u, y - 20 * u, hx - 14 * u, shy + 12 * u, hx - 10 * u, shy);
+    c.closePath();
+    c.fillPreserve();
+    rgb(c, ink);
+    c.setLineWidth(lw);
+    c.stroke();
+    rgb(c, const C3(0.85, 0.65, 0.2));
+    c.rectangle(hx - 15 * u, y - 6 * u, 30 * u, 2.5 * u);
+    c.fill();
+    c.setLineWidth(7 * u);
+    rgb(c, const C3(0.62, 0.1, 0.18));
+    c.moveTo(hx - 11 * u, shy + 2 * u);
+    c.lineTo(hx + 9 * u, shy + 22 * u);
+    c.stroke();
+    c.setLineWidth(1.4 * u);
+    rgb(c, const C3(0.85, 0.65, 0.2));
+    c.moveTo(hx - 13 * u, shy + 5 * u);
+    c.lineTo(hx + 7 * u, shy + 25 * u);
+    c.stroke();
+    tw = 10 * u;
+  } else if (who == 'murugan') {
+    rgb(c, const C3(0.97, 0.97, 0.95));
+    c.moveTo(hx - 13 * u, shy + 27 * u);
+    c.lineTo(hx + 13 * u, shy + 27 * u);
+    c.lineTo(hx + 12 * u, y - 2 * u);
+    c.lineTo(hx - 12 * u, y - 2 * u);
+    c.closePath();
+    fillStroke(c, const C3(0.95, 0.95, 0.92), lw: lw);
+    c.setSource(shadeGrad(hx - 14 * u, shy, hx + 14 * u, shy, const C3(0.99, 0.99, 0.97), 0.85));
+    c.moveTo(hx - 12 * u, shy);
+    c.curveTo(hx - 4 * u, shy - 1.5 * u, hx + 4 * u, shy - 1.5 * u, hx + 12 * u, shy);
+    c.curveTo(hx + 15 * u, shy + 8 * u, hx + 15 * u, shy + 20 * u, hx + 14 * u, shy + 28 * u);
+    c.curveTo(hx + 5 * u, shy + 29.5 * u, hx - 5 * u, shy + 29.5 * u, hx - 14 * u, shy + 28 * u);
+    c.curveTo(hx - 15 * u, shy + 20 * u, hx - 15 * u, shy + 8 * u, hx - 12 * u, shy);
+    c.closePath();
+    c.fillPreserve();
+    rgb(c, ink);
+    c.setLineWidth(lw);
+    c.stroke();
+    rgb(c, const C3(0.6, 0.6, 0.6));
+    for (var k = 0; k < 4; k++) {
+      ell(c, hx, shy + 5 * u + k * 6 * u, 0.9 * u, 0.9 * u);
+      c.fill();
+    }
+    c.setLineWidth(5 * u);
+    rgb(c, const C3(0.95, 0.5, 0.1));
+    c.moveTo(hx + 8 * u, shy - 1 * u);
+    c.curveTo(hx + 14 * u, shy + 6 * u, hx + 15 * u, shy + 16 * u, hx + 14 * u, shy + 24 * u);
+    c.stroke();
+    tw = 11 * u;
+  }
+  // ---- arms
+  final a = arm ?? const <int, double>{};
+  for (final s in const [-1, 1]) {
+    final sx = hx + s * tw * 0.95, sy = shy + 3 * u;
+    final ang = a[s] ?? (walk == 0 ? 0.15 : 0.15 + _sin(ph + (s == 1 ? pi : 0)) * 0.5);
+    final ex = sx + s * _sin(ang) * 20 * u, ey = sy + _cos(ang) * 20 * u;
+    final sleeve = who == 'malli'
+        ? const C3(0.93, 0.68, 0.12)
+        : who == 'bala'
+            ? const C3(0.25, 0.62, 0.3)
+            : who == 'grandma'
+                ? const C3(0.62, 0.1, 0.18)
+                : const C3(0.97, 0.97, 0.95);
+    final mx = sx + (ex - sx) * 0.5 + s * 1.2 * u, my = sy + (ey - sy) * 0.5;
+    taper(c, sx, sy, mx, my, 6.2 * u * chub, 5 * u, skin);
+    taper(c, mx, my, ex, ey, 5 * u, 4 * u, skin);
+    taper(c, sx, sy, sx + (ex - sx) * 0.4, sy + (ey - sy) * 0.4, 8 * u * chub, 6.5 * u * chub, sleeve);
+    hand(c, ex, ey + 1 * u, 3 * u, -s * ang * 0.5);
+    if (who == 'grandma' && s == 1 && stick) {
+      c.setLineWidth(2.4 * u);
+      rgb(c, const C3(0.45, 0.28, 0.12));
+      c.moveTo(ex, ey - 6 * u);
+      c.lineTo(ex + 2 * u, y);
+      c.stroke();
+    }
+  }
+  if (seedr != 0) seed(c, hx + 3 * u, shy + 11 * u, seedr * u, t);
+  // ---- head
+  c.setSource(shadeGrad(hx - r, hy - r, hx + r, hy + r, skin, 0.82));
+  ell(c, hx, hy, r, r * 1.05);
+  c.fillPreserve();
+  rgb(c, ink);
+  c.setLineWidth(lw);
+  c.stroke();
+  rgb(c, skin);
+  ell(c, hx - r * 0.98, hy + r * 0.1, r * 0.17, r * 0.24);
+  c.fill();
+  ell(c, hx + r * 0.98, hy + r * 0.1, r * 0.17, r * 0.24);
+  c.fill();
+  if (!back) face(c, hx, hy, r, mouth, blink, expr, t, look);
+  // ---- front hair / accessories
+  if (back && who == 'malli') {
+    rgb(c, hair);
+    ell(c, hx, hy - r * 0.05, r * 1.04, r * 1.08);
+    c.fill();
+    c.setLineWidth(r * 0.04);
+    rgb(c, const C3(0.25, 0.2, 0.2));
+    c.moveTo(hx, hy - r * 1.0);
+    c.lineTo(hx, hy + r * 0.6);
+    c.stroke();
+    for (final s_ in const [-1, 1]) {
+      c.setLineWidth(r * 0.34);
+      rgb(c, hair);
+      c.setLineCap(ui.StrokeCap.round);
+      final sw = _sin(t * 3 + s_) * u;
+      c.moveTo(hx + s_ * r * 0.3, hy + r * 0.6);
+      c.curveTo(hx + s_ * r * 0.35, hy + r * 1.4, hx + s_ * r * 0.3 + sw, hy + r * 2.2,
+          hx + s_ * r * 0.32 + sw, hy + r * 2.8);
+      c.stroke();
+      rgb(c, const C3(1, 0.85, 0.1));
+      ell(c, hx + s_ * r * 0.32 + sw, hy + r * 2.85, r * 0.2, r * 0.13);
+      c.fill();
+    }
+  } else if (who == 'malli') {
+    rgb(c, hair);
+    c.moveTo(hx - r * 1.02, hy + r * 0.05);
+    c.curveTo(hx - r * 1.1, hy - r * 1.25, hx + r * 1.1, hy - r * 1.25, hx + r * 1.02, hy + r * 0.05);
+    c.curveTo(hx + r * 0.8, hy - r * 0.6, hx + r * 0.15, hy - r * 0.75, hx, hy - r * 0.72);
+    c.curveTo(hx - r * 0.15, hy - r * 0.75, hx - r * 0.8, hy - r * 0.6, hx - r * 1.02, hy + r * 0.05);
+    c.fill();
+    rgb(c, const C3(0.8, 0.1, 0.15));
+    ell(c, hx, hy - r * 0.38, r * 0.06, r * 0.06);
+    c.fill();
+  } else if (who == 'bala') {
+    rgb(c, hair);
+    c.moveTo(hx - r * 1.0, hy - r * 0.1);
+    for (var k = 0; k < 9; k++) {
+      final ang = pi + k * pi / 8;
+      c.lineTo(hx + _cos(ang) * r * 1.18, hy - r * 0.15 + _sin(ang) * r * 1.12);
+      c.lineTo(hx + _cos(ang + pi / 16) * r * 0.9, hy - r * 0.2 + _sin(ang + pi / 16) * r * 0.85);
+    }
+    c.lineTo(hx + r * 1.0, hy - r * 0.1);
+    c.curveTo(hx + r * 0.5, hy - r * 0.55, hx - r * 0.5, hy - r * 0.55, hx - r * 1.0, hy - r * 0.1);
+    c.fill();
+    c.setLineWidth(r * 0.07);
+    rgb(c, const C3(0.15, 0.12, 0.1));
+    for (final s in const [-1, 1]) {
+      ell(c, hx + s * r * 0.42, hy + r * 0.02, r * 0.3, r * 0.3);
+      c.stroke();
+    }
+    c.moveTo(hx - r * 0.12, hy);
+    c.lineTo(hx + r * 0.12, hy);
+    c.stroke();
+  } else if (who == 'grandma') {
+    rgb(c, const C3(0.92, 0.92, 0.9));
+    c.moveTo(hx - r * 1.02, hy);
+    c.curveTo(hx - r * 1.05, hy - r * 1.2, hx + r * 1.05, hy - r * 1.2, hx + r * 1.02, hy);
+    c.curveTo(hx + r * 0.7, hy - r * 0.65, hx - r * 0.7, hy - r * 0.65, hx - r * 1.02, hy);
+    c.fill();
+    c.setLineWidth(r * 0.06);
+    rgb(c, const C3(0.75, 0.75, 0.78));
+    for (final s in const [-1, 1]) {
+      ell(c, hx + s * r * 0.42, hy + r * 0.02, r * 0.3, r * 0.28);
+      c.stroke();
+    }
+    c.moveTo(hx - r * 0.12, hy);
+    c.lineTo(hx + r * 0.12, hy);
+    c.stroke();
+    c.setLineWidth(r * 0.03);
+    rgb(c, skinD);
+    c.moveTo(hx - r * 0.75, hy + r * 0.3);
+    c.lineTo(hx - r * 0.62, hy + r * 0.42);
+    c.stroke();
+    c.moveTo(hx + r * 0.75, hy + r * 0.3);
+    c.lineTo(hx + r * 0.62, hy + r * 0.42);
+    c.stroke();
+    rgb(c, const C3(0.8, 0.1, 0.15));
+    ell(c, hx, hy - r * 0.38, r * 0.06, r * 0.06);
+    c.fill();
+  } else if (who == 'murugan') {
+    rgb(c, const C3(0.15, 0.13, 0.12));
+    for (final s in const [-1, 1]) {
+      ell(c, hx + s * r * 0.9, hy - r * 0.25, r * 0.25, r * 0.42);
+      c.fill();
+    }
+    rgb(c, const C3(1, 1, 1), 0.25);
+    ell(c, hx - r * 0.3, hy - r * 0.65, r * 0.3, r * 0.15);
+    c.fill();
+    // moustache
+    rgb(c, const C3(0.06, 0.05, 0.05));
+    final my = hy + r * 0.42;
+    for (final s in const [-1, 1]) {
+      c.moveTo(hx, my);
+      c.curveTo(hx + s * r * 0.3, my - r * 0.12, hx + s * r * 0.6, my - r * 0.05, hx + s * r * 0.62,
+          my + r * 0.02);
+      c.curveTo(hx + s * r * 0.72, my - r * 0.18, hx + s * r * 0.8, my - r * 0.1, hx + s * r * 0.72,
+          my + r * 0.06);
+      c.curveTo(hx + s * r * 0.5, my + r * 0.12, hx + s * r * 0.2, my + r * 0.08, hx, my + r * 0.05);
+      c.closePath();
+      c.fill();
+    }
+  }
+  c.restore();
+}
+
+// ---------------- crow ----------------
+void crow(Cx c, double x, double y, double s, double t,
+    {double mouth = 0, double flap = 0, double blink = 0, double look = 1}) {
+  final u = s / 100;
+  c.save();
+  c.translate(x, y);
+  c.scale(look, 1);
+  // tail
+  rgb(c, const C3(0.05, 0.05, 0.08));
+  c.moveTo(-25 * u, -20 * u);
+  c.lineTo(-62 * u, -2 * u);
+  c.lineTo(-58 * u, -14 * u);
+  c.closePath();
+  c.fill();
+  // legs
+  c.setLineWidth(2.5 * u);
+  rgb(c, const C3(0.25, 0.2, 0.15));
+  c.moveTo(-4 * u, -8 * u);
+  c.lineTo(-6 * u, 8 * u);
+  c.stroke();
+  c.moveTo(8 * u, -8 * u);
+  c.lineTo(8 * u, 8 * u);
+  c.stroke();
+  // body
+  final g = RadialGradient(-5 * u, -38 * u, 4 * u, 0, -25 * u, 40 * u)
+    ..stopRgb(0, 0.22, 0.24, 0.35)
+    ..stopRgb(1, 0.03, 0.03, 0.05);
+  c.setSource(g);
+  ell(c, 0, -25 * u, 33 * u, 22 * u);
+  c.fill();
+  // wing
+  c.save();
+  c.translate(-3 * u, -32 * u);
+  c.rotate(-flap * 1.2 + 0.1);
+  rgb(c, const C3(0.04, 0.04, 0.07));
+  ell(c, -12 * u, 4 * u, 26 * u, 12 * u * (1 - 0.4 * flap.abs()));
+  c.fill();
+  rgb(c, const C3(0.2, 0.22, 0.3), 0.6);
+  c.setLineWidth(1.2 * u);
+  for (var k = 0; k < 3; k++) {
+    c.moveTo(-30 * u + k * 6 * u, 8 * u);
+    c.lineTo(-14 * u + k * 6 * u, 2 * u);
+    c.stroke();
+  }
+  c.restore();
+  // head
+  final hx = 26 * u, hy = -48 * u;
+  c.setSource(g);
+  ell(c, hx, hy, 17 * u, 16 * u);
+  c.fill();
+  rgb(c, const C3(0.05, 0.05, 0.08));
+  for (var k = 0; k < 4; k++) {
+    c.moveTo(hx - 8 * u + k * 4 * u, hy - 14 * u);
+    c.lineTo(hx - 6 * u + k * 4 * u, hy - 23 * u + (k % 2) * 3 * u);
+    c.lineTo(hx - 3 * u + k * 4 * u, hy - 14 * u);
+    c.fill();
+  }
+  // beak
+  final bo = mouth * 7 * u;
+  rgb(c, const C3(0.2, 0.18, 0.15));
+  c.moveTo(hx + 13 * u, hy - 2 * u);
+  c.lineTo(hx + 36 * u, hy + 2 * u - bo * 0.3);
+  c.lineTo(hx + 13 * u, hy + 5 * u);
+  c.closePath();
+  c.fill();
+  rgb(c, const C3(0.15, 0.13, 0.11));
+  c.moveTo(hx + 13 * u, hy + 5 * u);
+  c.lineTo(hx + 31 * u, hy + 6 * u + bo);
+  c.lineTo(hx + 13 * u, hy + 10 * u);
+  c.closePath();
+  c.fill();
+  // silver eye
+  glow(c, hx + 5 * u, hy - 3 * u, 9 * u, const C3(0.8, 0.9, 1), 0.6);
+  if (blink > 0.6) {
+    c.setLineWidth(1.5 * u);
+    rgb(c, const C3(0.7, 0.75, 0.8));
+    c.moveTo(hx, hy - 3 * u);
+    c.lineTo(hx + 10 * u, hy - 3 * u);
+    c.stroke();
+  } else {
+    rgb(c, const C3(0.85, 0.9, 0.95));
+    ell(c, hx + 5 * u, hy - 3 * u, 4.5 * u, 4.5 * u * (1 - blink));
+    c.fill();
+    rgb(c, const C3(0.1, 0.1, 0.15));
+    ell(c, hx + 6 * u, hy - 3 * u, 1.8 * u, 1.8 * u);
+    c.fill();
+    rgb(c, const C3(1, 1, 1));
+    ell(c, hx + 4.5 * u, hy - 4.5 * u, 1 * u, 1 * u);
+    c.fill();
+    // smirk brow
+    c.setLineWidth(1.8 * u);
+    rgb(c, const C3(0.2, 0.22, 0.3));
+    c.moveTo(hx - 1 * u, hy - 10 * u);
+    c.lineTo(hx + 10 * u, hy - 8 * u);
+    c.stroke();
+  }
+  c.restore();
+}
+
+// ---------------- side view (walking / running) ----------------
+void personSide(Cx c, String who, double x, double y, double h,
+    {double t = 0,
+    double phase = 0.0,
+    bool run = false,
+    double mouth = 0,
+    double blink = 0,
+    String expr = 'smile',
+    double seedr = 0,
+    double dirn = 1}) {
+  final u = h / 100, lw = u * 0.7, ph = phase * 2 * pi;
+  c.save();
+  c.translate(x, 0);
+  c.scale(dirn, 1);
+  c.translate(-x, 0);
+  final A = run ? 0.75 : 0.45, K = run ? 1.1 : 0.7;
+  final bob = _sin(ph).abs() * (run ? 3 : 1.5) * u;
+  final lean = run ? 0.12 : 0.03;
+  final hip0 = x, hip1 = y - 36 * u - bob + (run ? 2 * u : 0);
+  final chub = who == 'bala' ? 1.25 : 1.0;
+  final top = cloth[who]!.$1, bot = cloth[who]!.$2;
+  void leg(double phi, bool near) {
+    final th = A * _sin(phi), kn = K * math.max(0, _cos(phi)) + 0.08;
+    final kx = hip0 + _sin(th) * 18 * u, ky = hip1 + _cos(th) * 18 * u;
+    final sa = th - kn, ax = kx + _sin(sa) * 17 * u, ay = ky + _cos(sa) * 17 * u;
+    const k = skin;
+    final o = 1.4 * u;
+    taper(c, hip0, hip1, kx, ky, 7.5 * u * chub + o, 6 * u + o, ink);
+    taper(c, kx, ky, ax, ay, 6 * u + o, 4.6 * u + o, ink);
+    taper(c, hip0, hip1, kx, ky, 7.5 * u * chub, 6 * u, k);
+    taper(c, kx, ky, ax, ay, 6 * u, 4.6 * u, k);
+    c.save();
+    c.translate(ax, ay);
+    c.rotate(-sa * 0.3);
+    c.moveTo(-2.5 * u, -1.5 * u);
+    c.curveTo(-2.5 * u, 2.5 * u, 6 * u, 2.8 * u, 7 * u, 1.2 * u);
+    c.curveTo(7 * u, -1 * u, 2 * u, -2.2 * u, -2.5 * u, -1.5 * u);
+    c.closePath();
+    rgb(c, k);
+    c.fillPreserve();
+    rgb(c, ink);
+    c.setLineWidth(0.7 * u);
+    c.stroke();
+    c.restore();
+    if (who == 'malli' && near) {
+      c.setLineWidth(1.2 * u);
+      rgb(c, const C3(0.95, 0.75, 0.25));
+      ell(c, ax, ay - 2.5 * u, 3 * u, 1 * u);
+      c.stroke();
+    }
+  }
+
+  void armF(double phi, bool near) {
+    final sx = hip0 + 2 * u + lean * 20 * u, sy = hip1 - 24 * u;
+    final a = -(!run ? 0.55 : 0.9) * _sin(phi);
+    final ex = sx + _sin(a) * 12 * u, ey = sy + _cos(a) * 12 * u;
+    final fa = a + (!run ? 0.35 : 1.3);
+    final hx_ = ex + _sin(fa) * 11 * u, hy_ = ey + _cos(fa) * 11 * u;
+    const k = skin;
+    final o = 1.3 * u;
+    taper(c, sx, sy, ex, ey, 5.5 * u * chub + o, 4.6 * u + o, ink);
+    taper(c, ex, ey, hx_, hy_, 4.6 * u + o, 3.8 * u + o, ink);
+    taper(c, sx, sy, ex, ey, 5.5 * u * chub, 4.6 * u, k);
+    taper(c, ex, ey, hx_, hy_, 4.6 * u, 3.8 * u, k);
+    hand(c, hx_, hy_, 2.6 * u, -fa, k);
+    if (near) taper(c, sx, sy, sx + (ex - sx) * 0.45, sy + (ey - sy) * 0.45, 7 * u * chub, 6 * u, top);
+  }
+
+  armF(ph + pi, false);
+  if (who == 'malli') {
+    // braid behind
+    final hx = hip0 + lean * 30 * u + 3 * u, hy = hip1 - 41 * u;
+    c.setLineWidth(4.5 * u);
+    rgb(c, hair);
+    c.setLineCap(ui.StrokeCap.round);
+    final sw = _sin(ph) * 2 * u;
+    c.moveTo(hx - 8 * u, hy - 4 * u);
+    c.curveTo(hx - 14 * u, hy + 8 * u, hx - 15 * u - sw, hy + 20 * u, hx - 16 * u - sw, hy + 30 * u);
+    c.stroke();
+    rgb(c, const C3(1, 0.85, 0.1));
+    ell(c, hx - 16 * u - sw, hy + 31 * u, 2.6 * u, 1.7 * u);
+    c.fill();
+  }
+  leg(ph + pi, false);
+  leg(ph, true);
+  // torso (side)
+  final tx = hip0 + lean * 14 * u, ty = hip1;
+  if (who == 'malli') {
+    c.moveTo(tx - 6 * u, ty - 26 * u);
+    c.curveTo(tx + 2 * u, ty - 28 * u, tx + 8 * u, ty - 24 * u, tx + 8 * u, ty - 12 * u);
+    c.lineTo(tx + 7 * u, ty - 6 * u);
+    c.lineTo(tx - 6 * u, ty - 6 * u);
+    c.curveTo(tx - 8 * u, ty - 14 * u, tx - 8 * u, ty - 22 * u, tx - 6 * u, ty - 26 * u);
+    c.closePath();
+    fillStroke(c, top, lw: lw);
+    final sw = _sin(ph) * 2 * u;
+    c.moveTo(tx - 7 * u, ty - 8 * u);
+    c.lineTo(tx + 7 * u, ty - 8 * u);
+    c.curveTo(tx + 11 * u, ty, tx + 14 * u + sw, ty + 6 * u, tx + 15 * u + sw, ty + 9 * u);
+    c.curveTo(tx + 5 * u, ty + 11 * u, tx - 8 * u, ty + 11 * u, tx - 13 * u + sw, ty + 9 * u);
+    c.curveTo(tx - 12 * u, ty + 2 * u, tx - 9 * u, ty - 4 * u, tx - 7 * u, ty - 8 * u);
+    c.closePath();
+    fillStroke(c, bot, lw: lw);
+    rgb(c, const C3(0.75, 0.2, 0.15));
+    c.moveTo(tx - 13 * u + sw, ty + 8 * u);
+    c.curveTo(tx - 8 * u, ty + 10 * u, tx + 5 * u, ty + 10 * u, tx + 15 * u + sw, ty + 8 * u);
+    c.setLineWidth(1.6 * u);
+    c.stroke();
+  } else {
+    final w = 9 * u * chub;
+    c.moveTo(tx - w * 0.8, ty - 26 * u);
+    c.curveTo(tx + w * 0.4, ty - 28 * u, tx + w * 1.1, ty - 22 * u, tx + w * 1.05, ty - 8 * u);
+    c.curveTo(tx + w, ty - 2 * u, tx + w * 0.8, ty + 1 * u, tx + w * 0.6, ty + 2 * u);
+    c.lineTo(tx - w * 0.8, ty + 2 * u);
+    c.curveTo(tx - w * 1.05, ty - 8 * u, tx - w * 1.05, ty - 20 * u, tx - w * 0.8, ty - 26 * u);
+    c.closePath();
+    fillStroke(c, top, lw: lw);
+    if (who == 'bala') {
+      rgb(c, const C3(0.85, 0.95, 0.8));
+      for (var k = 0; k < 4; k++) {
+        c.rectangle(tx - w, ty - 22 * u + k * 5.5 * u, w * 2, 1.6 * u);
+        c.fill();
+      }
+      c.moveTo(tx - w * 0.8, ty);
+      c.lineTo(tx + w * 0.7, ty);
+      c.lineTo(tx + w * 0.75, ty + 8 * u);
+      c.lineTo(tx - w * 0.85, ty + 8 * u);
+      c.closePath();
+      fillStroke(c, bot, lw: lw);
+    }
+  }
+  if (seedr != 0) seed(c, tx + 11 * u, ty - 18 * u, seedr * u, t);
+  armF(ph, true);
+  // head (profile)
+  final hx = tx + 3 * u + lean * 10 * u, hy = ty - 40 * u;
+  final r = 13.5 * u * (who == 'bala' ? 1.05 : 1);
+  taper(c, tx + 1 * u, ty - 27 * u, hx, hy + r * 0.6, 6 * u, 5.5 * u, skin);
+  c.setSource(shadeGrad(hx - r, hy, hx + r, hy, skin, 0.85));
+  c.moveTo(hx - r * 0.95, hy);
+  c.curveTo(hx - r * 1.0, hy - r * 1.2, hx + r * 0.9, hy - r * 1.25, hx + r * 0.95, hy - r * 0.25);
+  c.curveTo(hx + r * 1.18, hy + r * 0.05, hx + r * 1.12, hy + r * 0.2, hx + r * 0.98, hy + r * 0.28);
+  c.curveTo(hx + r * 1.0, hy + r * 0.5, hx + r * 0.95, hy + r * 0.62, hx + r * 0.82, hy + r * 0.78);
+  c.curveTo(hx + r * 0.6, hy + r * 1.05, hx - r * 0.3, hy + r * 1.1, hx - r * 0.7, hy + r * 0.7);
+  c.curveTo(hx - r * 0.95, hy + r * 0.4, hx - r * 0.95, hy + r * 0.2, hx - r * 0.95, hy);
+  c.closePath();
+  c.fillPreserve();
+  rgb(c, ink);
+  c.setLineWidth(lw);
+  c.stroke();
+  rgb(c, skinD);
+  ell(c, hx - r * 0.12, hy + r * 0.12, r * 0.16, r * 0.24);
+  c.fill();
+  final ex = hx + r * 0.52, ey = hy - r * 0.02;
+  if (blink > 0.6) {
+    c.setLineWidth(r * 0.07);
+    rgb(c, const C3(0.1, 0.06, 0.05));
+    c.moveTo(ex - r * 0.14, ey);
+    c.lineTo(ex + r * 0.12, ey + r * 0.03);
+    c.stroke();
+  } else {
+    rgb(c, const C3(1, 1, 1));
+    ell(c, ex, ey, r * 0.13, r * 0.2);
+    c.fill();
+    rgb(c, const C3(0.05, 0.03, 0.02));
+    ell(c, ex + r * 0.05, ey, r * 0.08, r * 0.13);
+    c.fill();
+    rgb(c, const C3(1, 1, 1));
+    ell(c, ex + r * 0.07, ey - r * 0.06, r * 0.03, r * 0.03);
+    c.fill();
+  }
+  c.setLineWidth(r * 0.07);
+  rgb(c, const C3(0.08, 0.05, 0.04));
+  c.moveTo(ex - r * 0.15, ey - r * 0.3);
+  c.curveTo(ex, ey - r * 0.38, ex + r * 0.12, ey - r * 0.36, ex + r * 0.2, ey - r * 0.3);
+  c.stroke();
+  rgb(c, const C3(0.85, 0.45, 0.4), 0.3);
+  ell(c, hx + r * 0.45, hy + r * 0.35, r * 0.15, r * 0.09);
+  c.fill();
+  c.setLineWidth(r * 0.06);
+  rgb(c, const C3(0.3, 0.1, 0.08));
+  c.moveTo(hx + r * 0.72, hy + r * 0.55);
+  c.curveTo(hx + r * 0.8, hy + r * 0.62, hx + r * 0.88, hy + r * 0.6, hx + r * 0.92, hy + r * 0.55);
+  c.stroke();
+  if (who == 'malli') {
+    rgb(c, hair);
+    c.moveTo(hx - r * 0.98, hy + r * 0.35);
+    c.curveTo(hx - r * 1.1, hy - r * 1.3, hx + r * 0.95, hy - r * 1.35, hx + r * 0.9, hy - r * 0.45);
+    c.curveTo(hx + r * 0.5, hy - r * 0.72, hx, hy - r * 0.6, hx - r * 0.35, hy - r * 0.15);
+    c.curveTo(hx - r * 0.5, hy + r * 0.15, hx - r * 0.7, hy + r * 0.35, hx - r * 0.98, hy + r * 0.35);
+    c.fill();
+    rgb(c, const C3(1, 0.85, 0.1));
+    ell(c, hx - r * 0.85, hy + r * 0.25, r * 0.14, r * 0.1);
+    c.fill();
+  } else if (who == 'bala') {
+    rgb(c, hair);
+    c.moveTo(hx - r, hy + r * 0.1);
+    for (var k = 0; k < 7; k++) {
+      final ang = pi * 0.95 + k * pi / 7;
+      c.lineTo(hx + _cos(ang) * r * 1.2, hy - r * 0.1 + _sin(ang) * r * 1.15);
+      c.lineTo(hx + _cos(ang + pi / 14) * r * 0.92, hy - r * 0.15 + _sin(ang + pi / 14) * r * 0.88);
+    }
+    c.lineTo(hx + r * 0.8, hy - r * 0.5);
+    c.curveTo(hx + r * 0.2, hy - r * 0.5, hx - r * 0.3, hy - r * 0.2, hx - r, hy + r * 0.1);
+    c.fill();
+    c.setLineWidth(r * 0.07);
+    rgb(c, const C3(0.15, 0.12, 0.1));
+    ell(c, ex + r * 0.02, ey, r * 0.24, r * 0.24);
+    c.stroke();
+    c.moveTo(ex - r * 0.22, ey);
+    c.lineTo(hx - r * 0.05, hy);
+    c.stroke();
+  }
+  c.restore();
+}
+
+/// Cross-legged on the floor; (x,y) = floor under the body.
+void personSit(Cx c, String who, double x, double y, double h,
+    {double t = 0,
+    double mouth = 0,
+    double blink = 0,
+    String expr = 'smile',
+    Look look = (0, 0),
+    Map<int, double>? arm}) {
+  final u = h / 100;
+  final bot = cloth[who]!.$2;
+  rgb(c, const C3(0, 0, 0), 0.25);
+  ell(c, x, y, 24 * u, 4 * u);
+  c.fill();
+  c.moveTo(x - 23 * u, y - 2 * u);
+  c.curveTo(x - 24 * u, y - 14 * u, x - 8 * u, y - 17 * u, x, y - 15 * u);
+  c.curveTo(x + 8 * u, y - 17 * u, x + 24 * u, y - 14 * u, x + 23 * u, y - 2 * u);
+  c.curveTo(x + 10 * u, y + 2 * u, x - 10 * u, y + 2 * u, x - 23 * u, y - 2 * u);
+  c.closePath();
+  fillStroke(c, bot, lw: u * 0.7);
+  rgb(c, const C3(0.85, 0.65, 0.2));
+  c.setLineWidth(1.6 * u);
+  c.moveTo(x - 22 * u, y - 3 * u);
+  c.curveTo(x - 10 * u, y, x + 10 * u, y, x + 22 * u, y - 3 * u);
+  c.stroke();
+  rgb(c, skinD);
+  ell(c, x - 14 * u, y - 3 * u, 4 * u, 2 * u);
+  c.fill();
+  ell(c, x + 14 * u, y - 3 * u, 4 * u, 2 * u);
+  c.fill();
+  // upper body drawn with the standard person, legs hidden by the lap
+  c.save();
+  c.rectangle(x - 200 * u, y - 200 * u, 400 * u, 186 * u);
+  c.clip();
+  person(c, who, x, y + 27 * u, h,
+      t: t, mouth: mouth, blink: blink, expr: expr, look: look, arm: arm, stick: false);
+  c.restore();
+}
+
+/// Seen from behind (facing into the picture). arms 0..1 raise.
+void personBack(Cx c, String who, double x, double y, double h, {double t = 0, double arms = 0.0}) {
+  final u = h / 100;
+  final top = cloth[who]!.$1, bot = cloth[who]!.$2;
+  final hx = x, hy = y - 77 * u, r = 14 * u;
+  for (final s in const [-1, 1]) {
+    final sx = hx + s * 9.5 * u, sy = y - 59 * u, a = 0.15 + arms * 2.3;
+    final ex = sx + s * _sin(a) * 20 * u, ey = sy + _cos(a) * 20 * u;
+    taper(c, sx, sy, ex, ey, 6 * u, 4.5 * u, skin);
+    hand(c, ex, ey, 3 * u, arms > 0.5 ? pi : 0);
+    taper(c, sx, sy, sx + (ex - sx) * 0.4, sy + (ey - sy) * 0.4, 8 * u, 6.5 * u, top);
+  }
+  final shy = y - 62 * u;
+  c.moveTo(hx - 9 * u, shy);
+  c.curveTo(hx - 3 * u, shy - 1.5 * u, hx + 3 * u, shy - 1.5 * u, hx + 9 * u, shy);
+  c.curveTo(hx + 11.5 * u, shy + 5 * u, hx + 11.5 * u, shy + 10 * u, hx + 11 * u, shy + 14 * u);
+  c.lineTo(hx - 11 * u, shy + 14 * u);
+  c.curveTo(hx - 11.5 * u, shy + 10 * u, hx - 11.5 * u, shy + 5 * u, hx - 9 * u, shy);
+  c.closePath();
+  fillStroke(c, top, lw: 0.7 * u);
+  final hem = shy + 31 * u;
+  c.moveTo(hx - 10 * u, shy + 12 * u);
+  c.lineTo(hx + 10 * u, shy + 12 * u);
+  c.curveTo(hx + 13 * u, shy + 20 * u, hx + 17 * u, hem - 4 * u, hx + 18 * u, hem);
+  c.curveTo(hx + 8 * u, hem + 3 * u, hx - 8 * u, hem + 3 * u, hx - 18 * u, hem);
+  c.curveTo(hx - 17 * u, hem - 4 * u, hx - 13 * u, shy + 20 * u, hx - 10 * u, shy + 12 * u);
+  c.closePath();
+  fillStroke(c, bot, lw: 0.7 * u);
+  rgb(c, skin);
+  ell(c, hx - r * 0.98, hy + r * 0.1, r * 0.17, r * 0.24);
+  c.fill();
+  ell(c, hx + r * 0.98, hy + r * 0.1, r * 0.17, r * 0.24);
+  c.fill();
+  rgb(c, hair);
+  ell(c, hx, hy, r, r * 1.05);
+  c.fill();
+  c.setLineWidth(r * 0.04);
+  rgb(c, const C3(0.25, 0.22, 0.22));
+  c.moveTo(hx, hy - r * 1.0);
+  c.lineTo(hx, hy + r * 0.6);
+  c.stroke();
+  for (final s in const [-1, 1]) {
+    final bx = hx + s * r * 0.45;
+    c.setLineWidth(r * 0.32);
+    rgb(c, hair);
+    c.setLineCap(ui.StrokeCap.round);
+    c.moveTo(bx, hy + r * 0.5);
+    c.curveTo(bx + s * r * 0.1, hy + r * 1.4, bx, hy + r * 2.2, bx + s * r * 0.05, hy + r * 2.9);
+    c.stroke();
+    rgb(c, const C3(1, 0.85, 0.1));
+    ell(c, bx + s * r * 0.05, hy + r * 2.95, r * 0.2, r * 0.13);
+    c.fill();
+  }
+}
+
+// ---------- golden leaves + the Golden Tree ----------
+void leaf(Cx c, double x, double y, double L, double ang,
+    {C3 k = const C3(1, 0.8, 0.25), double a = 1.0, bool vein = true, double? shade}) {
+  if (shade != null) {
+    k = C3(math.min(1, shade), 0.8 * shade, 0.25 * shade);
+    vein = L > 14;
+  }
+  c.save();
+  c.translate(x, y);
+  c.rotate(ang);
+  c.moveTo(0, 0);
+  c.curveTo(L * 0.25, -L * 0.32, L * 0.75, -L * 0.28, L, 0);
+  c.curveTo(L * 0.75, L * 0.28, L * 0.25, L * 0.32, 0, 0);
+  c.closePath();
+  final g = LinearGradient(0, -L * 0.3, 0, L * 0.3)
+    ..stopRgba(0, math.min(1, k.r * 1.05), math.min(1, k.g * 1.12), math.min(1, k.b * 1.3), a)
+    ..stopRgba(1, k.r * 0.78, k.g * 0.7, k.b * 0.5, a);
+  c.setSource(g);
+  c.fillPreserve();
+  c.setRgba(0.55, 0.35, 0.05, 0.7 * a);
+  c.setLineWidth(math.max(0.6, L * 0.03));
+  c.stroke();
+  if (vein) {
+    c.setRgba(0.7, 0.45, 0.08, 0.8 * a);
+    c.setLineWidth(math.max(0.5, L * 0.035));
+    c.moveTo(L * 0.05, 0);
+    c.lineTo(L * 0.92, 0);
+    c.stroke();
+    for (var i = 0; i < 3; i++) {
+      final px = L * (0.25 + i * 0.22);
+      c.moveTo(px, 0);
+      c.lineTo(px + L * 0.12, -L * 0.13);
+      c.stroke();
+      c.moveTo(px, 0);
+      c.lineTo(px + L * 0.12, L * 0.13);
+      c.stroke();
+    }
+  }
+  c.restore();
+}
+
+void tree2(Cx c, double x, double y, double s, double t,
+    {double sway = 0, double glowa = 1.0, double eye = 0}) {
+  final u = s / 100;
+  final rnd = PyRandom(11);
+  glow(c, x, y - 70 * u, 110 * u, const C3(1, 0.8, 0.3), 0.32 * glowa);
+  final tips = <(double, double, double)>[];
+  void branch(double x0, double y0, double ang, double L, double w, int depth, int h0) {
+    final sw = sway * 0.10 * (h0 + 1);
+    final x1 = x0 + _sin(ang + sw) * L, y1 = y0 - _cos(ang + sw) * L;
+    final g = LinearGradient(x0 - w, 0, x0 + w, 0)
+      ..stopRgb(0, 0.28, 0.17, 0.08)
+      ..stopRgb(0.5, 0.48, 0.31, 0.15)
+      ..stopRgb(1, 0.24, 0.14, 0.07);
+    final dx = x1 - x0, dy = y1 - y0;
+    final ln = math.sqrt(dx * dx + dy * dy) + 1e-6;
+    final nx = -dy / ln, ny = dx / ln, w1 = w * 0.62;
+    c.setSource(g);
+    c.moveTo(x0 + nx * w / 2, y0 + ny * w / 2);
+    c.curveTo(x0 + dx * 0.5 + nx * w * 0.45, y0 + dy * 0.5 + ny * w * 0.45, x1 + nx * w1 / 2,
+        y1 + ny * w1 / 2, x1 + nx * w1 / 2, y1 + ny * w1 / 2);
+    c.lineTo(x1 - nx * w1 / 2, y1 - ny * w1 / 2);
+    c.curveTo(x1 - nx * w1 / 2, y1 - ny * w1 / 2, x0 + dx * 0.5 - nx * w * 0.45,
+        y0 + dy * 0.5 - ny * w * 0.45, x0 - nx * w / 2, y0 - ny * w / 2);
+    c.closePath();
+    c.fill();
+    c.arc(x1, y1, w1 / 2, 0, 2 * pi);
+    c.fill();
+    if (depth == 0) {
+      tips.add((x1, y1, ang + sw));
+      return;
+    }
+    final n = depth > 1 ? 2 : 3;
+    for (var k = 0; k < n; k++) {
+      final na = ang + (-0.55 + 1.1 * k / (n - 1)) + rnd.uniform(-0.15, 0.15);
+      final nl = L * rnd.uniform(0.62, 0.78);
+      branch(x1, y1, na, nl, w1, depth - 1, h0 + 1);
+    }
+  }
+
+  // trunk with root flare
+  rgb(c, const C3(0.3, 0.19, 0.09));
+  c.moveTo(x - 22 * u, y + 2 * u);
+  c.curveTo(x - 11 * u, y - 6 * u, x - 9 * u, y - 18 * u, x - 8 * u, y - 40 * u);
+  c.lineTo(x + 8 * u, y - 40 * u);
+  c.curveTo(x + 9 * u, y - 18 * u, x + 11 * u, y - 6 * u, x + 22 * u, y + 2 * u);
+  c.closePath();
+  c.fill();
+  c.setLineWidth(1.1 * u);
+  for (var k = 0; k < 6; k++) {
+    final a_ = 0.55 + 0.4 * _sin(t * 2.2 + k);
+    c.setRgba(1, 0.85, 0.35, a_ * glowa);
+    final sx = x - 14 * u + k * 5.6 * u;
+    c.moveTo(sx, y);
+    final r1 = rnd.uniform(-4, 4), r2 = rnd.uniform(-3, 3);
+    c.curveTo(sx * 0.7 + x * 0.3, y - 14 * u, x + r1 * u, y - 26 * u, x + r2 * u, y - 40 * u);
+    c.stroke();
+  }
+  for (final ang in const [-0.62, -0.18, 0.25, 0.68]) {
+    branch(x + ang * 8 * u, y - 38 * u, ang * 0.9, 26 * u, 9 * u, 3, 0);
+  }
+  // leaves at the tips
+  for (var i = 0; i < tips.length; i++) {
+    final (tx, ty, ta) = tips[i];
+    for (var k = 0; k < 11; k++) {
+      final la = ta + rnd.uniform(-2.2, 2.2) - pi / 2;
+      final dist = rnd.uniform(2, 13) * u;
+      final lx = tx + _cos(la) * dist, ly = ty + _sin(la) * dist * 0.8;
+      final tw = 0.95 + 0.12 * _sin(t * 4 + i * 1.3 + k);
+      final ll = rnd.uniform(7, 11) * u;
+      final lang = la + rnd.uniform(-0.5, 0.5) + _sin(t * 3 + k) * 0.06;
+      leaf(c, lx, ly, ll, lang, shade: tw);
+    }
+    if (i % 2 == 0) {
+      glow(c, tx, ty, 14 * u, const C3(1, 0.95, 0.6), 0.35 * glowa * (0.7 + 0.3 * _sin(t * 3 + i)));
+    }
+  }
+  if (eye > 0) {
+    final ex = x, ey = y - 24 * u, e = math.min(1.0, eye);
+    glow(c, ex, ey, 26 * u * e, const C3(1, 0.9, 0.4), 0.9);
+    rgb(c, const C3(0.15, 0.08, 0.03));
+    ell(c, ex, ey, 10 * u, 5.5 * u * e);
+    c.fill();
+    rgb(c, const C3(1, 0.85, 0.3));
+    ell(c, ex, ey, 7.5 * u, 4.2 * u * e);
+    c.fill();
+    rgb(c, const C3(0.1, 0.05, 0));
+    ell(c, ex, ey, 2 * u, 3.8 * u * e);
+    c.fill();
+  }
+}
