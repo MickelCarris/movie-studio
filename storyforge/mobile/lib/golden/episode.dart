@@ -5,15 +5,16 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'audio.dart';
+import 'cast.dart';
 import 'scenes.dart';
 
 class Episode {
   final String title;
   final List<Shot> shots;
   final List<Map<String, Object>> sound; // sound plan (see SoundMixer)
-  final Map<String, String> voiceFx; // speaker -> 'tree' | 'room'
-  const Episode(this.title, this.shots, this.sound,
-      {this.voiceFx = const {'Tree': 'tree', 'Narrator': 'room'}});
+  final CastBook cast;
+  Episode(this.title, this.shots, this.sound, {CastBook? cast}) : cast = cast ?? CastBook.builtIn();
+  Map<String, String> get voiceFx => cast.voiceFx; // speaker -> 'tree' | 'room'
 
   /// Problems that would stop a render (unknown shot types, places, sounds).
   List<String> check() {

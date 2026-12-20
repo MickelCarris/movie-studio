@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 
 import 'art.dart';
 import 'bgs.dart';
+import 'cast.dart';
 import 'cx.dart';
 import 'pyrandom.dart';
 
@@ -156,7 +157,7 @@ void _photo(Cx c) {
 }
 
 /// Paints frame [t] (seconds into the shot) of shot [s] on [cv] (1280x720).
-void paintScene(ui.Canvas cv, Planned s, double t, PlaceImages pl) {
+void paintScene(ui.Canvas cv, Planned s, double t, PlaceImages pl, [CastBook? cast]) {
   final k = s.kind;
   final d = s.d, p = t / d, m = mouthAt(s, t);
   final ex = s.ex;
@@ -168,7 +169,8 @@ void paintScene(ui.Canvas cv, Planned s, double t, PlaceImages pl) {
       drawPlace(cv, pl.get(bg, true), 1.0 + 0.02 * p, 640, 330);
       final c = Cx(cv, _view(z, 640, 360));
       if (bg == 'kitchen') glow(c, 320, 300, 500, const C3(1, 0.75, 0.3), 0.25);
-      if (sp == 'Kaakai') {
+      final ch = cast?.byName(sp);
+      if (sp == 'Kaakai' || ch?.kind == 'crow') {
         if (s.flag('wall')) {
           rgb(c, const C3(0.45, 0.42, 0.4));
           c.rectangle(0, 630, 1280, 90);
@@ -196,11 +198,13 @@ void paintScene(ui.Canvas cv, Planned s, double t, PlaceImages pl) {
         }
         crow(c, 520, 640, 560, t, mouth: m, blink: blinkAt(t, 2));
       } else {
-        var expr = _exprDefault[sp] ?? 'smile';
+        var expr = ch?.expr ?? _exprDefault[sp] ?? 'smile';
         if (s.flag('dazed')) expr = 'dazed';
         expr = (ex['expr'] as String?) ?? expr;
         final Look look = sp == 'Malli' ? (0.35, 0) : (-0.35, 0);
-        person(c, _who[sp] ?? 'malli', 640, 1185, 1110,
+        final lk = ch?.look ?? CharLook.preset(_who[sp] ?? 'malli');
+        person(c, lk.body, 640, 1185, 1110,
+            charLook: lk,
             t: t,
             mouth: m,
             blink: blinkAt(t, sp.length),

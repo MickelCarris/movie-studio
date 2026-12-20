@@ -44,6 +44,7 @@ flutter:
     # Golden Seed (Make without Kaggle): Episode 1 voice lines for the test film.
     - assets/golden/ep1/vo1/
     - assets/golden/ep1/vo2/
+    - assets/golden/golden_voices.ipynb
   fonts:
     # Golden Seed subtitles (English, and Tamil as the fallback).
     - family: GoldenSub
