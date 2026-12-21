@@ -37,7 +37,7 @@ void main() {
       return;
     }
     final v = <String, Wav>{};
-    for (final s in ep.shots) { if (s.talks) v[s.id] = await loadWav('$dir/vo/${s.id}.wav'); }
+    for (final s in ep.shots) { if (s.talks) v[s.id] = await loadWav('$dir/${Platform.environment['TA'] == '1' ? 'vo_ta' : 'vo'}/${s.id}.wav'); }
     final f = FontLoader(subtitleFont)..addFont(Future.value(File('/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf').readAsBytesSync().buffer.asByteData()));
     await f.load();
     final ta = FontLoader('GoldenSubTa')..addFont(Future.value(File('/home/claude/rel/storyforge/mobile/assets/golden/fonts/MuktaMalar-Bold.ttf').readAsBytesSync().buffer.asByteData()));
@@ -54,7 +54,7 @@ void main() {
       return;
     }
     final work = Directory('/tmp/gwork_e2$p')..createSync(recursive: true);
-    await FilmMaker(ProcessRunner(work), work).make(ep, v, '/tmp/ep2_part$p.mp4');
+    await FilmMaker(ProcessRunner(work), work).make(ep, v, '/tmp/ep2${Platform.environment['TA'] == '1' ? 'ta' : ''}_part$p.mp4');
   }, timeout: const Timeout(Duration(minutes: 60)));
 }
 

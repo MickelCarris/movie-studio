@@ -215,7 +215,7 @@ void paintScene(ui.Canvas cv, Planned s, double t, PlaceImages pl, [CastBook? ca
           c.curveTo(400, 610, 800, 630, 1280, 600);
           c.stroke();
         }
-        crow(c, 520, 640, 560, t, mouth: m, blink: blinkAt(t, 2), silver: !s.flag('young'));
+        crow(c, 520, 640, 560, t, mouth: m, blink: s.flag('smug') ? math.max(blinkAt(t, 2), 0.42) : blinkAt(t, 2), silver: !s.flag('young'));
       } else {
         var expr = ch?.expr ?? _exprDefault[sp] ?? 'smile';
         if (s.flag('dazed')) expr = 'dazed';

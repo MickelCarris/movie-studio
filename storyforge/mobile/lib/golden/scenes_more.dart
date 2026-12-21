@@ -384,7 +384,7 @@ bool paintMoreScenes(ui.Canvas cv, Planned s, double t, PlaceImages pl, CastBook
           t: t,
           mouth: talking ? mouthAt(s, t) : open + chew,
           blink: blinkAt(t, 2),
-          expr: s.flag('munch') ? 'smile' : 'surprised',
+          expr: (ex['expr'] as String?) ?? (s.flag('munch') ? 'smile' : 'surprised'),
           charLook: lk);
       final hy0 = 329 + rise, hr = 83.0;
       if (s.flag('munch')) {

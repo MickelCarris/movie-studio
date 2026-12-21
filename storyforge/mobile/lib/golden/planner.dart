@@ -118,7 +118,13 @@ String _exprFor(String line, GoldenCharacter ch) {
   if (_has(l, ['afraid', 'scared', 'sorry', 'please', "don't", 'never', 'fear', 'help', 'no!', 'remember'])) {
     return 'worried';
   }
-  if (line.contains('!') && ch.expr != 'angry') return 'surprised';
+  if (_has(l, ['who took', 'who wrote', 'how dare', 'thief', 'stop it', 'get out', 'stole'])) return 'angry';
+  if (_has(l, ['good morning', 'hello', 'lovely', 'great', 'done', 'thank', 'yay', 'haha', 'handsome', 'smart',
+    'wow', 'finally', 'brilliant', 'yummy', 'best', 'love'])) {
+    return 'smile';
+  }
+  if (line.contains('!') || RegExp(r'^\W*\w+\?').hasMatch(line) || line.trim().startsWith('...')) return 'surprised';
+  if (line.contains('?')) return ch.expr == 'angry' ? 'surprised' : ch.expr;
   return ch.expr;
 }
 
