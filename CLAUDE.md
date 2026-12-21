@@ -294,3 +294,17 @@ script and with no help from Claude, it can:
   Tamil subtitles), spreading Gemini's free daily limits across days/models;
 - make vertical Shorts, titles and thumbnails.
 Every new feature is judged against this: does it remove a reason to ask Claude?
+
+## Tamil voices: do it the Episode 1 way (Karthik, 2026-12-21)
+Episode 2's Tamil voices were uneven in places; Episode 1's were better. From
+Episode 3 on, make Tamil voices the way Episode 1 did (/home/claude/tamil/batch_vo.py):
+- ONE Gemini request per character with ALL that character's lines, asking for a
+  two-second pause between lines, then split on the silences. Each character then
+  sounds the same in every line, the delivery flows naturally, and the whole
+  episode needs about 9 requests (no daily-limit problem).
+- Same model for everyone (Episode 1 used gemini-3.1-flash-tts-preview with
+  "Read the following Tamil text aloud as <style>. Only speak the Tamil text").
+  Do NOT spread characters over different models (Episode 2 did; it sounded uneven).
+- Check every split line (length vs text, a hear-back transcription) and re-record
+  only the bad ones, then have Karthik listen to a sample before rendering.
+- The app's GeminiVoiceMaker should switch to this batched method too.
