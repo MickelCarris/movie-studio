@@ -3,9 +3,11 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'art.dart' show focusMarks;
 import 'audio.dart';
 import 'bgs.dart';
 import 'cast.dart';
@@ -74,8 +76,9 @@ const _sepia = <double>[
   0, 0, 0, 1, 0,
 ];
 
-/// Draws frame [t] (seconds into the film) as RGBA bytes.
-Future<Uint8List> renderFrame(Timeline tl, double t, PlaceImages pl, {bool subtitles = true, CastBook? cast}) async {
+/// Draws the scene at [t] as a 1280×720 picture (with the flashback look and
+/// the short dip between shots), without subtitles.
+ui.Picture _scenePicture(Timeline tl, double t, PlaceImages pl, CastBook? cast) {
   final rec = ui.PictureRecorder();
   final cv = ui.Canvas(rec, const ui.Rect.fromLTWH(0, 0, 1280, 720));
   final s = t < tl.total ? tl.at(t) : tl.shots.last;
@@ -99,18 +102,146 @@ Future<Uint8List> renderFrame(Timeline tl, double t, PlaceImages pl, {bool subti
     cv.drawRect(const ui.Rect.fromLTWH(0, 0, 1280, 720),
         ui.Paint()..color = ui.Color.fromRGBO(0, 0, 0, (1 - k).clamp(0.0, 1.0)));
   }
+  return rec.endRecording();
+}
+
+String? _subtitleAt(Timeline tl, double t) {
+  final s = t < tl.total ? tl.at(t) : tl.shots.last;
+  final lt = t - s.t0;
   final env = s.env;
-  if (subtitles && s.shot.talks && env != null) {
-    final vd = env.length / fps;
-    if (s.lead - 0.05 <= lt && lt <= s.lead + vd + 0.25) drawSubtitle(cv, s.shot.line!);
-  }
-  final pic = rec.endRecording();
-  final img = await pic.toImage(1280, 720);
+  if (!s.shot.talks || env == null) return null;
+  final vd = env.length / fps;
+  return (s.lead - 0.05 <= lt && lt <= s.lead + vd + 0.25) ? s.shot.line : null;
+}
+
+Future<Uint8List> _bytes(ui.Picture pic, int w, int h) async {
+  final img = await pic.toImage(w, h);
   final bd = await img.toByteData(format: ui.ImageByteFormat.rawRgba);
   img.dispose();
   pic.dispose();
   if (bd == null) throw StateError('Could not read the drawn frame');
   return bd.buffer.asUint8List(bd.offsetInBytes, bd.lengthInBytes);
+}
+
+/// Draws frame [t] (seconds into the film) as RGBA bytes: 1280×720, or
+/// 1080×1920 for a vertical Short when [short] is given.
+Future<Uint8List> renderFrame(Timeline tl, double t, PlaceImages pl,
+    {bool subtitles = true, CastBook? cast, ShortFrame? short}) async {
+  focusMarks.clear();
+  final scene = _scenePicture(tl, t, pl, cast);
+  final sub = subtitles ? _subtitleAt(tl, t) : null;
+  if (short != null) {
+    final s = t < tl.total ? tl.at(t) : tl.shots.last;
+    final pic = short.compose(scene, s, t - s.t0, sub);
+    scene.dispose();
+    return _bytes(pic, 1080, 1920);
+  }
+  final rec = ui.PictureRecorder();
+  final cv = ui.Canvas(rec, const ui.Rect.fromLTWH(0, 0, 1280, 720));
+  cv.drawPicture(scene);
+  scene.dispose();
+  if (sub != null) drawSubtitle(cv, sub);
+  return _bytes(rec.endRecording(), 1280, 720);
+}
+
+/// Shot kinds that show two things far apart: a Short shows the whole
+/// picture instead of following one head.
+const _wideKinds = {'sandals_cu', 'trunk_open', 'mat_empty', 'two_shot', 'village_night', 'lights_rise', 'square_leaves'};
+
+/// Turns 1280×720 scene pictures into a 1080×1920 vertical Short: the camera
+/// follows the characters' heads; when they are too far apart for a tall
+/// frame, the whole picture is shown with a blurred copy behind it.
+class ShortFrame {
+  final String title;
+  ShortFrame(this.title);
+  final Map<String, bool> _wide = {};
+  double? _cx;
+  String? _lastShot;
+
+  static const _cropW = 405.0; // 720 × 9/16
+
+  (double, double)? _span() {
+    if (focusMarks.isEmpty) return null;
+    var lo = 1e9, hi = -1e9;
+    for (final (x, _, r) in focusMarks) {
+      lo = math.min(lo, x - r * 1.1);
+      hi = math.max(hi, x + r * 1.1);
+    }
+    return (lo, hi);
+  }
+
+  ui.Picture compose(ui.Picture scene, Planned s, double lt, String? sub) {
+    final span = _span();
+    final id = s.shot.id;
+    final wide = _wide.putIfAbsent(
+        id, () => _wideKinds.contains(s.kind) || (span != null && span.$2 - span.$1 > _cropW * 0.95));
+    final rec = ui.PictureRecorder();
+    final cv = ui.Canvas(rec, const ui.Rect.fromLTWH(0, 0, 1080, 1920));
+    const sc = 1920 / 720;
+    if (!wide) {
+      var target = span == null ? 640.0 : (span.$1 + span.$2) / 2;
+      target = target.clamp(_cropW / 2, 1280 - _cropW / 2);
+      // follow smoothly inside a shot, cut straight to the new aim on a new shot
+      _cx = (_lastShot == id && _cx != null) ? _cx! + (target - _cx!) * 0.25 : target;
+      cv.save();
+      cv.translate(540 - _cx! * sc, 0);
+      cv.scale(sc);
+      cv.drawPicture(scene);
+      cv.restore();
+    } else {
+      cv.save();
+      cv.translate(540 - 640 * sc, 0);
+      cv.scale(sc);
+      cv.saveLayer(const ui.Rect.fromLTWH(0, 0, 1280, 720),
+          ui.Paint()..imageFilter = ui.ImageFilter.blur(sigmaX: 9, sigmaY: 9, tileMode: ui.TileMode.clamp));
+      cv.drawPicture(scene);
+      cv.restore();
+      cv.restore();
+      cv.drawRect(const ui.Rect.fromLTWH(0, 0, 1080, 1920), ui.Paint()..color = const ui.Color(0x73000000));
+      const f = 1080 / 1280, top = (1920 - 720 * f) / 2;
+      cv.save();
+      cv.translate(0, top);
+      cv.scale(f);
+      cv.clipRect(const ui.Rect.fromLTWH(0, 0, 1280, 720));
+      cv.drawPicture(scene);
+      cv.restore();
+    }
+    _lastShot = id;
+    // the title at the top, and big subtitles in the lower third
+    if (title.isNotEmpty) _text(cv, title.toUpperCase(), 250, 74, const ui.Color(0xFFFFD60A), 18, maxChars: 18);
+    if (sub != null) _text(cv, sub, 1470, 58, const ui.Color(0xFFFFFFFF), 12, maxChars: 26, fromBottom: true);
+    return rec.endRecording();
+  }
+
+  static void _text(ui.Canvas cv, String txt, double y, double size, ui.Color col, double stroke,
+      {int maxChars = 26, bool fromBottom = false}) {
+    final lines = wrapWords(txt, maxChars);
+    final gap = size * 1.25;
+    for (var i = 0; i < lines.length; i++) {
+      ui.Paragraph para(ui.Paint fg) {
+        final b = ui.ParagraphBuilder(ui.ParagraphStyle(textAlign: ui.TextAlign.center, maxLines: 1))
+          ..pushStyle(ui.TextStyle(
+              fontFamily: subtitleFont,
+              fontFamilyFallback: const ['GoldenSubTa'],
+              fontSize: size,
+              fontWeight: ui.FontWeight.bold,
+              foreground: fg))
+          ..addText(lines[i]);
+        return b.build()..layout(const ui.ParagraphConstraints(width: 1080));
+      }
+
+      final st = para(ui.Paint()
+        ..style = ui.PaintingStyle.stroke
+        ..strokeWidth = stroke
+        ..strokeJoin = ui.StrokeJoin.round
+        ..color = const ui.Color(0xE6000000));
+      final fill = para(ui.Paint()..color = col);
+      final baseline = fromBottom ? y - (lines.length - 1 - i) * gap : y + i * gap;
+      final topY = baseline - fill.alphabeticBaseline;
+      cv.drawParagraph(st, ui.Offset(0, topY));
+      cv.drawParagraph(fill, ui.Offset(0, topY));
+    }
+  }
 }
 
 Future<PlaceImages> loadPlaces(Places places, Iterable<Shot> shots) async {
@@ -167,7 +298,8 @@ class FilmMaker {
   Future<File> make(Episode ep, Map<String, Wav> voices, String outPath,
       {void Function(FilmProgress)? onProgress,
       Future<void> Function()? guard,
-      bool subtitles = true}) async {
+      bool subtitles = true,
+      bool vertical = false}) async {
     void say(String s, double f, [String? d]) => onProgress?.call(FilmProgress(s, f, d));
     final problems = ep.check();
     if (problems.isNotEmpty) throw StateError(problems.join('\n'));
@@ -188,7 +320,10 @@ class FilmMaker {
 
     final videoPath = '${work.path}/video_only.mp4';
     final total = (tl.total * fps).round();
-    final writer = VideoWriter(ff, videoPath, threads: threads);
+    final writer = vertical
+        ? VideoWriter(ff, videoPath, w: 1080, h: 1920, threads: threads)
+        : VideoWriter(ff, videoPath, threads: threads);
+    final short = vertical ? ShortFrame(ep.title) : null;
     _writer = writer;
     await writer.start();
     final sw = Stopwatch()..start();
@@ -207,7 +342,7 @@ class FilmMaker {
           }
           say('Drawing the film', 0.08 + 0.84 * done, 'Frame $fi of $total${eta == null ? '' : ' · $eta'}');
         }
-        final bytes = await renderFrame(tl, fi / fps, pl, subtitles: subtitles, cast: ep.cast);
+        final bytes = await renderFrame(tl, fi / fps, pl, subtitles: subtitles, cast: ep.cast, short: short);
         if (pending != null) await pending;
         pending = writer.add(bytes);
       }

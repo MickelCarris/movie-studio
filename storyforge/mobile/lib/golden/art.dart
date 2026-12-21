@@ -102,7 +102,7 @@ void _eye(Cx c, double x, double y, double r, double blink, Look look, double wi
 void face(Cx c, double hx, double hy, double r, double mouth, double blink, String expr,
     double t, Look look, [C3 nose = skinD, double eyeScale = 1, double eyeFlat = 1, double browW = 1]) {
   final er = r * 0.2 * eyeScale, ey = hy + r * 0.02, sep = r * 0.42;
-  final wide = (const {'surprised': 1.25, 'dazed': 0.8, 'angry': 0.9, 'blank': 0.72}[expr] ?? 1.0) * eyeFlat;
+  final wide = (const {'surprised': 1.25, 'dazed': 0.8, 'angry': 0.9, 'blank': 0.72, 'smug': 0.6}[expr] ?? 1.0) * eyeFlat;
   _eye(c, hx - sep, ey, er, blink, look, wide);
   _eye(c, hx + sep, ey, er, blink, look, wide);
   if (expr == 'dazed') {
@@ -125,7 +125,8 @@ void face(Cx c, double hx, double hy, double r, double mouth, double blink, Stri
   for (final s in const [-1, 1]) {
     final bx = hx + s * sep, by = ey - er * 1.75;
     final tilt = (const {'angry': 0.35, 'worried': -0.35, 'surprised': -0.1}[expr] ?? 0) * s;
-    final lift = expr == 'surprised' ? er * 0.4 : 0.0;
+    // smug: one eyebrow raised, the other low
+    final lift = expr == 'surprised' ? er * 0.4 : (expr == 'smug' ? (s > 0 ? er * 0.55 : -er * 0.15) : 0.0);
     c.moveTo(bx - er * 0.9, by - lift + tilt * er * 1.2);
     c.curveTo(bx - er * 0.3, by - er * 0.4 - lift, bx + er * 0.3, by - er * 0.4 - lift,
         bx + er * 0.9, by - lift - tilt * er * 1.2);
@@ -196,6 +197,15 @@ void taper(Cx c, double x0, double y0, double x1, double y1, double w0, double w
 }
 
 /// taper() with a sleeve outline (the `lw=` form in art.py draws no outline).
+/// Where the characters' heads were drawn in the last frame (picture
+/// coordinates and size). Vertical Shorts use these to aim the camera.
+final List<(double, double, double)> focusMarks = [];
+
+void markFocus(Cx c, double x, double y, double r) {
+  final m = c.ctm;
+  focusMarks.add((m.tx(x, y), m.ty(x, y), r * math.sqrt(m.det().abs())));
+}
+
 void hand(Cx c, double x, double y, double r, double ang, [C3 k = skin, double thumb = 1, double curl = 0]) {
   // A hand with a palm, four fingers and a thumb. (x, y) = palm centre;
   // at ang 0 the fingers point down. thumb = +1/-1 picks the side of the
@@ -369,6 +379,7 @@ void person(Cx c, String who, double x, double y, double h,
   final chub = body == 'bala' ? 1.3 : 1.0;
   var hx = x, hy = y - 77 * u;
   final r = 14 * u * (body == 'bala' ? 1.06 : 1.0);
+  markFocus(c, hx, hy, r);
   final breathe = _sin(t * 2.2) * 0.6 * u;
   final kneel = pose == 'kneel';
   if (kneel) hy += 30 * u;
@@ -806,6 +817,7 @@ void _jasmine(Cx c, double x, double y, double r) {
 void crow(Cx c, double x, double y, double s, double t,
     {double mouth = 0, double flap = 0, double blink = 0, double look = 1, bool silver = true}) {
   final u = s / 100;
+  markFocus(c, x, y, 30 * u);
   c.save();
   c.translate(x, y);
   c.scale(look, 1);
@@ -1141,6 +1153,7 @@ void personSide(Cx c, String who, double x, double y, double h,
   armF(ph, true);
   // head (profile)
   final hx = tx + 3 * u + lean * 10 * u, hy = ty - 40 * u;
+  markFocus(c, hx, hy, 14 * u);
   final r = 13.5 * u * (body == 'bala' ? 1.05 : 1);
   taper(c, tx + 1 * u, ty - 27 * u, hx, hy + r * 0.6, 6 * u, 5.5 * u, lk.skin);
   c.setSource(shadeGrad(hx - r, hy, hx + r, hy, lk.skin, 0.85));
@@ -1330,6 +1343,7 @@ void personBack(Cx c, String who, double x, double y, double h, {double t = 0, d
   final u = h / 100;
   final top = lk.sideCloth.$1, bot = lk.sideCloth.$2;
   final hx = x, hy = y - 77 * u, r = 14 * u;
+  markFocus(c, hx, hy, r);
   for (final s in const [-1, 1]) {
     final sx = hx + s * 9.5 * u, sy = y - 59 * u, a = 0.15 + arms * 2.3;
     final ex = sx + s * _sin(a) * 20 * u, ey = sy + _cos(a) * 20 * u;
