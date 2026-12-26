@@ -39,6 +39,7 @@ for sp, ids in by.items():
     if only and sp not in only: continue
     lines = [TA[i] for i in ids]
     voice, style = G.V[sp]
+    style += os.environ.get('EXTRA_'+sp.replace(' ','_'), '')
     G.V['_b'] = (voice, style + (f'. There are {len(lines)} separate lines; leave a long silent pause of two seconds between each line' if len(lines) > 1 else ''))
     a, sr = G.tts_old('_b', '\n\n'.join(lines), model=MODEL)
     sf.write(f'vo_ta/_{sp}.wav', a, sr)
