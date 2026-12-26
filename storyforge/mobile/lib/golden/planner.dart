@@ -13,6 +13,7 @@
 import 'cast.dart';
 import 'episode.dart';
 import 'scenes.dart';
+import 'scenes5.dart' show giveThings;
 
 class ScriptItem {
   final String? speaker; // null = a [what we see] line
@@ -269,6 +270,23 @@ Shot _seeShot(String id, String text, String place, bool night, CastBook cast, L
 
   final person = named.where((n) => cast.byName(n)?.kind == 'person').toList();
   final bedroom = place.startsWith('bedroom') ? place : 'bedroom';
+  // who comes first in the sentence (the giver comes before the one who gets it)
+  int posIn(String n) => text.toLowerCase().indexOf(n.toLowerCase());
+  final inOrder = [...person]..sort((a, b) => posIn(a).compareTo(posIn(b)));
+  if (person.length >= 2 && _has(text, ['gives', 'give', 'hands', 'hand over', 'hands over', 'offers', 'passes', 'pays'])) {
+    final propNames = props.toList()..sort((a, b) => b.length.compareTo(a.length));
+    var thing = propNames.firstWhere((n) => RegExp('\\b${RegExp.escape(n)}', caseSensitive: false).hasMatch(text),
+        orElse: () => '');
+    if (thing.isEmpty) {
+      thing = giveThings.firstWhere((w) => _has(text, [w]), orElse: () => _has(text, ['pays']) ? 'money' : 'parcel');
+    }
+    at(0.7, 'whoosh', 0.3, d: 0.6);
+    return Shot(id, 'give', dur: 3.2, ex: {'place': place, 'who': inOrder.take(2).toList(), 'thing': thing});
+  }
+  if (person.isNotEmpty && _has(text, ['faints', 'faint', 'passes out', 'collapses', 'falls down', 'swoons'])) {
+    at(1.5, 'thud', 0.8);
+    return Shot(id, 'faint_any', dur: 3.2, ex: {'place': place, 'who': person.first});
+  }
   // a drawing from the library (longest name first: "bullock cart" before "cart")
   final propNames = props.toList()..sort((a, b) => b.length.compareTo(a.length));
   final prop = propNames.firstWhere((n) => RegExp('\\b${RegExp.escape(n)}', caseSensitive: false).hasMatch(text),

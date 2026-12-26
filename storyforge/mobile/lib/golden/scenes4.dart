@@ -11,6 +11,7 @@ import 'film_maker.dart' show subtitleFont;
 import 'places4.dart';
 import 'pyrandom.dart';
 import 'scenes.dart';
+import 'scenes5.dart';
 
 const ep4SceneKinds = {
   'pocket', 'valli_tree', 'door_close',
@@ -30,7 +31,7 @@ Set<(String, bool)> placesFor4(Shot s) {
     'run_out' => {('tree_door', false)},
     'celebrate' => {('square_eve', false)},
     'snack_offer' || 'no_shadow' => {('malli_night', false)},
-    _ => <(String, bool)>{},
+    _ => placesFor5(s),
   };
 }
 
@@ -696,5 +697,5 @@ bool paint4(ui.Canvas cv, Planned s, double t, PlaceImages pl, CastBook? cast) {
       }
       return true;
   }
-  return false;
+  return paint5(cv, s, t, pl, cast);
 }

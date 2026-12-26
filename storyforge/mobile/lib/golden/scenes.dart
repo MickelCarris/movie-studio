@@ -13,6 +13,7 @@ import 'props.dart';
 import 'pyrandom.dart';
 import 'scenes_more.dart';
 import 'scenes4.dart' show bentArm;
+import 'scenes5.dart' show scenes5Kinds;
 
 const int vw = 1280, vh = 720, fps = 30;
 
@@ -112,6 +113,7 @@ Set<(String, bool)> placesFor(Shot s) {
 /// Known kinds (for checking a shot list before rendering).
 const sceneKinds = {
   ...moreSceneKinds,
+  ...scenes5Kinds,
   'cu', 'establish', 'walk', 'prop_cu', 'well_cu', 'village_night', 'forest_walk', 'forest_kneel', 'crow_land', 'stone_cu',
   'seed_cu', 'lane_run', 'pot_cu', 'kitchen_stir', 'photo_cu', 'bury', 'window_open',
   'crow_sill', 'plant_kneel', 'soil_cu', 'square_tree', 'tree_sway', 'tree_cu', 'leaf_fall',
