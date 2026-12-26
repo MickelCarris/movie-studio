@@ -1,0 +1,28 @@
+# Golden Seed: quality rules (Karthik's corrections - check EVERY episode before showing him)
+
+Karthik: "Some mistakes are redundant. Don't make me say everything again and again."
+Read this list before writing a script, before planning shots, and check every still against it.
+
+## Acting and movement
+- Every action written in the script is SHOWN on screen (e.g. "Bala pats his pocket" = we see him pat the pocket; "Murugan gives money" = we see the hand give and the other hand take; a snack offered is taken, looked at or eaten).
+- Walking: side view with proper steps, from a real door/edge to a real spot. A character enters ONCE; in the next shots of the same scene they are already there (no walking in twice).
+- Characters talking to each other look AT EACH OTHER (heads/eyes turned toward the other person), never staring at the camera.
+- Expressions match the line: confused = looks confused (raised/uneven brows, eyes up, mouth to one side, scratching head), not angry or blank.
+- No unwanted swaying or random movement.
+
+## Logic and continuity
+- Keep track of WHERE every character is. Someone inside the Tree World cannot be at home in the next shot unless the story says why.
+- Effects happen where their cause is: golden leaves fall near/under the tree (or inside the Tree World), not indoors at home.
+- Doors and entrances: when a door opens, the characters are seen going INTO that door.
+- A voice belongs to the right character (e.g. "Don't come in... she is not me" is Malli's voice from inside, not the Tree).
+- Birds stand ON branches/walls with feet gripping, never hanging in the air.
+
+## Size and scale
+- Real-world sizes: a brass lamp is smaller than a child (about half a child's height); props in proportion to people.
+
+## Voices (English)
+- Tamil names and Tamil foods are pronounced the way Tamil people say them (Murugan, Valli, Kandasamy, Malli, Kaakai, vadai, payasam, sambar, murukku...). Use the Tamil pronunciation table in the voice maker; never let the English voice anglicise them.
+- Tamil voices: the Episode 1 way (see CLAUDE.md).
+
+## Before showing Karthik anything
+1. Re-read this file. 2. Check stills of every shot against each rule. 3. Fix first, then show.
