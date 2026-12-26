@@ -4,6 +4,7 @@
 //   giver reaches out, the thing moves across, the other one takes it.
 // - faint_any: someone clutches their head in shock and topples over.
 // - cheer: one to three people jump for joy, arms up.
+// - memory_bubble: a stolen memory floats past - a bubble with someone inside, laughing.
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
@@ -14,9 +15,9 @@ import 'cx.dart';
 import 'places4.dart' show shopCounter, softShadow;
 import 'props.dart';
 import 'scenes.dart';
-import 'scenes4.dart' show murukku;
+import 'scenes4.dart' show memoryBubble, murukku;
 
-const scenes5Kinds = {'give', 'faint_any', 'cheer'};
+const scenes5Kinds = {'give', 'faint_any', 'cheer', 'memory_bubble'};
 
 /// Things that can be handed over without a drawing from the library.
 const giveThings = {'murukku', 'snack', 'snacks', 'money', 'notes', 'rupees', 'coin', 'coins', 'letter', 'paper', 'note'};
@@ -24,7 +25,7 @@ const giveThings = {'murukku', 'snack', 'snacks', 'money', 'notes', 'rupees', 'c
 Set<(String, bool)> placesFor5(Shot s) {
   final place = (s.ex['place'] as String?) ?? 'square';
   return switch (s.kind) {
-    'give' || 'faint_any' || 'cheer' => {(place, false)},
+    'give' || 'faint_any' || 'cheer' || 'memory_bubble' => {(place, false)},
     _ => <(String, bool)>{},
   };
 }
@@ -144,6 +145,27 @@ bool paint5(ui.Canvas cv, Planned s, double t, PlaceImages pl, CastBook? cast) {
           arm: {1: 0.3 + 2.5 * clutch - f * 0.6, -1: 0.3 + 2.5 * clutch - f * 0.6});
       c.restore();
       if (shop) shopCounter(c);
+      return true;
+    case 'memory_bubble':
+      final name = (ex['who'] as String?) ?? 'Bala';
+      final lk = cast?.byName(name)?.look ?? CharLook.bala;
+      drawPlace(cv, pl.get(place, false), 1.3, 640, 420);
+      final c = Cx(cv, _v(1.3, 640, 420));
+      for (var i = 0; i < 6; i++) {
+        memoryBubble(c, 300 + i * 140.0, 250 + 40 * math.sin(t * 1.1 + i * 1.7), 22 + 6.0 * (i % 3), '', t);
+      }
+      final p = (t / s.d).clamp(0.0, 1.0);
+      final bx = 380 + 520 * p, by = 400 - 60 * p + 14 * math.sin(t * 2.2), r = 120.0;
+      c.save();
+      c.newPath();
+      c.arc(bx, by, r * 0.96, 0, 2 * math.pi);
+      c.clip();
+      // inside the bubble: the person, head and shoulders, laughing
+      person(c, lk.body, bx, by + 300, 380,
+          charLook: lk, t: t, mouth: 0.45 + 0.35 * math.sin(t * 9).abs(), blink: blinkAt(t, 3),
+          expr: 'smile', look: (0, 0));
+      c.restore();
+      memoryBubble(c, bx, by, r, '', t);
       return true;
     case 'cheer':
       final who = ((ex['who'] as List?) ?? const ['Malli']).cast<String>();

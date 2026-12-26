@@ -23,6 +23,9 @@ SCENE 2 - Evening. The village square.
 [Malli passes the parcel to Bala]
 [Murugan faints]
 [Malli, Bala and Grandma jump for joy]
+[Bala holds the murukku up]
+SCENE 3 - Night. The world inside the tree.
+[A golden memory bubble floats past with Bala laughing inside it]
 ''';
     final cast = CastBook([...builtInCast(), ...ep4Characters()]);
     final ep = planEpisode(parseScript(script), cast).episode;
@@ -38,6 +41,8 @@ SCENE 2 - Evening. The village square.
     expect(ep.shots[4].kind, 'faint_any');
     expect(ep.shots[5].kind, 'cheer');
     expect(ep.shots[5].ex['who'], ['Malli', 'Bala', 'Grandma']);
+    expect(ep.shots[6].ex['hold'], {'Bala': 'murukku'});
+    expect(ep.shots[7].kind, 'memory_bubble');
     expect(ep.check(), isEmpty);
     final f = FontLoader(subtitleFont)
       ..addFont(Future.value(File('/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf').readAsBytesSync().buffer.asByteData()));

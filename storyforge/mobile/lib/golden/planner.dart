@@ -278,6 +278,13 @@ Shot _seeShot(String id, String text, String place, bool night, CastBook cast, L
     for (final c in cast.all)
       if (c.kind != 'voice' && RegExp('\\b${RegExp.escape(c.name)}\\b', caseSensitive: false).hasMatch(text)) c.name
   ];
+  // "Young Grandma" also contains "Grandma": keep the shorter name only if it
+  // appears on its own somewhere else in the line
+  named.removeWhere((n) => named.any((m) =>
+      m != n &&
+      m.toLowerCase().contains(n.toLowerCase()) &&
+      !RegExp('\\b${RegExp.escape(n)}\\b', caseSensitive: false)
+          .hasMatch(text.replaceAll(RegExp(RegExp.escape(m), caseSensitive: false), ''))));
   void at(Object dt, String fx, double g, {Object? d, Map<String, num> args = const {}}) =>
       sound.add({'type': 'at', 'shot': id, 'dt': dt, 'fx': fx, 'g': g, 'args': args, if (d != null) 'd': d});
   final crowName = named.firstWhere((n) => cast.byName(n)?.kind == 'crow', orElse: () => '');
@@ -288,6 +295,17 @@ Shot _seeShot(String id, String text, String place, bool night, CastBook cast, L
   // who comes first in the sentence (the giver comes before the one who gets it)
   int posIn(String n) => text.toLowerCase().indexOf(n.toLowerCase());
   final inOrder = [...person]..sort((a, b) => posIn(a).compareTo(posIn(b)));
+  if (person.isNotEmpty && _has(text, ['bubble', 'bubbles'])) {
+    // a memory bubble with someone inside it floats past (they are not there in person)
+    final b = text.toLowerCase().indexOf('bubble');
+    final inside = inOrder.firstWhere((n) => posIn(n) > b, orElse: () => inOrder.first);
+    at(0, 'shimmer', 0.6, d: 3.4);
+    return Shot(id, 'memory_bubble', dur: 3.4, ex: {'place': place, 'who': inside});
+  }
+  final heldThing = giveThings.firstWhere((w) => _has(text, [w]), orElse: () => '');
+  if (person.isNotEmpty && heldThing.isNotEmpty && _has(text, ['holds', 'holding', 'lifts', 'shows', 'carries'])) {
+    return Shot(id, 'establish', dur: 3.2, ex: {'place': place, 'who': person.take(3).toList(), 'hold': {inOrder.first: heldThing}});
+  }
   if (person.length >= 2 && _has(text, ['gives', 'give', 'hands', 'hand over', 'hands over', 'offers', 'passes', 'pays'])) {
     final propNames = props.toList()..sort((a, b) => b.length.compareTo(a.length));
     var thing = propNames.firstWhere((n) => RegExp('\\b${RegExp.escape(n)}', caseSensitive: false).hasMatch(text),

@@ -13,7 +13,7 @@ import 'props.dart';
 import 'pyrandom.dart';
 import 'scenes_more.dart';
 import 'scenes4.dart' show bentArm;
-import 'scenes5.dart' show scenes5Kinds;
+import 'scenes5.dart' show scenes5Kinds, giveThings, handedThing;
 
 const int vw = 1280, vh = 720, fps = 30;
 
@@ -966,14 +966,20 @@ void paintScene(ui.Canvas cv, Planned s, double t, PlaceImages pl, [CastBook? ca
         } else {
           final h = ch.look.body == 'bala' ? 215.0 : ch.look.body == 'malli' ? 205.0 : 250.0;
           // holding a drawing from the library: the arm comes forward, the thing sits in the hand
-          final held = propBook['${(ex['hold'] as Map?)?[ch.name] ?? ''}'];
+          final heldName = '${(ex['hold'] as Map?)?[ch.name] ?? ''}';
+          final held = propBook[heldName];
+          final heldSimple = held == null && giveThings.contains(heldName);
           person(c, ch.look.body, x, place == 'shop' ? 700 : 660, place == 'shop' ? h * 1.6 : h,
               t: t + i * 0.7,
               blink: blinkAt(t, i + 1),
               expr: (ex['expr'] as String?) ?? 'smile',
               look: (x < 640 ? 0.3 : -0.3, 0),
-              arm: held != null ? const {1: 0.9, -1: 0.12} : null,
+              arm: held != null || heldSimple ? const {1: 0.9, -1: 0.12} : null,
               charLook: ch.look);
+          if (heldSimple) {
+            final (hx, hy) = handPos[1] ?? (x + 40, 560.0);
+            handedThing(c, heldName, hx, hy, h * 0.3, t);
+          }
           if (held != null) {
             final (hx, hy) = handPos[1] ?? (x + 40, 560.0);
             final ph = math.min(h * 0.42, h * 0.8 / held.aspect);
