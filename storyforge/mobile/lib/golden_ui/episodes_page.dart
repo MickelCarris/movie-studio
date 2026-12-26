@@ -64,6 +64,7 @@ Malli: What deal, Grandma?
   Kandasamy's shop, Murugan's house, the tree door, the world inside the tree, outside Malli's house at night…).
 • [ … ] = what we see (walks, runs, the crow flies in, leaves fall, the seed glows, the sky eye,
   scratches his head, salutes, hands on her hips, hugs, cries, wakes up…).
+• Anything from your Drawings by its name: [A bullock cart stands by the well], [Bala holds the clay water pot].
 • Name: line = who speaks. Names must match Characters (Narrator and Tree included).''';
 
 /// What to make from an opened episode: the whole film, or a vertical Short of some shots.
