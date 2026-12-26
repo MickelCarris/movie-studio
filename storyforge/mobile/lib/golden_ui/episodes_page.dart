@@ -58,8 +58,10 @@ SCENE 1 - Night. Grandma's kitchen, lamp light.
 Grandma: Sit down, Malli. I have to tell you about the deal.
 Malli: What deal, Grandma?
 
-• SCENE line: time + place (forest, kitchen, bedroom, lane, village square, well, Golden Tree…).
-• [ … ] = what we see (walks, runs, the crow flies in, leaves fall, the seed glows, the sky eye…).
+• SCENE line: time + place (forest, kitchen, bedroom, lane, village square, well, Golden Tree,
+  Kandasamy's shop, Murugan's house, the tree door, the world inside the tree, outside Malli's house at night…).
+• [ … ] = what we see (walks, runs, the crow flies in, leaves fall, the seed glows, the sky eye,
+  scratches his head, salutes, hands on her hips, hugs, cries, wakes up…).
 • Name: line = who speaks. Names must match Characters (Narrator and Tree included).''';
 
 /// What to make from an opened episode: the whole film, or a vertical Short of some shots.
