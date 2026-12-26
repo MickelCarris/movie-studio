@@ -521,6 +521,10 @@ const cloth = {
 /// fall into shadow, and a soft contact shadow sits on the ground.
 bool shadeFigures = true;
 
+/// Where the last drawn standing figure's hands ended up (left -1, right 1),
+/// so a scene can put a ladle, a book or a snack in them. Shoulders too.
+final Map<int, (double, double)> handPos = {}, shoulderPos = {};
+
 void _shadeLayer(Cx c, double x, double y, double h, double flip, void Function() draw) {
   if (!shadeFigures) return draw();
   final m = c.ctm;
@@ -823,6 +827,7 @@ void _personRaw(Cx c, String who, double x, double y, double h,
   for (final s in const [-1, 1]) {
     final sx = hx + s * tw * 0.95, sy = shy + 3 * u;
     final ang = a[s] ?? (walk == 0 ? 0.15 : 0.15 + _sin(ph + (s == 1 ? pi : 0)) * 0.5);
+    shoulderPos[s] = (x + flip * (sx - x), sy);
     if (ang.isNaN) continue; // the caller draws this arm itself (hugs)
     final ex = sx + s * _sin(ang) * 20 * u, ey = sy + _cos(ang) * 20 * u;
     final sleeve = lk.sleeve;
@@ -831,6 +836,8 @@ void _personRaw(Cx c, String who, double x, double y, double h,
     taper(c, mx, my, ex, ey, 5 * u, 4 * u, lk.skin);
     taper(c, sx, sy, sx + (ex - sx) * 0.4, sy + (ey - sy) * 0.4, 8 * u * chub, 6.5 * u * chub, sleeve);
     hand(c, ex, ey + 1 * u, 3 * u, -s * ang * 0.5, lk.skin, -s.toDouble());
+    handPos[s] = (x + flip * (ex - x), ey + 1 * u);
+    shoulderPos[s] = (x + flip * (sx - x), sy);
     if (lk.stick && s == 1 && stick) {
       c.setLineWidth(2.4 * u);
       rgb(c, const C3(0.45, 0.28, 0.12));
