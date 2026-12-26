@@ -470,7 +470,8 @@ void person(Cx c, String who, double x, double y, double h,
     rgb(c, lk.hair);
     ell(c, hx, hy - r * 0.95, r * 0.42, r * 0.33);
     c.fill();
-    rgb(c, const C3(0.6, 0.6, 0.6));
+    // outline: grey around white hair, near-black around dark hair (Valli)
+    rgb(c, lk.hair.r + lk.hair.g + lk.hair.b > 1.8 ? const C3(0.6, 0.6, 0.6) : const C3(0.02, 0.01, 0.01));
     c.setLineWidth(lw);
     ell(c, hx, hy - r * 0.95, r * 0.42, r * 0.33);
     c.stroke();
