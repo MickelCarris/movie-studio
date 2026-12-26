@@ -469,19 +469,22 @@ bool paint4(ui.Canvas cv, Planned s, double t, PlaceImages pl, CastBook? cast) {
       drawPlace(cv, pl.get('tree_world', false), 1.25, 420, 450);
       final c = Cx(cv, _v(1.25, 420, 450));
       final mur = _lk(cast, 'Murugan', CharLook.murugan);
-      final f = _e((t - 0.5) / 0.7);
+      final f = _e((t - 0.9) / 0.7);
       c.save();
       c.translate(420, 660);
       c.rotate(-f * 1.35);
       c.translate(-420, -660);
+      // first he clutches his head in shock (hands up to his head), then topples over
+      final clutch = _e(t / 0.35);
       person(c, mur.body, 420, 660, 250,
-          charLook: mur, t: t, blink: f > 0.3 ? 1 : blinkAt(t), expr: f > 0.3 ? 'dazed' : 'surprised',
-          arm: {1: 0.6 + f, -1: 0.6 + f});
+          charLook: mur, t: t, mouth: s.shot.speaker == 'Murugan' ? m : 0,
+          blink: f > 0.6 ? 1 : blinkAt(t), expr: f > 0.6 ? 'dazed' : 'surprised',
+          arm: {1: 0.3 + 2.5 * clutch - f * 0.6, -1: 0.3 + 2.5 * clutch - f * 0.6});
       c.restore();
       if (f >= 1) {
         // slippers bounce up where he lands
         for (var k = 0; k < 4; k++) {
-          final q = ((t - 1.2 - k * 0.08) / 0.6).clamp(0.0, 1.0);
+          final q = ((t - 1.6 - k * 0.08) / 0.6).clamp(0.0, 1.0);
           if (q <= 0 || q >= 1) continue;
           final sx = 260 + k * 40.0, sy = 600 - 160 * math.sin(q * pi);
           c.setRgba(0.75, 0.2, 0.15);
@@ -526,14 +529,48 @@ bool paint4(ui.Canvas cv, Planned s, double t, PlaceImages pl, CastBook? cast) {
       c.paint();
       return true;
     case 'run_out':
-      // One Malli runs out of the glowing door holding Bala's hand.
-      drawPlace(cv, pl.get('tree_door', false), 1.0, 640, 360);
-      final c = Cx(cv, _v(1.0, 640, 360));
-      glow(c, 640, 480, 380, const C3(1, 0.85, 0.45), 0.6);
+      // Out of the open door: Bala walks out holding "Malli's" hand, then Murugan,
+      // Young Grandma and Kaakai follow. Each one grows from inside the door
+      // (clipped to the doorway) and walks out to the right.
+      drawPlace(cv, pl.get('tree_door', false), 1.08, 640, 400);
+      final c = Cx(cv, _v(1.08, 640, 400));
+      void doorShape() {
+        c.newPath();
+        c.moveTo(560, 640);
+        c.lineTo(560, 400);
+        c.curveTo(560, 300, 720, 300, 720, 400);
+        c.lineTo(720, 640);
+        c.closePath();
+      }
+      glow(c, 640, 480, 420, const C3(1, 0.85, 0.45), 0.5);
+      doorShape();
+      c.setSource(RadialGradient(640, 470, 10, 640, 470, 220)
+        ..stopRgba(0, 1, 1, 0.9, 1)
+        ..stopRgba(1, 1, 0.75, 0.25, 0.85));
+      c.fill();
       final ml = _lk(cast, 'Malli', CharLook.malli), bala = _lk(cast, 'Bala', CharLook.bala);
-      final q = _e(t / d);
-      personSide(c, bala.body, 600 + 540 * q, 700, 270, t: t, phase: t * 2.0, run: true, blink: blinkAt(t, 1), dirn: 1, charLook: bala);
-      personSide(c, ml.body, 480 + 540 * q, 700, 250, t: t, phase: t * 2.0 + 0.5, run: true, blink: 0, dirn: 1, charLook: ml);
+      final mur = _lk(cast, 'Murugan', CharLook.murugan), yg = _lk(cast, 'Young Grandma', CharLook.malli);
+      void walker(double start, double h, double dx, void Function(double x, double y, double sc, double ph) draw) {
+        final q = ((t - start) / 3.0).clamp(0.0, 1.0);
+        if (q <= 0) return;
+        final sc = 0.35 + 0.65 * _e(math.min(1.0, q * 2.2));
+        final x = 640 + dx + 560 * math.max(0.0, q - 0.3), y = 640 + 60 * _e(math.min(1.0, q * 2.2));
+        c.save();
+        if (sc < 0.8) {
+          doorShape();
+          c.clip();
+        }
+        draw(x, y, sc, (t - start) * 1.1);
+        c.restore();
+      }
+      // Bala and the girl, hand in hand (both side view, walking)
+      walker(0.0, 270, -20, (x, y, sc, ph) {
+        personSide(c, ml.body, x + 60 * sc, y, 245 * sc, t: t, phase: ph + 0.5, blink: 0, dirn: 1, charLook: ml);
+        personSide(c, bala.body, x - 40 * sc, y, 265 * sc, t: t, phase: ph, blink: blinkAt(t, 1), dirn: 1, charLook: bala);
+      });
+      walker(1.3, 270, 0, (x, y, sc, ph) => personSide(c, mur.body, x, y, 270 * sc, t: t, phase: ph, blink: blinkAt(t, 2), dirn: 1, charLook: mur));
+      walker(2.1, 240, 0, (x, y, sc, ph) => personSide(c, yg.body, x, y, 235 * sc, t: t, phase: ph, blink: blinkAt(t, 3), dirn: 1, charLook: yg));
+      walker(2.6, 150, 0, (x, y, sc, ph) => crow(c, x, y - 200 * sc, 150 * sc, t, flap: math.sin(t * 20) * 0.8));
       return true;
     case 'celebrate':
       // Evening square: villagers cheer, lamps lit; a leaf lands on Murugan.

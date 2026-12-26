@@ -21,22 +21,27 @@ SCENE 2 - Morning. The village square, golden leaves drifting.
 [Kaakai lands on the wall, looking around]
 Kaakai: Has anyone seen Malli? Small girl. Braids. Too brave for her own good.
 Murugan: Malli? Never heard of her. Is she a new vegetable?
+Kaakai: I saw the golden leaves take her last night. Malli is trapped inside the tree.
 [Bala pats his shirt pocket, puzzled, and finds one murukku]
 Bala: I feel like I lost something important.
 Bala: Not a snack. Then it's not important.
 Kaakai: Brilliant. Our only hope measures life in snacks.
 [Bala looks at the murukku, then puts it carefully back in his pocket]
 Bala: I am saving this murukku. For... someone. I don't know who.
+Bala: I don't remember any Malli. But a talking crow is never wrong. Let's go.
 SCENE 3 - Day. Kandasamy's shop, a heavy red book on the table.
 [Young Grandma marches in, hands on her hips]
 Young Grandma: Kandasamy boy! You still owe me ten rupees change!
 Kandasamy: Boy? Madam, I am sixty years old!
 Young Grandma: Sixty years ago you were eight and you cheated me. Pay up.
 [Kandasamy's red book shakes in his hands]
-Young Grandma: And my receipt went into the tree. Remember that.
+Young Grandma: The tree takes whatever we forget. My receipt went in there too.
+[Kaakai lands on the shop counter]
+Kaakai: A girl who looks exactly like you is missing.
+Young Grandma: Like me? Then the tree took her. Take me there, now!
 SCENE 4 - Day. The Golden Tree, its bark softly glowing.
 [Bala knocks on the bark three times]
-Bala: Hello? Is Malli at home?
+Bala: Hello? Is... Malli at home? Whoever she is?
 Tree: Password.
 Bala: Vadai? Payasam? Sambar? Double vadai?
 [A golden leaf drops on Bala's head with every guess]
