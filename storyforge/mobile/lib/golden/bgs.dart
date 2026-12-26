@@ -6,6 +6,7 @@ import 'dart:ui' as ui;
 
 import 'art.dart' show glow;
 import 'cx.dart';
+import 'places4.dart';
 import 'pyrandom.dart';
 
 const double ss = 1.5;
@@ -416,12 +417,13 @@ void paintPlace(Cx c, String name) {
       c.rectangle(80, 560, 380, 40);
       c.fill();
     default:
-      throw ArgumentError('Unknown place: $name');
+      paintPlace4(c, name); // Episode 4 places (detailed style)
   }
 }
 
 const placeNames = [
-  'forest', 'village_night', 'lane', 'kitchen', 'bedroom', 'square', 'square_eve', 'kitchen_day', 'bedroom_day'
+  'forest', 'village_night', 'lane', 'kitchen', 'bedroom', 'square', 'square_eve', 'kitchen_day', 'bedroom_day',
+  ...places4,
 ];
 
 /// Cache of painted places (sharp and blurred), as GPU images.
