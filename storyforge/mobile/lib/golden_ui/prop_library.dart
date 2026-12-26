@@ -4,6 +4,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 
@@ -21,8 +22,25 @@ class PropLibrary {
 
   static String _file(String name) => '${name.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '_')}.json';
 
+  static const starters = ['bicycle', 'bullock_cart', 'clay_water_pot'];
+
+  /// The starter drawings that come with the app, copied in once (a drawing
+  /// Karthik deleted is not brought back).
+  static Future<void> _seed(Directory d) async {
+    final mark = File('${d.path}/.seeded');
+    if (testDir != null || await mark.exists()) return;
+    for (final n in starters) {
+      try {
+        final f = File('${d.path}/$n.json');
+        if (!await f.exists()) await f.writeAsString(await rootBundle.loadString('assets/golden/drawings/$n.json'));
+      } catch (_) {}
+    }
+    await mark.writeAsString('1');
+  }
+
   /// Every approved drawing.
   static Future<List<PropDef>> all() async {
+    await _seed(await dir());
     final out = <PropDef>[];
     for (final f in (await dir()).listSync().whereType<File>().where((f) => f.path.endsWith('.json'))) {
       try {

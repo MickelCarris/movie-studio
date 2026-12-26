@@ -42,6 +42,8 @@ flutter:
     # Golden Seed (Make without Kaggle): Episode 1 voice lines for the test film
     # (made by the APK build with Kokoro; audio is never stored in the repo).
     - assets/golden/ep1/vo1/
+    # Starter drawings (Gemini-made, approved): copied into the drawing library once.
+    - assets/golden/drawings/
     - assets/golden/ep1/vo2/
     - assets/golden/golden_voices.ipynb
   fonts:
