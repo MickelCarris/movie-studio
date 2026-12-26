@@ -1,10 +1,20 @@
 // Tamil voices for a Golden Seed episode, made on the phone with Gemini's
-// text-to-speech (the free key from Settings). The lines are translated into
-// spoken Tamil first; every finished line is kept on the phone, so if
-// Gemini's daily limit is reached, tapping again tomorrow carries on.
+// text-to-speech (the free keys from Settings), the Episode 1 way:
+// - ONE request per character with all of that character's lines and a
+//   two-second pause between them, then split on the silences, so a character
+//   sounds the same in every line (an episode needs about 9 requests);
+// - the SAME model for every character and every episode (locked on first use);
+// - a blocked answer (safety) is never retried, so no request is wasted;
+// - every split line is checked (length against its text) and only bad lines
+//   are recorded again, once;
+// - each character's voice is compared with their first appearance (pitch and
+//   speed) and any difference is reported before the film is made.
+// Every finished line is kept on the phone, so if the daily limit is reached,
+// tapping again tomorrow carries on; several keys can be given (one per line).
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
@@ -23,8 +33,6 @@ class GeminiVoiceError implements Exception {
   @override
   String toString() => message;
 }
-
-const _models = ['gemini-3.8-flash-tts', 'gemini-3.1-flash-tts-preview', 'gemini-2.5-flash-preview-tts'];
 
 Future<Directory> _dir(String sub) async {
   final d = Directory('${(await getApplicationDocumentsDirectory()).path}/golden/$sub');
@@ -94,121 +102,363 @@ Wav _raw(Uint8List b) {
   return Wav(x, 24000);
 }
 
+/// Tamil voice models in order of preference. One is locked for good on first
+/// use so voices never change between characters or episodes.
+const voiceModels = ['gemini-3.1-flash-tts-preview', 'gemini-2.5-flash-preview-tts'];
+
+/// The longest a single request may be (lines per character batch).
+const maxBatch = 18;
+
+class _Blocked implements Exception {
+  final String why;
+  _Blocked(this.why);
+}
+
+class _Daily implements Exception {}
+
+class _KeyRefused implements Exception {
+  final String why;
+  _KeyRefused(this.why);
+}
+
+class _NoModel implements Exception {}
+
+/// The keys: one key, or several separated by commas or spaces.
+List<String> splitKeys(String? s) => (AppSettings()..geminiKey = s).geminiKeys;
+
+/// Splits a batch recording into [n] lines on its [n]-1 longest silences.
+/// Returns null when there are not enough silences to split on.
+List<Wav>? splitOnSilences(Wav w, int n) {
+  if (n == 1) return [w];
+  final hop = (0.02 * w.rate).round();
+  final e = <double>[];
+  for (var i = 0; i + hop < w.data.length; i += hop) {
+    var s = 0.0;
+    for (var j = i; j < i + hop; j++) {
+      s += w.data[j] * w.data[j];
+    }
+    e.add(math.sqrt(s / hop));
+  }
+  if (e.isEmpty) return null;
+  final th = math.max(e.reduce(math.max) * 0.03, 1e-4);
+  final runs = <List<int>>[]; // [length, start, end]
+  var i = 0;
+  while (i < e.length) {
+    if (e[i] < th) {
+      var j = i;
+      while (j < e.length && e[j] < th) {
+        j++;
+      }
+      if (i > 0 && j < e.length && (j - i) * 0.02 >= 0.35) runs.add([j - i, i, j]);
+      i = j;
+    } else {
+      i++;
+    }
+  }
+  if (runs.length < n - 1) return null;
+  runs.sort((a, b) => b[0].compareTo(a[0]));
+  final cuts = [for (final r in runs.take(n - 1)) ((r[1] + r[2]) ~/ 2) * hop]..sort();
+  final edges = [0, ...cuts, w.data.length];
+  return [
+    for (var k = 0; k < n; k++) _trim(Wav(Float64List.sublistView(w.data, edges[k], edges[k + 1]), w.rate))
+  ];
+}
+
+/// How long each line is compared with its share of the text (1.0 = as expected).
+List<double> lengthRatios(List<Wav> segs, List<String> lines) {
+  final exp = [for (final l in lines) l.replaceAll(RegExp(r'\s'), '').length.toDouble().clamp(1.0, 1e9)];
+  final et = exp.reduce((a, b) => a + b);
+  final gt = segs.fold<double>(0, (a, w) => a + w.seconds);
+  return [for (var i = 0; i < segs.length; i++) segs[i].seconds / (exp[i] / et * gt)];
+}
+
+bool lineLooksRight(double ratio) => ratio >= 0.55 && ratio <= 1.8;
+
+/// Median pitch (Hz) of the voiced parts, by autocorrelation (70-600 Hz).
+double medianPitch(Wav w) {
+  final x = w.data;
+  final win = (0.04 * w.rate).round(), step = (0.02 * w.rate).round();
+  final lo = (w.rate / 600).floor(), hi = (w.rate / 70).ceil();
+  var peak = 0.0;
+  for (final v in x) {
+    peak = math.max(peak, v.abs());
+  }
+  final f0 = <double>[];
+  for (var s = 0; s + win + hi < x.length; s += step) {
+    var en = 0.0;
+    for (var j = s; j < s + win; j++) {
+      en += x[j] * x[j];
+    }
+    if (math.sqrt(en / win) < peak * 0.08) continue;
+    var best = 0.0;
+    var bl = 0;
+    for (var lag = lo; lag <= hi; lag++) {
+      var c = 0.0, e2 = 0.0;
+      for (var j = s; j < s + win; j++) {
+        c += x[j] * x[j + lag];
+        e2 += x[j + lag] * x[j + lag];
+      }
+      final r = c / math.sqrt(en * e2 + 1e-12);
+      if (r > best) {
+        best = r;
+        bl = lag;
+      }
+    }
+    if (best > 0.5 && bl > 0) f0.add(w.rate / bl);
+  }
+  if (f0.isEmpty) return 0;
+  f0.sort();
+  return f0[f0.length ~/ 2];
+}
+
+/// Speaking speed: letters per second of speech.
+double lettersPerSecond(List<Wav> ws, List<String> lines) {
+  final letters = lines.fold<int>(0, (a, l) => a + l.replaceAll(RegExp(r'[\s\p{P}]', unicode: true), '').length);
+  final secs = ws.fold<double>(0, (a, w) => a + w.seconds);
+  return secs == 0 ? 0 : letters / secs;
+}
+
 class GeminiVoiceMaker {
-  GeminiVoiceMaker({http.Client? client, this.cacheDir, this.key}) : _http = client ?? http.Client();
+  GeminiVoiceMaker({http.Client? client, this.cacheDir, this.key, this.wait = Future.delayed})
+      : _http = client ?? http.Client();
   final http.Client _http;
   final Directory? cacheDir; // tests
-  final String? key; // tests
+  final String? key; // tests (one key, or several separated by commas)
+  final Future<void> Function(Duration) wait; // tests
   bool _cancel = false;
   void cancel() => _cancel = true;
+
+  /// What the last [make] noticed: voices that differ from the character's first
+  /// appearance, lines recorded again, characters Gemini refused.
+  final List<String> notes = [];
+
+  /// Requests that reached Gemini in the last [make] (each one counts against the daily limit).
+  int requests = 0;
+
+  late List<String> _keys;
+  var _k = 0;
+  late File _modelFile;
   String? _model;
 
   /// Returns shot id -> voice for every talking shot of [ep] (already in Tamil).
+  /// When some characters cannot be made today, the others are kept and a
+  /// [GeminiVoiceError] says which ones are missing and why.
   Future<Map<String, Wav>> make(Episode ep, {Map<String, String> how = const {}, void Function(String)? onProgress}) async {
-    final key = (this.key ?? (await AppSettings.load()).geminiKey ?? '').trim();
-    if (key.isEmpty) throw GeminiVoiceError('Add your Gemini key in Settings first (it is free).');
+    _keys = splitKeys(key ?? (await AppSettings.load()).geminiKey);
+    if (_keys.isEmpty) throw GeminiVoiceError('Add your Gemini key in Settings first (it is free).');
     final cache = cacheDir ?? await _dir('voice_cache_ta');
+    _modelFile = File('${cache.path}/voice_model.txt');
+    _model = await _modelFile.exists() ? (await _modelFile.readAsString()).trim() : null;
+    notes.clear();
+    requests = 0;
     final talk = [for (final sh in ep.shots) if (sh.talks) sh];
-    final out = <String, Wav>{};
-    var done = 0;
+    // group lines by character, in order of first line
+    final by = <String, List<Shot>>{};
     for (final sh in talk) {
-      if (_cancel) throw StateError('Stopped.');
       final ch = ep.cast.byName(sh.speaker);
       if (ch == null) throw GeminiVoiceError('"${sh.speaker}" (shot ${sh.id}) is not in the cast yet.');
-      final base = ch.taStyle.isEmpty ? 'natural and expressive' : ch.taStyle;
-      final style = "$base, speaking natural everyday Chennai Tamil like in today's Tamil films"
-          "${how[sh.id] != null ? ', ${how[sh.id]}' : ''}";
-      final f = File('${cache.path}/${stableHash('gemini-ta|${ch.taVoice}|$style|${sh.line}')}.wav');
-      if (!await f.exists()) {
-        onProgress?.call('Tamil voice ${done + 1} of ${talk.length} (${sh.speaker})');
-        final wav = await _speak(key, sh.line!, ch.taVoice, style);
-        await f.writeAsBytes(wavBytes(wav.data, wav.rate));
+      by.putIfAbsent(ch.name, () => []).add(sh);
+    }
+    final out = <String, Wav>{};
+    final missing = <String>[];
+    var stopDaily = false;
+    var n = 0;
+    for (final e in by.entries) {
+      n++;
+      if (_cancel) throw StateError('Stopped.');
+      final ch = ep.cast.byName(e.key)!;
+      final style = ch.taStyle.isEmpty ? 'natural and expressive' : ch.taStyle;
+      File fileOf(Shot sh) => File('${cache.path}/${stableHash('gemini-ta2|${_model ?? ''}|${ch.taVoice}|$style|${sh.line}')}.wav');
+      final todo = <Shot>[];
+      for (final sh in e.value) {
+        final f = fileOf(sh);
+        if (_model != null && await f.exists()) {
+          out[sh.id] = readWav(await f.readAsBytes());
+        } else {
+          todo.add(sh);
+        }
       }
-      out[sh.id] = readWav(await f.readAsBytes());
-      done++;
+      if (todo.isNotEmpty && !stopDaily) {
+        onProgress?.call('Tamil voices: ${e.key} ($n of ${by.length} characters, ${todo.length} lines)');
+        try {
+          for (var b = 0; b < todo.length; b += maxBatch) {
+            final part = todo.sublist(b, math.min(b + maxBatch, todo.length));
+            final got = await _character(part.map((s) => s.line!).toList(), ch.taVoice, style, e.key);
+            for (var i = 0; i < part.length; i++) {
+              final f = fileOf(part[i]); // the model may have been locked just now
+              await f.writeAsBytes(wavBytes(got[i].data, got[i].rate));
+              out[part[i].id] = got[i];
+            }
+          }
+        } on _Blocked catch (x) {
+          missing.add('${e.key}: Gemini refused to read these lines (${x.why}); it was not asked again, '
+              'so no more of your limit was used. Change a word in the line and tap again.');
+        } on _Daily {
+          stopDaily = true;
+        }
+      }
+      if (stopDaily && e.value.any((sh) => !out.containsKey(sh.id))) {
+        missing.add('${e.key}: the free daily limit of every key is used up');
+        continue;
+      }
+      if (e.value.every((sh) => out.containsKey(sh.id))) {
+        await _compareWithFirst(cache, ch.name, [for (final sh in e.value) out[sh.id]!], [for (final sh in e.value) sh.line!]);
+      }
+    }
+    if (missing.isNotEmpty) {
+      throw GeminiVoiceError('Some Tamil voices are not made yet (the finished ones are kept on the phone):\n'
+          '${missing.map((m) => '• $m').join('\n')}\n'
+          'Tap again after the limit resets (1:30 PM India time) and it carries on.');
     }
     return out;
   }
 
-  Future<Wav> _speak(String key, String text, String voice, String style) async {
-    var why = '';
-    for (var attempt = 0; attempt < 8; attempt++) {
-      if (_cancel) throw StateError('Stopped.');
-      final models = _model != null ? [_model!] : _models;
-      for (final m in models) {
-        final newStyle = !m.startsWith('gemini-2.5');
-        final body = {
-          'contents': [
-            {
-              'role': 'user',
-              'parts': [
-                newStyle
-                    ? {'text': text, 'speech_metadata': {'style': style}}
-                    : {'text': 'Read this Tamil line aloud as $style: $text'}
-              ]
-            }
-          ],
-          'generationConfig': {
-            'responseModalities': ['AUDIO'],
-            'speechConfig': newStyle
-                ? {'voiceConfig': {'voice': voice}, 'languageCode': 'ta-IN'}
-                : {'voiceConfig': {'prebuiltVoiceConfig': {'voiceName': voice}}},
-          },
-        };
-        http.Response r;
-        try {
-          r = await _http
-              .post(Uri.parse('https://generativelanguage.googleapis.com/v1beta/models/$m:generateContent'),
-                  headers: {'Content-Type': 'application/json', 'x-goog-api-key': key}, body: jsonEncode(body))
-              .timeout(const Duration(minutes: 2));
-        } catch (e) {
-          why = 'no connection ($e)';
-          break;
-        }
-        final txt = utf8.decode(r.bodyBytes);
-        if (r.statusCode == 200) {
-          final d = jsonDecode(txt) as Map;
-          final parts = (((d['candidates'] as List?)?.first as Map?)?['content'] as Map?)?['parts'] as List?;
-          for (final p in parts ?? const []) {
-            final inl = ((p as Map)['inlineData'] ?? p['inline_data']) as Map?;
-            final data = inl?['data'] as String?;
-            if (data != null) {
-              _model = m;
-              return _decode(base64Decode(data));
-            }
-          }
-          why = 'Gemini sent no audio';
-          break;
-        }
-        var msg = 'HTTP ${r.statusCode}';
-        String? retry;
-        try {
-          final err = (jsonDecode(txt) as Map)['error'] as Map;
-          msg = '$msg: ${err['message']}';
-          for (final det in (err['details'] as List?) ?? const []) {
-            final rd = (det as Map)['retryDelay'] as String?;
-            if (rd != null) retry = rd;
-          }
-        } catch (_) {}
-        why = msg;
-        // this model doesn't exist for this key: try the next one
-        if (r.statusCode == 404 || (r.statusCode == 400 && _model == null)) continue;
-        if (r.statusCode == 429) {
-          if (msg.toLowerCase().contains('per day') || msg.toLowerCase().contains('daily')) {
-            throw GeminiVoiceError("Gemini's free daily limit is used up. The finished lines are kept: "
-                'tap again tomorrow and it carries on.');
-          }
-          final secs = int.tryParse((retry ?? '').replaceAll(RegExp(r'[^0-9]'), '')) ?? 30;
-          await Future<void>.delayed(Duration(seconds: secs + 2));
-          break;
-        }
-        if (r.statusCode == 401 || r.statusCode == 403) {
-          throw GeminiVoiceError('Gemini did not accept the key ($msg). Check it in Settings.');
-        }
-        break;
-      }
-      await Future<void>.delayed(Duration(seconds: 3 + attempt * 3));
+  /// All [lines] of one character in one request, split and checked; bad lines
+  /// are recorded again one by one (once).
+  Future<List<Wav>> _character(List<String> lines, String voice, String style, String name) async {
+    final batchStyle = lines.length > 1
+        ? '$style. There are ${lines.length} separate lines; leave a long silent pause of two seconds between each line'
+        : style;
+    final whole = await _speak(lines.join('\n\n'), voice, batchStyle);
+    var segs = splitOnSilences(whole, lines.length);
+    if (segs == null) {
+      // not enough pauses: one more try of the whole batch
+      notes.add('$name: the lines ran together, recorded again');
+      segs = splitOnSilences(await _speak(lines.join('\n\n'), voice, batchStyle), lines.length);
+      if (segs == null) throw _Blocked('Gemini did not leave pauses between the lines twice');
     }
-    throw GeminiVoiceError('Gemini could not make a Tamil voice ($why).');
+    final r = lengthRatios(segs, lines);
+    for (var i = 0; i < segs.length; i++) {
+      if (!lineLooksRight(r[i])) {
+        notes.add('$name line ${i + 1}: length looked wrong (${r[i].toStringAsFixed(2)}), recorded again on its own');
+        segs[i] = await _speak(lines[i], voice, style);
+      }
+    }
+    return segs;
+  }
+
+  /// Compares a character's voice with their first appearance (kept on the
+  /// phone) and notes any big difference. The first time, it becomes the reference.
+  Future<void> _compareWithFirst(Directory cache, String name, List<Wav> ws, List<String> lines) async {
+    final f = File('${cache.path}/first_voice_${stableHash(name)}.json');
+    final pitches = [for (final w in ws) medianPitch(w)].where((p) => p > 0).toList()..sort();
+    final pitch = pitches.isEmpty ? 0.0 : pitches[pitches.length ~/ 2];
+    final speed = lettersPerSecond(ws, lines);
+    if (!await f.exists()) {
+      await f.writeAsString(jsonEncode({'name': name, 'pitch': pitch, 'speed': speed}));
+      return;
+    }
+    final ref = jsonDecode(await f.readAsString()) as Map;
+    final rp = (ref['pitch'] as num).toDouble(), rs = (ref['speed'] as num).toDouble();
+    if (rp > 0 && pitch > 0 && (pitch / rp - 1).abs() > 0.12) {
+      notes.add('$name sounds ${pitch > rp ? 'higher' : 'lower'} than in their first episode '
+          '(${pitch.round()} Hz, first ${rp.round()} Hz)');
+    }
+    if (rs > 0 && speed > 0 && (speed / rs - 1).abs() > 0.15) {
+      notes.add('$name speaks ${speed > rs ? 'faster' : 'slower'} than in their first episode '
+          '(${speed.toStringAsFixed(1)} letters/s, first ${rs.toStringAsFixed(1)})');
+    }
+  }
+
+  /// One request with the locked model. Changes key on the daily limit, never
+  /// retries a blocked answer, waits on the per-minute limit.
+  Future<Wav> _speak(String text, String voice, String style) async {
+    while (true) {
+      if (_cancel) throw StateError('Stopped.');
+      final models = _model != null ? [_model!] : voiceModels;
+      try {
+        for (final m in models) {
+          try {
+            final w = await _ask(m, text, voice, style);
+            if (_model != m) {
+              _model = m;
+              await _modelFile.writeAsString(m);
+            }
+            return w;
+          } on _NoModel {
+            if (_model != null) {
+              throw GeminiVoiceError('The Tamil voice model "$_model" that your episodes use is not available '
+                  'any more. Ask for help before changing it: voices would change.');
+            }
+          }
+        }
+        throw GeminiVoiceError('No Gemini voice model works with this key.');
+      } on _Daily {
+        if (++_k >= _keys.length) rethrow;
+      } on _KeyRefused catch (x) {
+        notes.add('A key was not accepted (${x.why})');
+        if (++_k >= _keys.length) throw GeminiVoiceError('Gemini did not accept the key (${x.why}). Check it in Settings.');
+      }
+    }
+  }
+
+  Future<Wav> _ask(String m, String text, String voice, String style) async {
+    final body = {
+      'contents': [
+        {
+          'role': 'user',
+          'parts': [
+            {'text': 'Read the following Tamil text aloud as $style. Only speak the Tamil text:\n$text'}
+          ]
+        }
+      ],
+      'generationConfig': {
+        'responseModalities': ['AUDIO'],
+        'speechConfig': {
+          'voiceConfig': {'prebuiltVoiceConfig': {'voiceName': voice}}
+        },
+      },
+    };
+    for (var attempt = 0; attempt < 4; attempt++) {
+      http.Response r;
+      try {
+        r = await _http
+            .post(Uri.parse('https://generativelanguage.googleapis.com/v1beta/models/$m:generateContent'),
+                headers: {'Content-Type': 'application/json', 'x-goog-api-key': _keys[_k]}, body: jsonEncode(body))
+            .timeout(const Duration(minutes: 4));
+      } catch (e) {
+        if (attempt == 3) throw GeminiVoiceError('No connection to Gemini ($e). The finished voices are kept.');
+        await wait(Duration(seconds: 5 + attempt * 5));
+        continue;
+      }
+      final txt = utf8.decode(r.bodyBytes);
+      if (r.statusCode == 200) {
+        requests++;
+        final d = jsonDecode(txt) as Map;
+        final cand = (d['candidates'] as List?)?.cast<Map>();
+        for (final p in ((cand?.firstOrNull?['content'] as Map?)?['parts'] as List?) ?? const []) {
+          final inl = ((p as Map)['inlineData'] ?? p['inline_data']) as Map?;
+          final data = inl?['data'] as String?;
+          if (data != null) return _decode(base64Decode(data));
+        }
+        final why = cand?.firstOrNull?['finishReason'] ?? (d['promptFeedback'] as Map?)?['blockReason'] ?? 'no audio';
+        throw _Blocked('$why');
+      }
+      var msg = 'HTTP ${r.statusCode}';
+      String? retry;
+      try {
+        final err = (jsonDecode(txt) as Map)['error'] as Map;
+        msg = '$msg: ${err['message']}';
+        for (final det in (err['details'] as List?) ?? const []) {
+          final rd = (det as Map)['retryDelay'] as String?;
+          if (rd != null) retry = rd;
+        }
+      } catch (_) {}
+      final low = msg.toLowerCase();
+      if (r.statusCode == 404 || (r.statusCode == 400 && low.contains('model'))) throw _NoModel();
+      if (r.statusCode == 429) {
+        if (low.contains('per day') || low.contains('daily') || low.contains('perday')) throw _Daily();
+        final secs = int.tryParse((retry ?? '').replaceAll(RegExp(r'[^0-9]'), '')) ?? 30;
+        await wait(Duration(seconds: secs + 2));
+        continue;
+      }
+      if (r.statusCode == 400 || r.statusCode == 401 || r.statusCode == 403) throw _KeyRefused(msg);
+      if (r.statusCode >= 500 && attempt < 3) {
+        await wait(Duration(seconds: 10 + attempt * 10));
+        continue;
+      }
+      throw GeminiVoiceError('Gemini could not make a Tamil voice ($msg).');
+    }
+    throw GeminiVoiceError('Gemini kept asking to wait (per-minute limit). Tap again in a few minutes.');
   }
 }

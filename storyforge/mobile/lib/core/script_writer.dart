@@ -26,7 +26,7 @@ class ScriptWriter {
   static Future<Map<String, dynamic>> withGemini(String story, String language,
       {bool faithful = false}) async {
     final s = await AppSettings.load();
-    final key = (s.geminiKey ?? '').trim();
+    final key = s.firstGeminiKey;
     if (key.isEmpty) {
       throw ScriptError('Add your free Gemini API key first: gear icon → Script writer.');
     }

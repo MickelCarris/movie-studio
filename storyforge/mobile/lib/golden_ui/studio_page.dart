@@ -88,6 +88,7 @@ class _GoldenStudioPageState extends State<GoldenStudioPage> {
   FilmProgress? _progress;
   String? _paused;
   String? _error;
+  List<String> _voiceNotes = const [];
   File? _justMade;
   DeviceStatus _dev = DeviceStatus.unknown;
   Timer? _devTimer;
@@ -136,6 +137,7 @@ class _GoldenStudioPageState extends State<GoldenStudioPage> {
     final set = _set!;
     setState(() {
       _error = null;
+      _voiceNotes = const [];
       _justMade = null;
       _paused = null;
       _progress = const FilmProgress('Getting ready', 0);
@@ -167,7 +169,11 @@ class _GoldenStudioPageState extends State<GoldenStudioPage> {
           if (mounted) setState(() => _progress = FilmProgress('Making the Tamil voices', 0.0, m));
         }
         ep = await tamilEpisode(ep, given: tamilScript, onProgress: say);
-        voices = await gm.make(ep, how: tamilHow, onProgress: say);
+        try {
+          voices = await gm.make(ep, how: tamilHow, onProgress: say);
+        } finally {
+          if (mounted) setState(() => _voiceNotes = List.of(gm.notes));
+        }
       } else if (kaggleVoices) {
         vm = VoiceMaker();
         _voiceMaker = vm;
@@ -353,6 +359,13 @@ class _GoldenStudioPageState extends State<GoldenStudioPage> {
                   child: Padding(
                     padding: const EdgeInsets.all(16),
                     child: SelectableText(_error!),
+                  ),
+                ),
+              if (_voiceNotes.isNotEmpty)
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: SelectableText('Tamil voice check:\n${_voiceNotes.map((n) => '• $n').join('\n')}'),
                   ),
                 ),
               if (_justMade != null)

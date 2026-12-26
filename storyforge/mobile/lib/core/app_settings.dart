@@ -16,7 +16,15 @@ class AppSettings {
   /// 'kaggle' (open AI model on Kaggle's free GPU) or 'quick' (no AI).
   String scriptEngine = 'gemini';
   bool scriptEngineChosen = false; // the user picked one themselves
-  String? geminiKey;
+  String? geminiKey; // one key, or several separated by commas
+
+  /// Every Gemini key given (the Tamil voices move to the next one when a key's
+  /// daily limit is used up).
+  List<String> get geminiKeys =>
+      (geminiKey ?? '').split(RegExp(r'[\s,;]+')).map((k) => k.trim()).where((k) => k.isNotEmpty).toList();
+
+  /// The key for scripts and translation (the first one).
+  String get firstGeminiKey => geminiKeys.isEmpty ? '' : geminiKeys.first;
   String geminiModel = 'gemini-flash-latest';
   /// Kaggle video model: 'fast' (LTX-Video 2B distilled) or 'quality'
   /// (CogVideoX-5B, about 10 min per scene).

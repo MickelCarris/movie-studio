@@ -217,29 +217,30 @@ class GoldenCharacter {
       );
 }
 
-/// The approved Golden Seed cast (Episode 1 looks and voices).
+/// The approved Golden Seed cast (Episode 1 looks and voices). The Tamil voice and
+/// style are exactly the ones Episode 1 was made with; they never change.
 List<GoldenCharacter> builtInCast() => [
       GoldenCharacter(
           name: 'Malli', look: CharLook.malli, expr: 'surprised', enVoice: 'af_sky', enSpeed: 1.0,
-          taVoice: 'Leda', taStyle: 'curious, bright 9-year-old girl', sayAs: 'Mully', builtIn: true),
+          taVoice: 'Leda', taStyle: 'a curious, brave 9-year-old Tamil village girl, natural and expressive', sayAs: 'Mully', builtIn: true),
       GoldenCharacter(
           name: 'Bala', look: CharLook.bala, expr: 'surprised', enVoice: 'am_puck', enSpeed: 1.08,
-          taVoice: 'Achird', taStyle: 'nervous, funny 10-year-old boy who loves snacks', builtIn: true),
+          taVoice: 'Achird', taStyle: 'a friendly young Tamil boy with a high childlike voice, excited and a bit scared', builtIn: true),
       GoldenCharacter(
           name: 'Grandma', look: CharLook.grandma, expr: 'worried', enVoice: 'bf_emma', enSpeed: 0.86,
-          taVoice: 'Gacrux', taStyle: 'slow, kind old grandmother who hides a secret', builtIn: true),
+          taVoice: 'Gacrux', taStyle: 'an old Tamil grandmother, slow, warm but worried, hiding a secret', builtIn: true),
       GoldenCharacter(
           name: 'Murugan', look: CharLook.murugan, expr: 'angry', enVoice: 'am_fenrir', enSpeed: 1.0,
-          taVoice: 'Fenrir', taStyle: 'loud, proud, forgetful village headman', sayAs: 'Moorugan', builtIn: true),
+          taVoice: 'Fenrir', taStyle: 'a loud, bossy but forgetful Tamil village headman, comic', sayAs: 'Moorugan', builtIn: true),
       GoldenCharacter(
           name: 'Kaakai', kind: 'crow', expr: 'smile', enVoice: 'bm_fable', enSpeed: 0.98,
-          taVoice: 'Algenib', taStyle: 'dry, sarcastic crow', builtIn: true),
+          taVoice: 'Algenib', taStyle: 'a dry, sarcastic, gravelly talking crow, deadpan', builtIn: true),
       GoldenCharacter(
           name: 'Tree', kind: 'voice', enVoice: 'bm_george', enSpeed: 0.72, taVoice: 'Algieba',
-          taStyle: 'slow, deep and clear, ancient and eerie (not whispering)', voiceFx: 'tree', builtIn: true),
+          taStyle: 'an ancient magical tree speaking slowly in a deep, calm, eerie voice, every word clear, not whispering', voiceFx: 'tree', builtIn: true),
       GoldenCharacter(
           name: 'Narrator', kind: 'voice', enVoice: 'am_onyx', enSpeed: 0.92, taVoice: 'Charon',
-          taStyle: 'deep, calm storyteller with suspense', voiceFx: 'room', builtIn: true),
+          taStyle: 'a deep, calm, mysterious Tamil storyteller narrating a thriller, natural spoken Tamil', voiceFx: 'room', builtIn: true),
     ];
 
 class CastBook {

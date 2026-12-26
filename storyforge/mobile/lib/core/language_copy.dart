@@ -23,7 +23,7 @@ class CopyError implements Exception {
 /// Tries 3 times; returns the lines, or throws with Gemini's own reason.
 Future<List<String>?> _geminiTranslate(List<String> lines, String dst) async {
   final s = await AppSettings.load();
-  final key = (s.geminiKey ?? '').trim();
+  final key = s.firstGeminiKey;
   if (key.isEmpty) return null;
   final model = s.geminiModel.trim().isEmpty ? 'gemini-flash-latest' : s.geminiModel.trim();
   final lang = languageNames[dst] ?? dst;

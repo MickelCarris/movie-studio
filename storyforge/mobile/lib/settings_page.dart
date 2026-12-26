@@ -68,9 +68,12 @@ class _SettingsPageState extends State<SettingsPage> with WidgetsBindingObserver
   Future<void> _pasteGeminiKey({bool auto = false}) async {
     final data = await Clipboard.getData(Clipboard.kTextPlain);
     final text = (data?.text ?? '').trim();
-    if (RegExp(r'^AIza[0-9A-Za-z_\-]{30,}$').hasMatch(text)) {
+    if (RegExp(r'^(AIza|AQ\.)[0-9A-Za-z_\-.]{30,}$').hasMatch(text)) {
       _waitingForGeminiKey = false;
-      _gemKey.text = text;
+      // a second key is added to the first (the Tamil voices use the next key
+      // when one key's daily limit is used up)
+      final have = (AppSettings()..geminiKey = _gemKey.text).geminiKeys;
+      _gemKey.text = have.contains(text) ? have.join(', ') : [...have, text].join(', ');
       await _saveGemini();
     } else if (!auto && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
@@ -353,7 +356,8 @@ class _SettingsPageState extends State<SettingsPage> with WidgetsBindingObserver
                 TextField(
                   controller: _gemKey,
                   obscureText: true,
-                  decoration: const InputDecoration(labelText: 'Gemini API key'),
+                  decoration: const InputDecoration(
+                      labelText: 'Gemini API key', helperText: 'Several keys? Separate them with commas.'),
                 ),
                 TextField(
                   controller: _gemModel,
