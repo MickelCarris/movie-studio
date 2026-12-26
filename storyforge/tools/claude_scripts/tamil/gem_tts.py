@@ -57,6 +57,7 @@ def tts_old(sp,text,model='gemini-2.5-flash-preview-tts'):
         except Exception as e:
             err=e.read().decode()[:600] if hasattr(e,'read') else repr(e)
             if 'per day' in err: raise RuntimeError('DAILY '+model)
+            if '"code": 403' in err or '"code": 400' in err: raise RuntimeError('REFUSED '+err[:200])
             print('retry',k,err[:80].replace(chr(10),' ')); time.sleep(35 if '429' in err else 8)
     raise RuntimeError('tts failed')
 def transcribe(wav_path,model='gemini-flash-lite-latest'):
