@@ -389,3 +389,43 @@ class FilmMaker {
 
   void dispose() => places.dispose();
 }
+
+/// Puts the channel [intro] before [film] and the [outro] after it, at 1920x1080,
+/// 30 fps, stereo 48 kHz (whatever sizes and sounds the pieces have), so the
+/// film is ready to upload. Writes [outPath].
+Future<File> addIntroOutro(FfRunner ff, Directory work, String film, String outPath,
+    {String? intro, String? outro}) async {
+  final parts = [if (intro != null) intro, film, if (outro != null) outro];
+  final f = StringBuffer();
+  for (var i = 0; i < parts.length; i++) {
+    f.write('[$i:v]scale=1920:1080:force_original_aspect_ratio=decrease:flags=lanczos,'
+        'pad=1920:1080:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30,format=yuv420p[v$i];'
+        '[$i:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo[a$i];');
+  }
+  for (var i = 0; i < parts.length; i++) {
+    f.write('[v$i][a$i]');
+  }
+  f.write('concat=n=${parts.length}:v=1:a=1[v][a]');
+  await work.create(recursive: true);
+  final tmp = '${work.path}/with_intro_tmp.mp4';
+  final r = await ff.run([
+    '-y', '-v', 'error',
+    for (final p in parts) ...['-i', p],
+    '-filter_complex', f.toString(), '-map', '[v]', '-map', '[a]',
+    '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-pix_fmt', 'yuv420p',
+    '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', tmp,
+  ]);
+  if (!r.ok || !File(tmp).existsSync()) {
+    throw EncodeError('Could not add the intro and outro:\n${tailOf(r.log)}');
+  }
+  final out = File(outPath);
+  await out.parent.create(recursive: true);
+  if (out.existsSync()) await out.delete();
+  try {
+    return await File(tmp).rename(outPath);
+  } catch (_) {
+    await File(tmp).copy(outPath);
+    await File(tmp).delete();
+    return File(outPath);
+  }
+}

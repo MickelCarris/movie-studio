@@ -17,6 +17,7 @@ import '../golden/ep2.dart';
 import '../golden/episode.dart';
 import '../golden/film_maker.dart';
 import '../golden/scenes.dart';
+import 'branding.dart';
 import 'characters_page.dart';
 import 'device_guard.dart';
 import 'episodes_page.dart';
@@ -189,13 +190,25 @@ class _GoldenStudioPageState extends State<GoldenStudioPage> {
         voices = await _testVoices(ep, voiceFolder);
       }
       final out = '${(await _filmsDir()).path}/$fileName';
-      final f = await maker.make(ep, voices, out,
+      final (intro, outro) = await ChannelBranding.forLanguage(tamil);
+      final branded = intro != null || outro != null;
+      var f = await maker.make(ep, voices, branded ? '${maker.work.path}/film_body.mp4' : out,
           subtitles: set.subtitles,
           guard: guard.check,
           onProgress: (p) {
             DeviceGuard.workUpdate('${p.stage} ${(p.fraction * 100).round()}%', p.fraction);
             if (mounted) setState(() => _progress = p);
           });
+      if (branded) {
+        const m = 'Adding your channel intro and outro';
+        DeviceGuard.workUpdate(m, 0.97);
+        if (mounted) setState(() => _progress = const FilmProgress(m, 0.97));
+        final body = f;
+        f = await addIntroOutro(maker.ff, maker.work, body.path, out, intro: intro?.path, outro: outro?.path);
+        try {
+          await body.delete();
+        } catch (_) {}
+      }
       if (mounted) setState(() => _justMade = f);
     } on GeminiVoiceError catch (e) {
       if (mounted) setState(() => _error = e.message);

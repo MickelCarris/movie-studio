@@ -10,6 +10,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'core/app_settings.dart';
 import 'core/kaggle.dart';
+import 'golden_ui/branding.dart';
 import 'local_tts.dart';
 
 const languageLabels = {
@@ -160,6 +161,18 @@ class _SettingsPageState extends State<SettingsPage> with WidgetsBindingObserver
     s.scriptEngineChosen = true;
     await s.save();
     setState(() {});
+  }
+
+  Future<void> _pickBranding(String kind) async {
+    final r = await FilePicker.platform.pickFiles(type: FileType.video);
+    final path = r?.files.single.path;
+    if (path == null) return;
+    await ChannelBranding.save(kind, path);
+    if (mounted) {
+      setState(() {});
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('✅ ${ChannelBranding.labels[kind]} saved')));
+    }
   }
 
   Future<void> _saveGemini() async {
@@ -396,6 +409,32 @@ class _SettingsPageState extends State<SettingsPage> with WidgetsBindingObserver
                     'with lip sync (no key needed). Tamil versions are dubbed: Sarvam AI or phone '
                     'voices, no lip sync (see below).'),
               ),
+              const Divider(height: 32),
+              Text('Channel intro and outro', style: Theme.of(context).textTheme.titleMedium),
+              const Text('Added to every Golden Seed film made on this phone, so it is ready to upload.'),
+              for (final k in ChannelBranding.kinds)
+                FutureBuilder<File?>(
+                  future: ChannelBranding.file(k),
+                  builder: (context, snap) {
+                    final has = snap.data != null;
+                    return ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: Icon(has ? Icons.check_circle : Icons.movie_outlined, color: has ? Colors.green : null),
+                      title: Text(ChannelBranding.labels[k]!),
+                      subtitle: Text(has ? 'Saved' : 'Not chosen'),
+                      trailing: Wrap(children: [
+                        TextButton(onPressed: () => _pickBranding(k), child: Text(has ? 'Change' : 'Choose')),
+                        if (has)
+                          IconButton(
+                            icon: const Icon(Icons.close),
+                            onPressed: () async {
+                              await ChannelBranding.remove(k);
+                              setState(() {});
+                            }),
+                      ]),
+                    );
+                  },
+                ),
               const Divider(height: 32),
               Text('Tamil voices (Sarvam AI)', style: Theme.of(context).textTheme.titleMedium),
               const SizedBox(height: 4),
