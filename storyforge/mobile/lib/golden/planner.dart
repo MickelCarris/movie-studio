@@ -111,6 +111,20 @@ String placeFor(String heading) {
   return night ? 'village_night' : 'square';
 }
 
+/// True when a scene heading names a place the app can draw (otherwise
+/// [placeFor] falls back on the village square or the village at night).
+bool placeKnown(String heading) => _has(heading, [
+      'tree world', 'inside the tree', 'world inside', 'in the tree', 'tree door', 'door in the tree', 'trunk door',
+      'door of the tree', 'shop', 'store', 'stall', 'moneylender', 'kandasamy', "murugan's", 'murugan house',
+      "headman's", 'headman house', 'office', "malli's house", "malli's home", 'outside the house', 'doorstep',
+      'courtyard', 'forest', 'wood', 'jungle', 'eye stone', 'stone', 'trees', 'kitchen', 'stove', 'cooking', 'bedroom',
+      'bed', 'window', 'room', 'sleep', 'lane', 'street', 'road', 'path', 'alley', 'house', 'home', 'hut', 'inside',
+      'grandma', 'well', 'square', 'golden tree', 'tree', 'temple', 'market', 'crowd', 'headman', 'village',
+    ]);
+
+/// Words the English voices can't say well (they belong in the Tamil version).
+const notEnglish = ['ayyo', 'anna', 'akka', 'paati', 'thatha', 'appa', 'amma', 'macha', 'machan', 'crore', 'lakh', 'aiyo', 'enna', 'seri'];
+
 /// Background for close-ups in a place (the blurred copy of the same place).
 String cuBackground(String place) => place == 'village_night' ? 'lane' : place;
 
@@ -182,10 +196,29 @@ PlanResult planEpisode(ParsedScript script, CastBook cast, {Set<String> props = 
     if (!startsWithSee) {
       shots.add(Shot(id(), 'establish', dur: 3.0, ex: {'place': place, 'who': present.take(3).toList()}));
     }
+    if (!placeKnown(sc.heading)) {
+      notes.add('Scene ${si + 1} ("${sc.heading}"): the app has no drawing of this place yet, so it uses '
+          '${place == 'square' ? 'the village square' : 'the village at night'}. Name a known place, or add one.');
+    }
     for (final it in sc.items) {
       if (it.speaker == null) {
-        shots.add(_seeShot(id(), it.text, place, night, cast, present, sound, props));
+        final shot = _seeShot(id(), it.text, place, night, cast, present, sound, props);
+        if (shot.ex['generic'] == 1 && !_has(it.text, ['stand', 'stands', 'standing', 'look around', 'looks around', 'wait', 'waits'])) {
+          notes.add('Scene ${si + 1}: "[${it.text}]" has no acting in the app yet: it will be a wide shot with the '
+              'characters standing. Reword it with a known action (walks, gives, holds, scratches his head, faints...) '
+              'or add a drawing.');
+        }
+        shots.add(shot);
         continue;
+      }
+      final words = it.text.split(RegExp(r'\s+')).where((w) => w.isNotEmpty).length;
+      if (words > 20) {
+        notes.add('Scene ${si + 1}: ${it.speaker}\'s line has $words words (keep it under 20 so it fits one shot): "${it.text}"');
+      }
+      for (final w in notEnglish) {
+        if (RegExp('\\b$w\\b', caseSensitive: false).hasMatch(it.text)) {
+          notes.add('Scene ${si + 1}: "$w" is not an English word; the English voices will say it badly. Keep it for the Tamil version.');
+        }
       }
       final ch = cast.byName(it.speaker);
       if (ch == null) {
@@ -532,7 +565,8 @@ Shot _seeShot(String id, String text, String place, bool night, CastBook cast, L
   final glowy = _has(text, ['glow', 'shine', 'golden', 'magic', 'light']);
   if (glowy) at(0, 'shimmer', 0.5, d: 3.0);
   final tree = place.startsWith('square') && _has(text, ['tree']);
-  return Shot(id, 'establish', dur: 3.0, ex: {'place': place, 'who': who.take(3).toList(), if (glowy) 'glow': 1, if (tree) 'tree': 430});
+  return Shot(id, 'establish', dur: 3.0,
+      ex: {'place': place, 'who': who.take(3).toList(), if (glowy) 'glow': 1, if (tree) 'tree': 430, if (!glowy && !tree) 'generic': 1});
 }
 
 /// A short, readable summary of a planned shot (for the review screen).

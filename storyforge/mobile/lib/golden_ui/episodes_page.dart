@@ -148,7 +148,6 @@ class _EpisodePageState extends State<EpisodePage> {
   @override
   Widget build(BuildContext context) {
     final plan = _plan;
-    final problems = plan == null ? const <String>[] : [...plan.notes, ...plan.episode.check()];
     final canMake = plan != null && plan.episode.shots.isNotEmpty && plan.episode.check().isEmpty;
     return PopScope(
       onPopInvokedWithResult: (_, __) => _save(),
@@ -183,9 +182,17 @@ class _EpisodePageState extends State<EpisodePage> {
           ),
           if (plan != null) ...[
             const SizedBox(height: 12),
-            for (final p in problems)
+            // things that stop the film (red) and things worth fixing first (amber)
+            for (final p in plan.episode.check())
               Card(
                 color: Theme.of(context).colorScheme.errorContainer,
+                child: Padding(padding: const EdgeInsets.all(10), child: Text(p)),
+              ),
+            if (plan.notes.isNotEmpty)
+              Text('Script check (${plan.notes.length})', style: Theme.of(context).textTheme.titleSmall),
+            for (final p in plan.notes)
+              Card(
+                color: Colors.amber.shade100,
                 child: Padding(padding: const EdgeInsets.all(10), child: Text(p)),
               ),
             Text(
