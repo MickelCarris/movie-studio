@@ -9,8 +9,8 @@ G.V.update({
  'Kaakai': ('Algenib', 'a dry, sarcastic, gravelly talking crow, deadpan'),
  'Tree': ('Algieba', 'an ancient magical tree speaking slowly in a deep, calm, eerie voice, every word clear, not whispering'),
  'Young Grandma': ('Kore', 'a brave 9-year-old Tamil girl from long ago, soft and sad'),
- 'Valli': ('Pulcherrima', 'a sharp, bossy but loving Tamil village wife, comic, quick tongue'),
- 'Kandasamy': ('Sadachbia', 'a greedy but funny old Tamil moneylender, fussy and nasal'),
+ 'Valli': ('Aoede', 'a loud, sharp Tamil village wife scolding her husband, comic, quick tongue'),
+ 'Kandasamy': ('Puck', 'a fast-talking, cheerful, greedy Tamil moneylender, comic'),
 })
 MODEL = sys.argv[1] if len(sys.argv) > 1 else 'gemini-3.1-flash-tts-preview'
 only = sys.argv[2].split(',') if len(sys.argv) > 2 else None
