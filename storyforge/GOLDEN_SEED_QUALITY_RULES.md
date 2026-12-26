@@ -47,3 +47,8 @@ Read this list before writing a script, before planning shots, and check every s
   - The look-alike girl = Leda (same as Malli)
   Reference files = the Episode 3 lines cut from that zip (ep3/vo/kandasamy_*.wav, ep3/vo/wife_*.wav, ep3/vo/girl_*.wav).
 - Episode 2 voices are NOT a reference (uneven). Voices made in later episodes are never a new reference; always compare with the first appearance.
+
+## Modulation must match the first appearance too (Karthik, 27 Dec 2026)
+Check every character's pitch range (semitones, 10th-90th percentile) and speed (letters per second) against their first-appearance lines, not just the voice name.
+Episode 1 Tamil standard: Malli 9.2 st / 9.8 l/s, Bala 11.8 / 10.2, Murugan 10.4 / 8.8, Kaakai 4.1 / 8.8 (flat, deadpan, slow).
+Episode 4 Tamil missed it: Malli 7.7 / 13.0 and Bala 10.0 / 12.8 (too fast, too flat), Kaakai 9.6 (too lively). Fix before any render: stretch speed and scale the pitch contour (pyworld) until both are within 10%.
