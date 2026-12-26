@@ -66,7 +66,8 @@ Malli: What deal, Grandma?
 class FilmRequest {
   final Episode episode;
   final bool short;
-  const FilmRequest(this.episode, {this.short = false});
+  final bool tamil; // Tamil voices and subtitles (Gemini), same pictures
+  const FilmRequest(this.episode, {this.short = false, this.tamil = false});
 }
 
 /// Opens an episode; pops with a [FilmRequest] when the user taps Make.
@@ -202,6 +203,17 @@ class _EpisodePageState extends State<EpisodePage> {
                   : null,
               icon: const Icon(Icons.play_circle),
               label: const Text('Make this film (voices on Kaggle CPU)'),
+            ),
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              onPressed: canMake
+                  ? () async {
+                      await _save();
+                      if (context.mounted) Navigator.pop(context, FilmRequest(plan.episode, tamil: true));
+                    }
+                  : null,
+              icon: const Icon(Icons.translate),
+              label: const Text('Make the Tamil film (Gemini voices)'),
             ),
             const Divider(height: 32),
             Text('Make a Short (vertical, 15-60 s)', style: Theme.of(context).textTheme.titleMedium),

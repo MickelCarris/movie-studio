@@ -374,7 +374,9 @@ class _GoldenStudioPageState extends State<GoldenStudioPage> {
                 onMake: (r) {
                   final name = r.episode.title.replaceAll(RegExp(r'[^A-Za-z0-9 _.\-]'), '').trim();
                   final base = name.isEmpty ? 'Golden Seed episode' : name;
-                  _make(r.episode, '', r.short ? '$base - Short.mp4' : '$base.mp4', kaggleVoices: true, short: r.short);
+                  final file = '$base${r.tamil ? ' (Tamil)' : ''}${r.short ? ' - Short' : ''}.mp4';
+                  _make(r.episode, '', file,
+                      kaggleVoices: !r.tamil, tamil: r.tamil, short: r.short);
                 },
               ),
               if (_error != null)
