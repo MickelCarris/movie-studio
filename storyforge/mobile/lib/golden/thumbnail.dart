@@ -1,0 +1,78 @@
+// YouTube thumbnails from a finished film: a still from the film with up to
+// three big words on it (yellow, thick black outline), 1280x720 PNG.
+import 'dart:io';
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+
+import 'package:flutter/painting.dart';
+
+import 'encoder.dart';
+import 'film_maker.dart' show subtitleFont;
+
+const thumbW = 1280, thumbH = 720;
+
+/// Keeps at most three words (thumbnails with more are hard to read on a phone).
+String thumbnailWords(String s) {
+  final w = s.trim().split(RegExp(r'\s+')).where((x) => x.isNotEmpty).take(3).join(' ');
+  return RegExp(r'[A-Za-z]').hasMatch(w) ? w.toUpperCase() : w;
+}
+
+/// One still of [film] at [seconds] as a PNG file (FFmpeg).
+Future<File> filmStill(FfRunner ff, String film, double seconds, String outPng) async {
+  final r = await ff.run(['-y', '-v', 'error', '-ss', seconds.toStringAsFixed(2), '-i', film,
+    '-frames:v', '1', '-vf', 'scale=$thumbW:$thumbH:force_original_aspect_ratio=increase,crop=$thumbW:$thumbH', outPng]);
+  if (!r.ok || !File(outPng).existsSync()) throw EncodeError('Could not take a still from the film:\n${tailOf(r.log)}');
+  return File(outPng);
+}
+
+/// The still with the [words] drawn big in the lower left, as PNG bytes.
+Future<Uint8List> composeThumbnail(ui.Image still, String words) async {
+  final rec = ui.PictureRecorder();
+  final c = ui.Canvas(rec);
+  const dst = ui.Rect.fromLTWH(0, 0, 1280, 720);
+  c.drawImageRect(still, ui.Rect.fromLTWH(0, 0, still.width.toDouble(), still.height.toDouble()), dst,
+      ui.Paint()..filterQuality = ui.FilterQuality.high);
+  // darker at the bottom so the words stand out
+  c.drawRect(
+      dst,
+      ui.Paint()
+        ..shader = ui.Gradient.linear(const ui.Offset(0, 300), const ui.Offset(0, 720),
+            [const ui.Color(0x00000000), const ui.Color(0xAA000000)]));
+  final text = thumbnailWords(words);
+  if (text.isNotEmpty) {
+    var size = 150.0;
+    late TextPainter fill, edge;
+    TextPainter make(ui.Paint? stroke, ui.Color? color) => TextPainter(
+        textDirection: TextDirection.ltr,
+        maxLines: 2,
+        text: TextSpan(
+            text: text,
+            style: TextStyle(
+                fontFamily: subtitleFont,
+                fontFamilyFallback: const ['GoldenSubTa'],
+                fontSize: size,
+                fontWeight: FontWeight.w900,
+                height: 1.0,
+                color: color,
+                foreground: stroke)))
+      ..layout(maxWidth: 1180);
+    while (true) {
+      fill = make(null, const ui.Color(0xFFFFD21F));
+      if ((fill.height <= 330 && !fill.didExceedMaxLines) || size <= 60) break;
+      size -= 10;
+    }
+    edge = make(
+        ui.Paint()
+          ..style = ui.PaintingStyle.stroke
+          ..strokeWidth = size * 0.12
+          ..strokeJoin = ui.StrokeJoin.round
+          ..color = const ui.Color(0xFF000000),
+        null);
+    final at = ui.Offset(50, 720 - 40 - fill.height);
+    edge.paint(c, at);
+    fill.paint(c, at);
+  }
+  final img = await rec.endRecording().toImage(thumbW, thumbH);
+  final png = await img.toByteData(format: ui.ImageByteFormat.png);
+  return png!.buffer.asUint8List();
+}

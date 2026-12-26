@@ -23,6 +23,7 @@ import 'device_guard.dart';
 import 'episodes_page.dart';
 import 'ffkit_runner.dart';
 import 'gemini_voices.dart';
+import 'thumbnail_page.dart';
 import 'voice_maker.dart';
 
 class GoldenSettings {
@@ -297,6 +298,14 @@ class _GoldenStudioPageState extends State<GoldenStudioPage> {
     }
   }
 
+  Future<void> _thumbnail(File f) async {
+    final work = Directory('${(await getTemporaryDirectory()).path}/golden_thumb');
+    if (!mounted) return;
+    await Navigator.of(context)
+        .push(MaterialPageRoute<void>(builder: (_) => ThumbnailPage(film: f, ff: FfKitRunner(), work: work)));
+    await _loadFilms();
+  }
+
   Future<void> _share(File f) async {
     await Share.shareXFiles([XFile(f.path, mimeType: 'video/mp4')],
         text: f.uri.pathSegments.last.replaceAll('.mp4', ''));
@@ -392,6 +401,15 @@ class _GoldenStudioPageState extends State<GoldenStudioPage> {
                       icon: const Icon(Icons.share),
                       label: const Text('Save / share'),
                     ),
+                  ),
+                ),
+              if (_justMade != null)
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton.icon(
+                    onPressed: () => _thumbnail(_justMade!),
+                    icon: const Icon(Icons.image),
+                    label: const Text('Make a thumbnail'),
                   ),
                 ),
               Card(
@@ -527,7 +545,11 @@ class _GoldenStudioPageState extends State<GoldenStudioPage> {
                     leading: const Icon(Icons.movie),
                     title: Text(f.uri.pathSegments.last.replaceAll('.mp4', '')),
                     subtitle: Text('${(f.lengthSync() / 1048576).toStringAsFixed(1)} MB'),
-                    trailing: IconButton(icon: const Icon(Icons.share), onPressed: () => _share(f)),
+                    trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                      IconButton(
+                          icon: const Icon(Icons.image), tooltip: 'Thumbnail', onPressed: _busy ? null : () => _thumbnail(f)),
+                      IconButton(icon: const Icon(Icons.share), onPressed: () => _share(f)),
+                    ]),
                     onLongPress: _busy ? null : () => _delete(f),
                   ),
                 ),
