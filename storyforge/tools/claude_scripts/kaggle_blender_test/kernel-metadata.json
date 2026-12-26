@@ -1,0 +1,1 @@
+{"id": "realpersonrp/gs-blender-test", "title": "gs-blender-test", "code_file": "blender_test.py", "language": "python", "kernel_type": "script", "is_private": true, "enable_gpu": true, "enable_internet": true, "dataset_sources": [], "competition_sources": [], "kernel_sources": []}
