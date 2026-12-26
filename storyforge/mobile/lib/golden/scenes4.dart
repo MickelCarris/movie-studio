@@ -125,7 +125,7 @@ void memoryBubble(Cx c, double x, double y, double r, String label, double t, {d
   c.fill();
   if (label.isNotEmpty) {
     final pb = ui.ParagraphBuilder(ui.ParagraphStyle(textAlign: ui.TextAlign.center, fontSize: r * 0.32, fontWeight: ui.FontWeight.w700, fontFamily: subtitleFont))
-      ..pushStyle(ui.TextStyle(color: const ui.Color(0xCC5A3A0A)))
+      ..pushStyle(ui.TextStyle(color: const ui.Color(0xCC5A3A0A), fontFamilyFallback: const ['GoldenSubTa']))
       ..addText(label);
     final para = pb.build()..layout(ui.ParagraphConstraints(width: r * 1.8));
     final m = c.ctm;
