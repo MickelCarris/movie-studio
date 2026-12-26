@@ -152,6 +152,13 @@ PlanResult planEpisode(ParsedScript script, CastBook cast, {Set<String> props = 
     final place = placeFor(sc.heading);
     final night = place == 'village_night' || place == 'square_eve' || place == 'bedroom' || place == 'kitchen';
     final first = shots.length;
+    // Conversations: the first person to speak in a scene looks right, the next
+    // one left, and so on, so they face each other across the cuts.
+    final side = <String, double>{};
+    final talkers = {
+      for (final it in sc.items)
+        if (cast.byName(it.speaker)?.kind == 'person') cast.byName(it.speaker)!.name
+    }.length;
     // Who is in the scene (characters with a body), for wide shots.
     final present = <String>[];
     final arrives = <String>{}; // shown entering later: not standing there at the start
@@ -195,6 +202,14 @@ PlanResult planEpisode(ParsedScript script, CastBook cast, {Set<String> props = 
         continue;
       }
       final ex = <String, Object>{'bg': cuBackground(place), 'expr': _exprFor(it.text, ch)};
+      if (ch.kind == 'person') {
+        final dir = side.putIfAbsent(ch.name, () => side.length.isEven ? 1.0 : -1.0);
+        if (talkers > 1) {
+          // a lone speaker faces the camera
+          ex['turn'] = 0.4 * dir;
+          ex['look'] = [0.3 * dir, 0];
+        }
+      }
       if (ch.kind == 'crow' && (place == 'square' || place == 'square_eve' || place == 'lane' || place == 'village_night')) {
         ex['wall'] = 1;
       }
