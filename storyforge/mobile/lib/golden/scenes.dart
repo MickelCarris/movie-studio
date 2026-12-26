@@ -247,7 +247,28 @@ void paintScene(ui.Canvas cv, Planned s, double t, PlaceImages pl, [CastBook? ca
             look: look,
             seedr: s.flag('seed') ? 3.4 : 0,
             turn: ((ex['turn'] as num?) ?? 0).toDouble(),
-            arm: s.flag('scratch') ? {-1: 0.1, 1: double.nan} : const {-1: 0.1, 1: 0.1});
+            arm: s.flag('hips')
+                ? {-1: double.nan, 1: double.nan}
+                : s.flag('scratch') || s.flag('salute')
+                    ? {-1: 0.1, 1: double.nan}
+                    : const {-1: 0.1, 1: 0.1});
+        if (s.flag('salute')) {
+          // a salute: the right hand comes up to the brow
+          const u = 11.1;
+          final (sx, sy) = shoulderPos[1] ?? (700.0, 600.0);
+          final up = ease((t / 0.5).clamp(0.0, 1.0));
+          final headY = 1185 - 77 * u;
+          bentArm(c, lk, 1, (sx + 22 * u * up + 4 * u * (1 - up), sy + 14 * u - 10 * u * up),
+              (sx + 6 * u * up + 4 * u * (1 - up), sy + 26 * u + (headY - 6 * u - sy - 26 * u) * up), u);
+        }
+        if (s.flag('hips')) {
+          // hands on the hips, elbows out
+          const u = 11.1;
+          for (final side in const [-1, 1]) {
+            final (sx, sy) = shoulderPos[side] ?? (640.0 + side * 80, 600.0);
+            bentArm(c, lk, side, (sx + side * 16 * u, sy + 16 * u), (sx + side * 3 * u, sy + 31 * u), u);
+          }
+        }
         if (s.flag('scratch')) {
           // scratching the head, puzzled: the hand rubs the side of the head
           const u = 11.1;

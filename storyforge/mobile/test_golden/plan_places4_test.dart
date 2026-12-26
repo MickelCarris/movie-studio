@@ -22,6 +22,8 @@ Kandasamy: Money first, talk later.
 SCENE 2 - Day. Murugan's house.
 [Murugan scratches his head, confused]
 Murugan: One, two... what comes after two?
+[Murugan salutes]
+[Valli stands with her hands on her hips, angry]
 SCENE 3 - Night. The tree door.
 [Bala walks to the tree]
 Bala: Is anybody inside?
@@ -42,6 +44,8 @@ Kaakai: Nobody remembers her. Nobody.
       expect(places, contains(p));
     }
     expect(ep.shots.any((s) => s.kind == 'cu' && s.ex['scratch'] == 1 && s.ex['expr'] == 'confused'), isTrue);
+    expect(ep.shots.any((s) => s.kind == 'cu' && s.ex['salute'] == 1), isTrue);
+    expect(ep.shots.any((s) => s.kind == 'cu' && s.ex['hips'] == 1 && s.ex['expr'] == 'angry'), isTrue);
     expect(ep.check(), isEmpty);
     final f = FontLoader(subtitleFont)
       ..addFont(Future.value(File('/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf').readAsBytesSync().buffer.asByteData()));

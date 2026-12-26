@@ -332,6 +332,15 @@ Shot _seeShot(String id, String text, String place, bool night, CastBook cast, L
       if (_has(text, ['scratch', 'scratches', 'scratching', 'head'])) 'scratch': 1,
     });
   }
+  if (person.isNotEmpty && _has(text, ['salute', 'salutes', 'saluting'])) {
+    return Shot(id, 'cu', dur: 2.6, ex: {'who': person.first, 'bg': cuBackground(place), 'expr': 'blank', 'salute': 1});
+  }
+  if (person.isNotEmpty && _has(text, ['hands on', 'hand on her hip', 'hand on his hip', 'on her hips', 'on his hips'])) {
+    return Shot(id, 'cu', dur: 2.6, ex: {
+      'who': person.first, 'bg': cuBackground(place), 'hips': 1,
+      'expr': _has(text, ['angry', 'cross', 'glare', 'glares', 'scold', 'scolds']) ? 'angry' : 'smug',
+    });
+  }
   if (person.length == 1 && _has(text, ['tear', 'tears', 'cries', 'crying', 'frowns', 'looks down', 'stares', 'lowers', 'blank', 'shocked'])) {
     final tear = _has(text, ['tear', 'tears', 'cries', 'crying']);
     final expr = _has(text, ['blank']) ? 'blank' : _has(text, ['shocked', 'wide']) ? 'surprised' : 'worried';
