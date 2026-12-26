@@ -218,6 +218,51 @@ double lettersPerSecond(List<Wav> ws, List<String> lines) {
   return secs == 0 ? 0 : letters / secs;
 }
 
+/// Changes how fast a line is spoken without changing the voice's pitch
+/// (WSOLA). [factor] > 1 makes it longer (slower), < 1 shorter (faster).
+Wav stretchSpeech(Wav w, double factor) {
+  if ((factor - 1).abs() < 0.01 || w.data.length < 4096) return w;
+  final x = w.data;
+  final win = (0.04 * w.rate).round() & ~1, hs = win ~/ 2, tol = (0.012 * w.rate).round();
+  final ha = hs / factor;
+  final n = (x.length * factor).round();
+  final y = Float64List(n + win), norm = Float64List(n + win);
+  final hann = Float64List.fromList([for (var i = 0; i < win; i++) 0.5 - 0.5 * math.cos(2 * math.pi * i / win)]);
+  var prev = 0; // where the last frame was taken from
+  for (var k = 0; k * hs < n; k++) {
+    final target = (k * ha).round();
+    var best = target.clamp(0, math.max(0, x.length - win)).toInt();
+    if (k > 0) {
+      // the frame that best continues the previous one (natural continuation at prev + hs)
+      final nat = prev + hs;
+      var bestScore = -1e18;
+      for (var d = -tol; d <= tol; d += 2) {
+        final c = target + d;
+        if (c < 0 || c + win > x.length || nat + win > x.length) continue;
+        var sc = 0.0;
+        for (var i = 0; i < win; i += 4) {
+          sc += x[c + i] * x[nat + i];
+        }
+        if (sc > bestScore) {
+          bestScore = sc;
+          best = c;
+        }
+      }
+    }
+    final at = k * hs;
+    for (var i = 0; i < win && best + i < x.length && at + i < y.length; i++) {
+      y[at + i] += x[best + i] * hann[i];
+      norm[at + i] += hann[i];
+    }
+    prev = best;
+  }
+  final out = Float64List(n);
+  for (var i = 0; i < n; i++) {
+    out[i] = norm[i] > 1e-3 ? y[i] / norm[i] : y[i];
+  }
+  return Wav(out, w.rate);
+}
+
 class GeminiVoiceMaker {
   GeminiVoiceMaker({http.Client? client, this.cacheDir, this.key, this.wait = Future.delayed})
       : _http = client ?? http.Client();
@@ -302,7 +347,12 @@ class GeminiVoiceMaker {
         continue;
       }
       if (e.value.every((sh) => out.containsKey(sh.id))) {
-        await _compareWithFirst(cache, ch.name, [for (final sh in e.value) out[sh.id]!], [for (final sh in e.value) sh.line!]);
+        final fix = await _compareWithFirst(cache, ch.name, [for (final sh in e.value) out[sh.id]!], [for (final sh in e.value) sh.line!]);
+        if (fix != 1.0) {
+          for (final sh in e.value) {
+            out[sh.id] = stretchSpeech(out[sh.id]!, fix);
+          }
+        }
       }
     }
     if (missing.isNotEmpty) {
@@ -339,14 +389,16 @@ class GeminiVoiceMaker {
 
   /// Compares a character's voice with their first appearance (kept on the
   /// phone) and notes any big difference. The first time, it becomes the reference.
-  Future<void> _compareWithFirst(Directory cache, String name, List<Wav> ws, List<String> lines) async {
+  /// Returns how much to stretch the lines so the speed matches the first
+  /// appearance (1.0 = leave them as they are).
+  Future<double> _compareWithFirst(Directory cache, String name, List<Wav> ws, List<String> lines) async {
     final f = File('${cache.path}/first_voice_${stableHash(name)}.json');
     final pitches = [for (final w in ws) medianPitch(w)].where((p) => p > 0).toList()..sort();
     final pitch = pitches.isEmpty ? 0.0 : pitches[pitches.length ~/ 2];
     final speed = lettersPerSecond(ws, lines);
     if (!await f.exists()) {
       await f.writeAsString(jsonEncode({'name': name, 'pitch': pitch, 'speed': speed}));
-      return;
+      return 1.0;
     }
     final ref = jsonDecode(await f.readAsString()) as Map;
     final rp = (ref['pitch'] as num).toDouble(), rs = (ref['speed'] as num).toDouble();
@@ -354,10 +406,14 @@ class GeminiVoiceMaker {
       notes.add('$name sounds ${pitch > rp ? 'higher' : 'lower'} than in their first episode '
           '(${pitch.round()} Hz, first ${rp.round()} Hz)');
     }
-    if (rs > 0 && speed > 0 && (speed / rs - 1).abs() > 0.15) {
-      notes.add('$name speaks ${speed > rs ? 'faster' : 'slower'} than in their first episode '
-          '(${speed.toStringAsFixed(1)} letters/s, first ${rs.toStringAsFixed(1)})');
+    if (rs > 0 && speed > 0 && (speed / rs - 1).abs() > 0.12) {
+      final f = (speed / rs).clamp(0.7, 1.5).toDouble();
+      notes.add('$name spoke ${speed > rs ? 'faster' : 'slower'} than in their first episode '
+          '(${speed.toStringAsFixed(1)} letters/s, first ${rs.toStringAsFixed(1)}): '
+          'corrected to the first episode\'s speed');
+      return f;
     }
+    return 1.0;
   }
 
   /// One request with the locked model. Changes key on the daily limit, never

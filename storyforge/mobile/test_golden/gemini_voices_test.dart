@@ -54,6 +54,19 @@ String voiceOf(http.Request r) =>
     ((((jsonDecode(r.body) as Map)['generationConfig'] as Map)['speechConfig'] as Map)['voiceConfig']
         as Map)['prebuiltVoiceConfig']['voiceName'] as String;
 
+List<double> fakeFast(List<String> lines, double speed) {
+  final out = <double>[...List.filled(rate ~/ 4, 0.0)];
+  for (var i = 0; i < lines.length; i++) {
+    if (i > 0) out.addAll(List.filled(rate * 2, 0.0));
+    final n = (lines[i].replaceAll(RegExp(r'\s'), '').length * 0.06 / speed * rate).round();
+    for (var k = 0; k < n; k++) {
+      out.add(0.5 * math.sin(2 * math.pi * 220 * k / rate));
+    }
+  }
+  out.addAll(List.filled(rate ~/ 4, 0.0));
+  return out;
+}
+
 Episode small({int take = 8}) {
   final ep = ep2Part1();
   final shots = <Shot>[];
@@ -198,6 +211,39 @@ void main() {
     final gm = GeminiVoiceMaker(client: client, cacheDir: dir, key: 'k', wait: noWait);
     await gm.make(ep2);
     expect(gm.notes.where((n) => n.contains('higher than in their first episode')), isNotEmpty);
+  });
+
+  test('a character who speaks faster than in their first episode is slowed back', () async {
+    final ep = small();
+    var speed = 1.0;
+    final client = MockClient((r) async {
+      final ls = linesOf(r);
+      // the same lines said faster: tones shorter by [speed]
+      final x = fakeBatch(ls);
+      return audio(speed == 1.0 ? x : fakeFast(ls, speed));
+    });
+    final dir = Directory.systemTemp.createTempSync('gv');
+    final first = await GeminiVoiceMaker(client: client, cacheDir: dir, key: 'k', wait: noWait).make(ep);
+    speed = 1.35;
+    final ep2 = Episode(ep.title, [
+      for (final s in ep.shots) Shot(s.id, s.kind, dur: s.dur, speaker: s.speaker, line: '${s.line} மறுபடியும்', ex: s.ex)
+    ], ep.sound, cast: ep.cast);
+    final gm = GeminiVoiceMaker(client: client, cacheDir: dir, key: 'k', wait: noWait);
+    final v = await gm.make(ep2);
+    expect(gm.notes.where((n) => n.contains('corrected')), isNotEmpty);
+    // back to about the first episode's speed (letters per second)
+    for (final s in ep2.shots) {
+      final letters = s.line!.replaceAll(RegExp(r'\s'), '').length;
+      expect(v[s.id]!.seconds, closeTo(letters * 0.06 + 0.12, letters * 0.06 * 0.15));
+    }
+    expect(first.length, ep.shots.length);
+  });
+
+  test('stretching speech keeps the pitch', () {
+    final tone = Wav(Float64List.fromList([for (var i = 0; i < rate * 2; i++) 0.5 * math.sin(2 * math.pi * 200 * i / rate)]), rate);
+    final slow = stretchSpeech(tone, 1.3);
+    expect(slow.seconds, closeTo(2.6, 0.02));
+    expect(medianPitch(slow), closeTo(200, 6));
   });
 
   test('pitch and splitting helpers', () {
