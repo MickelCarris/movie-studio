@@ -1068,22 +1068,48 @@ void crow(Cx c, double x, double y, double s, double t,
   c.save();
   c.translate(x, y);
   c.scale(look, 1);
-  // tail
-  rgb(c, const C3(0.05, 0.05, 0.08));
-  c.moveTo(-25 * u, -20 * u);
-  c.lineTo(-62 * u, -2 * u);
-  c.lineTo(-58 * u, -14 * u);
-  c.closePath();
-  c.fill();
-  // legs
-  c.setLineWidth(2.5 * u);
-  rgb(c, const C3(0.25, 0.2, 0.15));
-  c.moveTo(-4 * u, -8 * u);
-  c.lineTo(-6 * u, 8 * u);
-  c.stroke();
-  c.moveTo(8 * u, -8 * u);
-  c.lineTo(8 * u, 8 * u);
-  c.stroke();
+  // tail: layered feathers with a blue sheen
+  for (var k = 0; k < 5; k++) {
+    final a = 0.3 - k * 0.14;
+    c.save();
+    c.translate(-24 * u, -20 * u);
+    c.rotate(math.pi + a);
+    final tg = LinearGradient(0, -4 * u, 0, 4 * u)
+      ..stopRgb(0, 0.16, 0.18, 0.3)
+      ..stopRgb(0.5, 0.05, 0.05, 0.09)
+      ..stopRgb(1, 0.02, 0.02, 0.04);
+    c.setSource(tg);
+    c.moveTo(0, -4 * u);
+    c.curveTo(14 * u, -6 * u, 30 * u, -5 * u, 40 * u, -1 * u);
+    c.lineTo(40 * u, 3 * u);
+    c.curveTo(30 * u, 5 * u, 14 * u, 6 * u, 0, 4 * u);
+    c.closePath();
+    c.fill();
+    c.setLineWidth(0.8 * u);
+    c.setRgba(0.45, 0.5, 0.7, 0.45);
+    c.moveTo(2 * u, -4 * u);
+    c.curveTo(14 * u, -6 * u, 30 * u, -5 * u, 40 * u, -1 * u);
+    c.stroke();
+    c.restore();
+  }
+  // legs with gripping toes
+  c.setLineCap(ui.StrokeCap.round);
+  for (final (lx0, lx1) in [(-4.0, -6.0), (8.0, 8.0)]) {
+    c.setLineWidth(2.8 * u);
+    rgb(c, const C3(0.22, 0.18, 0.14));
+    c.moveTo(lx0 * u, -8 * u);
+    c.lineTo(lx1 * u, 7 * u);
+    c.stroke();
+    c.setLineWidth(1.8 * u);
+    for (final dx in const [-4.0, 0.0, 4.0]) {
+      c.moveTo(lx1 * u, 7 * u);
+      c.curveTo((lx1 + dx * 0.6) * u, 8 * u, (lx1 + dx) * u, 9 * u, (lx1 + dx * 1.2) * u, 11 * u);
+      c.stroke();
+    }
+    c.moveTo(lx1 * u, 7 * u);
+    c.lineTo((lx1 - 3) * u, 9.5 * u);
+    c.stroke();
+  }
   // body
   final g = RadialGradient(-5 * u, -38 * u, 4 * u, 0, -25 * u, 40 * u)
     ..stopRgb(0, 0.22, 0.24, 0.35)
@@ -1091,19 +1117,50 @@ void crow(Cx c, double x, double y, double s, double t,
   c.setSource(g);
   ell(c, 0, -25 * u, 33 * u, 22 * u);
   c.fill();
-  // wing
+  // breast feathers: small scallops catching the light
+  c.save();
+  ell(c, 0, -25 * u, 33 * u, 22 * u);
+  c.clip();
+  c.setLineWidth(1.0 * u);
+  for (var row = 0; row < 5; row++) {
+    for (var k = 0; k < 6; k++) {
+      final fx = 8 * u + k * 5 * u - row * 2 * u, fy = -38 * u + row * 6 * u;
+      c.setRgba(0.35, 0.4, 0.55, 0.35 - row * 0.05);
+      c.arc(fx, fy, 2.6 * u, 0.2, math.pi - 0.2);
+      c.stroke();
+    }
+  }
+  c.restore();
+  // wing: overlapping primaries with an iridescent edge
   c.save();
   c.translate(-3 * u, -32 * u);
   c.rotate(-flap * 1.2 + 0.1);
+  final open = 1 - 0.4 * flap.abs();
   rgb(c, const C3(0.04, 0.04, 0.07));
-  ell(c, -12 * u, 4 * u, 26 * u, 12 * u * (1 - 0.4 * flap.abs()));
+  ell(c, -12 * u, 4 * u, 26 * u, 12 * u * open);
   c.fill();
-  rgb(c, const C3(0.2, 0.22, 0.3), 0.6);
-  c.setLineWidth(1.2 * u);
-  for (var k = 0; k < 3; k++) {
-    c.moveTo(-30 * u + k * 6 * u, 8 * u);
-    c.lineTo(-14 * u + k * 6 * u, 2 * u);
+  // primaries fan out along the lower edge of the wing, back to front
+  for (var k = 5; k >= 0; k--) {
+    c.save();
+    c.translate(-2 * u - k * 5.5 * u, 10 * u * open + k * 0.6 * u);
+    c.rotate(math.pi - 0.05 + k * 0.07);
+    final len = 18 * u + k * 2.2 * u;
+    final fg = LinearGradient(0, -3 * u, 0, 3 * u)
+      ..stopRgb(0, 0.12, 0.14, 0.26)
+      ..stopRgb(0.5, 0.04, 0.04, 0.08)
+      ..stopRgb(1, 0.02, 0.02, 0.03);
+    c.setSource(fg);
+    c.moveTo(0, -3 * u);
+    c.curveTo(len * 0.4, -3.6 * u, len * 0.8, -2.4 * u, len, 0);
+    c.curveTo(len * 0.8, 2.4 * u, len * 0.4, 3.2 * u, 0, 3 * u);
+    c.closePath();
+    c.fill();
+    c.setLineWidth(0.8 * u);
+    c.setRgba(0.42, 0.48, 0.7, 0.5);
+    c.moveTo(1 * u, -3 * u);
+    c.curveTo(len * 0.4, -3.6 * u, len * 0.8, -2.4 * u, len, 0);
     c.stroke();
+    c.restore();
   }
   c.restore();
   // head
@@ -1120,7 +1177,9 @@ void crow(Cx c, double x, double y, double s, double t,
   }
   // beak
   final bo = mouth * 7 * u;
-  rgb(c, const C3(0.2, 0.18, 0.15));
+  c.setSource(LinearGradient(hx + 13 * u, hy - 2 * u, hx + 13 * u, hy + 5 * u)
+    ..stopRgb(0, 0.36, 0.33, 0.3)
+    ..stopRgb(1, 0.12, 0.11, 0.1));
   c.moveTo(hx + 13 * u, hy - 2 * u);
   c.lineTo(hx + 36 * u, hy + 2 * u - bo * 0.3);
   c.lineTo(hx + 13 * u, hy + 5 * u);
@@ -1132,6 +1191,11 @@ void crow(Cx c, double x, double y, double s, double t,
   c.lineTo(hx + 13 * u, hy + 10 * u);
   c.closePath();
   c.fill();
+  c.setLineWidth(0.9 * u);
+  c.setRgba(1, 1, 1, 0.35);
+  c.moveTo(hx + 15 * u, hy - 1.2 * u);
+  c.lineTo(hx + 32 * u, hy + 1.8 * u - bo * 0.3);
+  c.stroke();
   // silver eye
   if (silver) glow(c, hx + 5 * u, hy - 3 * u, 9 * u, const C3(0.8, 0.9, 1), 0.6);
   if (blink > 0.6) {
