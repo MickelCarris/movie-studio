@@ -7,6 +7,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:path_provider/path_provider.dart';
 
+import '../golden/ep4.dart' show ep4Characters;
 import '../golden/art.dart';
 import '../golden/cast.dart';
 import '../golden/cx.dart';
@@ -20,7 +21,11 @@ class CastStore {
 
   /// Built-in cast first (always the approved versions), then the user's own.
   static Future<CastBook> load() async {
+    // the approved series cast: Episode 1, plus Young Grandma, Valli, Kandasamy and Malli's Voice
     final all = builtInCast();
+    for (final c in ep4Characters()) {
+      if (!all.any((x) => x.name == c.name)) all.add(c);
+    }
     try {
       final f = await _file();
       if (await f.exists()) {
