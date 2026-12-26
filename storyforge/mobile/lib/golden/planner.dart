@@ -92,7 +92,7 @@ String placeFor(String heading) {
   final night = _isNight(h);
   // the detailed places (Episode 4 on)
   if (_has(h, ['tree world', 'inside the tree', 'world inside', 'in the tree'])) return 'tree_world';
-  if (_has(h, ['tree door', 'door in the tree', 'trunk door', 'door of the tree'])) return 'tree_door';
+  if (_has(h, ['tree door', 'door in the tree', 'trunk door', 'door of the tree'])) return night ? 'tree_door_night' : 'tree_door';
   if (_has(h, ['shop', 'store', 'stall', 'moneylender', 'kandasamy'])) return 'shop';
   if (_has(h, ["murugan's", 'murugan house', "headman's", 'headman house', 'office'])) return 'murugan_room';
   if (night && _has(h, ["malli's house", "malli's home", 'outside the house', 'doorstep', 'courtyard'])) return 'malli_night';
@@ -295,6 +295,17 @@ Shot _seeShot(String id, String text, String place, bool night, CastBook cast, L
   // who comes first in the sentence (the giver comes before the one who gets it)
   int posIn(String n) => text.toLowerCase().indexOf(n.toLowerCase());
   final inOrder = [...person]..sort((a, b) => posIn(a).compareTo(posIn(b)));
+  if (place.startsWith('tree_door') && person.isNotEmpty && _has(text, ['knock', 'knocks', 'knocking', 'bangs on'])) {
+    for (final k in const [0.3, 0.75, 1.2]) {
+      at(k, 'thud', 0.6);
+    }
+    return Shot(id, 'knock', dur: 2.8, ex: {'who': inOrder.first, 'knock': 1, 'place': place});
+  }
+  if (place.startsWith('tree_door') && _has(text, ['door']) && _has(text, ['open', 'opens', 'opening', 'glows'])) {
+    at(0.2, 'creak', 0.9, d: 2.0);
+    at(0, 'shimmer', 0.7, d: 3.0);
+    return Shot(id, 'door_open', dur: 3.2, ex: {'place': place});
+  }
   if (person.isNotEmpty && _has(text, ['bubble', 'bubbles'])) {
     // a memory bubble with someone inside it floats past (they are not there in person)
     final b = text.toLowerCase().indexOf('bubble');

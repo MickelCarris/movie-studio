@@ -24,7 +24,8 @@ Set<(String, bool)> placesFor4(Shot s) {
   return switch (s.kind) {
     'chart_cu' || 'room_two' => {('murugan_room', false)},
     'shop_two' => {('shop', false)},
-    'knock' || 'door_open' || 'tumble_in' || 'valli_tree' || 'door_close' => {('tree_door', false)},
+    'knock' || 'door_open' => {(place ?? 'tree_door', false)},
+    'tumble_in' || 'valli_tree' || 'door_close' => {('tree_door', false)},
     'pocket' => {('square', true)},
     'snack_hug' || 'echo_game' || 'bubble_pop' || 'faint' || 'flash' => {(place ?? 'tree_world', false)},
     'receipt_cu' || 'trapped' => {('tree_world', true)},
@@ -251,15 +252,17 @@ bool paint4(ui.Canvas cv, Planned s, double t, PlaceImages pl, CastBook? cast) {
       return true;
     case 'knock':
       // Bala knocks on the golden bark; leaves fall on him with each guess.
-      drawPlace(cv, pl.get('tree_door', false), 1.75, 640, 520);
+      drawPlace(cv, pl.get((ex['place'] as String?) ?? 'tree_door', false), 1.75, 640, 520);
       final c = Cx(cv, _v(1.75, 640, 520));
-      final bala = _lk(cast, 'Bala', CharLook.bala);
+      // anyone can knock (Episode 4: Bala)
+      final knocker = (ex['who'] as String?) ?? 'Bala';
+      final bala = _lk(cast, knocker, CharLook.bala);
       final knockPhase = (t * 2.2) % 1;
       final knocking = s.flag('knock') && t < 1.6;
       final leaves = ((ex['leaves'] as num?) ?? 0).toInt();
       softShadow(c, 640, 700, 70, 12, 0.35);
       person(c, bala.body, 640, 698, 260,
-          charLook: bala, t: t, mouth: s.shot.speaker == 'Bala' ? m : 0, blink: blinkAt(t, 2), back: false,
+          charLook: bala, t: t, mouth: s.shot.speaker == knocker ? m : 0, blink: blinkAt(t, 2), back: false,
           expr: leaves > 0 ? 'worried' : 'smile', look: (0, -0.4),
           arm: {1: knocking ? 2.2 + 0.35 * math.sin(knockPhase * 2 * pi) : 0.2, -1: 0.15});
       if (knocking && knockPhase < 0.15) {
@@ -279,7 +282,7 @@ bool paint4(ui.Canvas cv, Planned s, double t, PlaceImages pl, CastBook? cast) {
       return true;
     case 'door_open':
       // A door-shaped glow opens in the bark.
-      drawPlace(cv, pl.get('tree_door', false), 1.0 + 0.08 * p, 640, 380);
+      drawPlace(cv, pl.get((ex['place'] as String?) ?? 'tree_door', false), 1.0 + 0.08 * p, 640, 380);
       final c = Cx(cv, _v(1.0 + 0.08 * p, 640, 380));
       final k = _e(t / (d * 0.7));
       c.newPath();

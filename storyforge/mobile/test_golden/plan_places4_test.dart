@@ -26,6 +26,8 @@ Murugan: One, two... what comes after two?
 [Valli stands with her hands on her hips, angry]
 SCENE 3 - Night. The tree door.
 [Bala walks to the tree]
+[Malli knocks on the bark]
+[A door in the bark glows and opens]
 Bala: Is anybody inside?
 SCENE 4 - The world inside the tree.
 [Malli and Bala look around]
@@ -40,12 +42,14 @@ Kaakai: Nobody remembers her. Nobody.
       print('${s.id} ${s.kind} ${s.ex}');
     }
     final places = ep.shots.map((s) => s.ex['place'] ?? s.ex['bg']).toSet();
-    for (final p in ['shop', 'murugan_room', 'tree_door', 'tree_world', 'malli_night']) {
+    for (final p in ['shop', 'murugan_room', 'tree_door_night', 'tree_world', 'malli_night']) {
       expect(places, contains(p));
     }
     expect(ep.shots.any((s) => s.kind == 'cu' && s.ex['scratch'] == 1 && s.ex['expr'] == 'confused'), isTrue);
     expect(ep.shots.any((s) => s.kind == 'cu' && s.ex['salute'] == 1), isTrue);
     expect(ep.shots.any((s) => s.kind == 'cu' && s.ex['hips'] == 1 && s.ex['expr'] == 'angry'), isTrue);
+    expect(ep.shots.any((s) => s.kind == 'knock' && s.ex['who'] == 'Malli'), isTrue);
+    expect(ep.shots.any((s) => s.kind == 'door_open'), isTrue);
     expect(ep.check(), isEmpty);
     final f = FontLoader(subtitleFont)
       ..addFont(Future.value(File('/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf').readAsBytesSync().buffer.asByteData()));

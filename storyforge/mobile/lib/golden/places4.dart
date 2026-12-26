@@ -7,7 +7,7 @@ import 'art.dart' show glow, leaf;
 import 'cx.dart';
 import 'pyrandom.dart';
 
-const places4 = ['murugan_room', 'shop', 'tree_world', 'malli_night', 'tree_door'];
+const places4 = ['murugan_room', 'shop', 'tree_world', 'malli_night', 'tree_door', 'tree_door_night'];
 
 void _grad(Cx c, double x0, double y0, double x1, double y1, List<(double, C3, double)> s) {
   final g = LinearGradient(x0, y0, x1, y1);
@@ -566,6 +566,22 @@ void paintPlace4(Cx c, String name) {
       _window(c, 880, 140, 260, 220, night: true);
       glow(c, 300, 420, 650, const C3(1, 0.62, 0.25), 0.35);
       brassLamp(c, 330, 655, 0.38, lit: false);
+    case 'tree_door_night':
+      // the same trunk at night: deep blue moonlight, stars, the bark glowing faintly gold
+      paintPlace4(c, 'tree_door');
+      c.setRgba(0.04, 0.05, 0.16, 0.62);
+      c.rectangle(0, 0, 1280, 720);
+      c.fill();
+      final r = PyRandom(77);
+      for (var i = 0; i < 60; i++) {
+        final x = r.uniform(0, 1280), y = r.uniform(0, 260);
+        if (x > 260 && x < 1020 && y > 60) continue; // behind the trunk and leaves
+        c.setRgba(1, 1, 0.92, r.uniform(0.4, 0.9));
+        ell(c, x, y, 1.6, 1.6);
+        c.fill();
+      }
+      glow(c, 1130, 110, 160, const C3(0.75, 0.8, 1), 0.35); // moonlight
+      glow(c, 640, 470, 420, const C3(1, 0.8, 0.35), 0.22); // the bark's own glow
     case 'tree_door':
       // the golden tree trunk up close: one trunk shape that flares into roots
       _grad(c, 0, 0, 0, 720, [(0, const C3(0.62, 0.78, 0.95), 1), (1, const C3(0.92, 0.85, 0.65), 1)]);
