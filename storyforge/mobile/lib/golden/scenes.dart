@@ -10,6 +10,7 @@ import 'cx.dart';
 import 'episode.dart' show mouthShapes;
 import 'pyrandom.dart';
 import 'scenes_more.dart';
+import 'scenes4.dart' show bentArm;
 
 const int vw = 1280, vh = 720, fps = 30;
 
@@ -224,7 +225,9 @@ void paintScene(ui.Canvas cv, Planned s, double t, PlaceImages pl, [CastBook? ca
           c.curveTo(400, 610, 800, 630, 1280, 600);
           c.stroke();
         }
-        crow(c, 520, 640, 560, t, mouth: m, blink: s.flag('smug') ? math.max(blinkAt(t, 2), 0.42) : blinkAt(t, 2), silver: !s.flag('young'));
+        // feet grip the wall/branch top (feet reach 11% of the size below the body point)
+        final perchY = s.flag('wall') ? 630.0 : (bg == 'bedroom' || bg == 'kitchen' || bg == 'kitchen_day') ? 620.0 : 622.0;
+        crow(c, 520, perchY - 0.105 * 560, 560, t, mouth: m, blink: s.flag('smug') ? math.max(blinkAt(t, 2), 0.42) : blinkAt(t, 2), silver: !s.flag('young'));
       } else {
         var expr = ch?.expr ?? _exprDefault[sp] ?? 'smile';
         if (s.flag('dazed')) expr = 'dazed';
@@ -242,7 +245,15 @@ void paintScene(ui.Canvas cv, Planned s, double t, PlaceImages pl, [CastBook? ca
             expr: expr,
             look: look,
             seedr: s.flag('seed') ? 3.4 : 0,
-            arm: const {-1: 0.1, 1: 0.1});
+            turn: ((ex['turn'] as num?) ?? 0).toDouble(),
+            arm: s.flag('scratch') ? {-1: 0.1, 1: double.nan} : const {-1: 0.1, 1: 0.1});
+        if (s.flag('scratch')) {
+          // scratching the head, puzzled: the hand rubs the side of the head
+          const u = 11.1;
+          final (sx, sy) = shoulderPos[1] ?? (700.0, 600.0);
+          final rub = math.sin(t * 9) * 1.2 * u;
+          bentArm(c, lk, 1, (sx + 22 * u, sy - 12 * u), (sx + 2 * u, 1185 - 77 * u + 2 * u + rub), u);
+        }
         if (bg == 'kitchen' && s.flag('seed')) glow(c, 700, 640, 300, const C3(1, 0.8, 0.3), 0.25);
         cuExtras(c, s, t, lk);
       }

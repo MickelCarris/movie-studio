@@ -73,6 +73,10 @@ typedef Look = (double, double);
 
 /// Set by the figure being drawn: girls and women get eyelashes.
 bool eyeLashes = false;
+
+/// Head turn of the face being drawn (-1 left .. 1 right); set by person(turn:).
+double faceTurn = 0;
+double _turnDx = 0;
 double _lashSide = 1; // -1: left eye (lashes point left), 1: right eye
 
 void _eye(Cx c, double x, double y, double r, double blink, Look look, double wide) {
@@ -170,12 +174,21 @@ void _eye(Cx c, double x, double y, double r, double blink, Look look, double wi
 
 void face(Cx c, double hx, double hy, double r, double mouth, double blink, String expr,
     double t, Look look, [C3 nose = skinD, double eyeScale = 1, double eyeFlat = 1, double browW = 1]) {
+  // head turned towards the person being spoken to (2D three-quarter turn):
+  // features slide that way, the far eye gets narrower and closer to the nose
+  final turn = faceTurn.clamp(-1.0, 1.0);
+  hx = hx + turn * r * 0.2;
+  _turnDx = turn * r * 0.2;
+  if (turn != 0) look = (look.$1 + turn * 0.45, look.$2);
+  if (expr == 'confused') look = (look.$1 * 0.5 - 0.3, -0.55);
   final er = r * 0.2 * eyeScale, ey = hy + r * 0.02, sep = r * 0.42;
-  final wide = (const {'surprised': 1.25, 'dazed': 0.8, 'angry': 0.9, 'blank': 0.72, 'smug': 0.6}[expr] ?? 1.0) * eyeFlat;
+  double sepOf(int s) => sep * (1 - 0.28 * math.max(0, turn * s));
+  double erOf(int s) => er * (1 - 0.25 * math.max(0, turn * s));
+  final wide = (const {'surprised': 1.25, 'dazed': 0.8, 'angry': 0.9, 'blank': 0.72, 'smug': 0.6, 'confused': 1.05}[expr] ?? 1.0) * eyeFlat;
   _lashSide = -1;
-  _eye(c, hx - sep, ey, er, blink, look, wide);
+  _eye(c, hx - sepOf(-1), ey, erOf(-1), blink, look, wide);
   _lashSide = 1;
-  _eye(c, hx + sep, ey, er, blink, look, wide);
+  _eye(c, hx + sepOf(1), ey, erOf(1), blink, look, wide);
   if (expr == 'dazed') {
     c.setLineWidth(er * 0.2);
     rgb(c, const C3(0.2, 0.1, 0.05));
@@ -194,10 +207,16 @@ void face(Cx c, double hx, double hy, double r, double mouth, double blink, Stri
   rgb(c, const C3(0.08, 0.05, 0.04));
   c.setLineCap(ui.StrokeCap.round);
   for (final s in const [-1, 1]) {
-    final bx = hx + s * sep, by = ey - er * 1.75;
-    final tilt = (const {'angry': 0.35, 'worried': -0.35, 'surprised': -0.1}[expr] ?? 0) * s;
-    // smug: one eyebrow raised, the other low
-    final lift = expr == 'surprised' ? er * 0.4 : (expr == 'smug' ? (s > 0 ? er * 0.55 : -er * 0.15) : 0.0);
+    final bx = hx + s * sepOf(s), by = ey - er * 1.75;
+    final tilt = (expr == 'confused' ? (s < 0 ? -0.4 : 0.3) : (const {'angry': 0.35, 'worried': -0.35, 'surprised': -0.1}[expr] ?? 0)) * s;
+    // smug: one eyebrow raised, the other low; confused: one brow up high, the other pulled down
+    final lift = expr == 'surprised'
+        ? er * 0.4
+        : expr == 'smug'
+            ? (s > 0 ? er * 0.55 : -er * 0.15)
+            : expr == 'confused'
+                ? (s < 0 ? er * 0.75 : -er * 0.2)
+                : 0.0;
     c.moveTo(bx - er * 0.9, by - lift + tilt * er * 1.2);
     c.curveTo(bx - er * 0.3, by - er * 0.4 - lift, bx + er * 0.3, by - er * 0.4 - lift,
         bx + er * 0.9, by - lift - tilt * er * 1.2);
@@ -278,7 +297,11 @@ void face(Cx c, double hx, double hy, double r, double mouth, double blink, Stri
     }
     c.setLineWidth(r * 0.05);
     rgb(c, const C3(0.3, 0.1, 0.08));
-    if (expr == 'blank') {
+    if (expr == 'confused') {
+      // small wobbly mouth pushed to one side
+      c.moveTo(hx - mw * 0.2, my + r * 0.03);
+      c.curveTo(hx + mw * 0.05, my - r * 0.03, hx + mw * 0.3, my + r * 0.06, hx + mw * 0.65, my - r * 0.01);
+    } else if (expr == 'blank') {
       c.moveTo(hx - mw * 0.7, my + r * 0.02);
       c.lineTo(hx + mw * 0.7, my + r * 0.02);
     } else if (expr == 'worried' || expr == 'angry' || expr == 'dazed') {
@@ -570,12 +593,16 @@ void person(Cx c, String who, double x, double y, double h,
     double seedr = 0,
     double flip = 1,
     bool stick = true,
-    bool back = false}) {
+    bool back = false,
+    double turn = 0}) {
   final lb = (charLook ?? CharLook.preset(who)).body;
+  faceTurn = turn * flip;
   eyeLashes = lb == 'malli' || lb == 'grandma';
   _shadeLayer(c, x, y, h, flip, () => _personRaw(c, who, x, y, h,
       charLook: charLook, t: t, mouth: mouth, blink: blink, expr: expr, pose: pose, walk: walk, look: look,
       arm: arm, seedr: seedr, flip: flip, stick: stick, back: back));
+  faceTurn = 0;
+  _turnDx = 0;
 }
 
 void _personRaw(Cx c, String who, double x, double y, double h,
@@ -937,7 +964,7 @@ void _personRaw(Cx c, String who, double x, double y, double h,
     c.restore();
     if (lk.bindi) {
       rgb(c, const C3(0.8, 0.1, 0.15));
-      ell(c, hx, hy - r * 0.38, r * 0.06, r * 0.06);
+      ell(c, hx + _turnDx, hy - r * 0.38, r * 0.06, r * 0.06);
       c.fill();
     }
   } else if (body == 'bala' && hs == 'neat') {
@@ -1016,7 +1043,7 @@ void _personRaw(Cx c, String who, double x, double y, double h,
     c.stroke();
     if (lk.bindi) {
       rgb(c, const C3(0.8, 0.1, 0.15));
-      ell(c, hx, hy - r * 0.38, r * 0.06, r * 0.06);
+      ell(c, hx + _turnDx, hy - r * 0.38, r * 0.06, r * 0.06);
       c.fill();
     }
   } else if (body == 'murugan') {
@@ -1036,6 +1063,8 @@ void _personRaw(Cx c, String who, double x, double y, double h,
       ell(c, hx - r * 0.3, hy - r * 0.65, r * 0.3, r * 0.15);
       c.fill();
     }
+    c.save();
+    c.translate(_turnDx, 0);
     if (lk.moustache) {
       // moustache
       rgb(c, const C3(0.06, 0.05, 0.05));
@@ -1050,7 +1079,8 @@ void _personRaw(Cx c, String who, double x, double y, double h,
         c.closePath();
         c.fill();
       }
-    }
+    }    c.restore();
+
   }
   c.restore();
 }

@@ -13,6 +13,7 @@ import 'pyrandom.dart';
 import 'scenes.dart';
 
 const ep4SceneKinds = {
+  'pocket', 'valli_tree',
   'chart_cu', 'room_two', 'shop_two', 'knock', 'door_open', 'tumble_in', 'snack_hug', 'echo_game',
   'bubble_pop', 'faint', 'receipt_cu', 'flash', 'run_out', 'celebrate', 'snack_offer', 'no_shadow', 'trapped',
 };
@@ -22,7 +23,8 @@ Set<(String, bool)> placesFor4(Shot s) {
   return switch (s.kind) {
     'chart_cu' || 'room_two' => {('murugan_room', false)},
     'shop_two' => {('shop', false)},
-    'knock' || 'door_open' || 'tumble_in' => {('tree_door', false)},
+    'knock' || 'door_open' || 'tumble_in' || 'valli_tree' => {('tree_door', false)},
+    'pocket' => {('square', true)},
     'snack_hug' || 'echo_game' || 'bubble_pop' || 'faint' || 'flash' => {(place ?? 'tree_world', false)},
     'receipt_cu' || 'trapped' => {('tree_world', true)},
     'run_out' => {('tree_door', false)},
@@ -61,6 +63,35 @@ void bananaChip(Cx c, double x, double y, double r) {
     ell(c, x + math.cos(k * 1.3) * r * 0.45, y + math.sin(k * 1.3) * r * 0.45, r * 0.07, r * 0.07);
     c.fill();
   }
+}
+
+/// A murukku: a golden spiral of fried dough with ridges.
+void murukku(Cx c, double x, double y, double r, [double rot = 0]) {
+  c.save();
+  c.translate(x, y);
+  c.rotate(rot);
+  c.setLineCap(ui.StrokeCap.round);
+  for (final pass in const [0, 1]) {
+    c.newPath();
+    for (var i = 0; i <= 80; i++) {
+      final a = i / 80 * 3.2 * 2 * pi, rr = r * (0.15 + 0.85 * i / 80);
+      final px = math.cos(a) * rr, py = math.sin(a) * rr;
+      if (i == 0) {
+        c.moveTo(px, py);
+      } else {
+        c.lineTo(px, py);
+      }
+    }
+    if (pass == 0) {
+      c.setLineWidth(r * 0.3);
+      c.setRgba(0.62, 0.38, 0.12);
+    } else {
+      c.setLineWidth(r * 0.14);
+      c.setRgba(0.93, 0.72, 0.35);
+    }
+    c.stroke();
+  }
+  c.restore();
 }
 
 /// A floating memory bubble with a word inside; [pop] 0..1 bursts it.
@@ -140,7 +171,7 @@ bool paint4(ui.Canvas cv, Planned s, double t, PlaceImages pl, CastBook? cast) {
       person(c, val.body, 790, 660, h,
           charLook: val, t: t, mouth: talkV, blink: blinkAt(t, 3),
           expr: act == 'drop' && t > 0.8 ? 'surprised' : (ex['vexpr'] as String?) ?? 'angry',
-          look: (-0.5, 0), flip: -1, arm: {1: 0.4 + 2.2 * raise, -1: 0.12});
+          look: (0, 0), turn: -0.6, flip: -1, arm: {1: 0.4 + 2.2 * raise, -1: 0.12});
       final (hx, hy) = handPos[1] ?? (760.0, 560.0);
       if (act == 'drop' && t > 0.85) {
         final fall = _e((t - 0.85) / 0.35);
@@ -158,7 +189,7 @@ bool paint4(ui.Canvas cv, Planned s, double t, PlaceImages pl, CastBook? cast) {
       person(c, mur.body, 520, 660, h,
           charLook: mur, t: t, mouth: talkM, blink: blinkAt(t, 1),
           expr: act == 'salute' ? 'blank' : (ex['mexpr'] as String?) ?? 'smile',
-          look: (0.5, 0), arm: {1: sal > 0 ? double.nan : 0.15, -1: 0.12});
+          look: (0, 0), turn: 0.6, arm: {1: sal > 0 ? double.nan : 0.15, -1: 0.12});
       if (sal > 0) {
         final (sx, sy) = shoulderPos[1] ?? (550.0, 515.0);
         final headY = 660 - 77 * u;
@@ -176,7 +207,7 @@ bool paint4(ui.Canvas cv, Planned s, double t, PlaceImages pl, CastBook? cast) {
       // Kandasamy behind the counter (feet hidden by it)
       person(c, kd.body, 850, 745, 330,
           charLook: kd, t: t, mouth: talkK, blink: blinkAt(t, 2), flip: -1,
-          expr: (ex['kexpr'] as String?) ?? 'worried', look: (-0.5, 0), arm: {1: 0.9, -1: 0.9});
+          expr: (ex['kexpr'] as String?) ?? 'worried', look: (0, 0), turn: -0.6, arm: {1: 0.9, -1: 0.9});
       // the red book shakes in his hands
       final shake = math.sin(t * 38) * 3 * ((ex['shake'] ?? 1) as num).toDouble();
       final (bx1, by1) = handPos[1] ?? (790.0, 560.0);
@@ -197,22 +228,24 @@ bool paint4(ui.Canvas cv, Planned s, double t, PlaceImages pl, CastBook? cast) {
       c.setRgba(1, 0.9, 0.7, 0.35);
       c.rectangle(600, 610, 700, 3);
       c.fill();
-      // Young Grandma marches in from the left, then stands with hands on hips
-      final walkIn = _e(t / 0.9);
-      final x = 200 + 230 * walkIn;
+      // Young Grandma marches in from the shop door ONCE (first shot only, side view),
+      // then stands facing Kandasamy with her hands on her hips.
+      final enter = s.flag('enter');
+      final walkIn = enter ? _e(t / 1.4) : 1.0;
+      final x = 160 + 270 * walkIn;
       softShadow(c, x, 702, 60, 10, 0.35);
-      person(c, yg.body, x, 700, 215,
-          charLook: yg, t: t, mouth: talkY, blink: blinkAt(t, 4), walk: walkIn < 1 ? walkIn : 0,
-          expr: (ex['yexpr'] as String?) ?? 'angry', look: (0.6, 0),
-          arm: walkIn < 1 ? null : {1: double.nan, -1: double.nan});
-      if (walkIn >= 1) {
+      if (walkIn < 1) {
+        personSide(c, yg.body, x, 700, 215, t: t, phase: t * 1.1, blink: blinkAt(t, 4), dirn: 1, charLook: yg);
+      } else {
+        person(c, yg.body, x, 700, 215,
+            charLook: yg, t: t, mouth: talkY, blink: blinkAt(t, 4),
+            expr: (ex['yexpr'] as String?) ?? 'angry', look: (0, 0), turn: 0.6,
+            arm: {1: double.nan, -1: double.nan});
         const yu = 2.15;
         for (final side in const [-1, 1]) {
-          final (sx, sy) = shoulderPos[side] ?? (x, 560);
+          final (sx, sy) = shoulderPos[side] ?? (x, 560.0);
           bentArm(c, yg, side, (sx + side * 9 * yu, sy + 10 * yu), (sx + side * 2 * yu, sy + 19 * yu), yu);
         }
-        // a pointing finger jab on the loud words
-        if (talkY > 0.5) glow(c, x + 30, 560, 18, const C3(1, 0.9, 0.6), 0.2);
       }
       return true;
     case 'knock':
@@ -262,31 +295,100 @@ bool paint4(ui.Canvas cv, Planned s, double t, PlaceImages pl, CastBook? cast) {
       glow(c, 640, 480, 420 * k + 40, const C3(1, 0.85, 0.45), 0.55 * k);
       return true;
     case 'tumble_in':
-      // Everyone is pulled into the light: figures spin smaller into the door.
-      drawPlace(cv, pl.get('tree_door', false), 1.08, 640, 380);
-      final c = Cx(cv, _v(1.08, 640, 380));
-      glow(c, 640, 480, 520, const C3(1, 0.88, 0.5), 0.75);
+      // The door stays open; one by one they are pulled INTO it, getting smaller.
+      drawPlace(cv, pl.get('tree_door', false), 1.08, 640, 400);
+      final c = Cx(cv, _v(1.08, 640, 400));
+      void doorShape() {
+        c.newPath();
+        c.moveTo(560, 640);
+        c.lineTo(560, 400);
+        c.curveTo(560, 300, 720, 300, 720, 400);
+        c.lineTo(720, 640);
+        c.closePath();
+      }
+      glow(c, 640, 480, 460, const C3(1, 0.85, 0.45), 0.55);
+      doorShape();
+      c.setSource(RadialGradient(640, 470, 10, 640, 470, 220)
+        ..stopRgba(0, 1, 1, 0.9, 1)
+        ..stopRgba(0.6, 1, 0.85, 0.4, 1)
+        ..stopRgba(1, 1, 0.75, 0.25, 0.85));
+      c.fill();
       final who = ((ex['who'] as List?) ?? const ['Bala', 'Murugan', 'Young Grandma']).cast<String>();
+      final gap = (d - 1.2) / who.length;
       for (var i = 0; i < who.length; i++) {
-        final q = _e((t - i * 0.35) / 1.2);
+        final q = _e((t - i * gap) / 1.3);
         if (q >= 1) continue;
         final ch = cast?.byName(who[i]);
-        final x0 = 260 + i * 380.0;
-        final x = x0 + (640 - x0) * q, y = 690 - 200 * q, sc = 1 - 0.85 * q;
+        final x0 = i.isEven ? 180.0 : 1100.0, dirn = i.isEven ? 1.0 : -1.0;
+        final x = x0 + (640 - x0) * q, sc = 1 - 0.7 * q * q;
+        final y = 690 - 60 * q;
+        // once inside the door outline the figure is clipped to it (they go IN)
         c.save();
-        c.translate(x, y - 100 * sc);
-        c.rotate(q * (i.isEven ? 4 : -4));
-        c.translate(-x, -(y - 100 * sc));
+        if (q > 0.75) {
+          doorShape();
+          c.clip();
+        }
         if (ch?.kind == 'crow') {
-          crow(c, x, y, 150 * sc, t, flap: math.sin(t * 20));
+          crow(c, x, y - 120 * sc, 150 * sc, t, flap: math.sin(t * 22) * 0.8, look: dirn);
         } else {
           final lk = ch?.look ?? CharLook.malli;
-          person(c, lk.body, x, y, 240 * sc, charLook: lk, t: t, expr: 'surprised', arm: {1: 2.4, -1: 2.4});
+          personSide(c, lk.body, x, y, 250 * sc, t: t, phase: t * 2.0, run: true, blink: blinkAt(t, i), dirn: dirn, charLook: lk);
         }
         c.restore();
       }
-      c.setRgba(1, 0.95, 0.8, _e((t - d + 0.5) / 0.5));
-      c.paint();
+      return true;
+    case 'valli_tree':
+      // Valli waits outside at the tree with her ladle. ex: act = drop | raise | stand
+      drawPlace(cv, pl.get('tree_door', false), 1.6, 640, 500);
+      final c = Cx(cv, _v(1.6, 640, 500));
+      final val = _lk(cast, 'Valli', CharLook.grandma);
+      final act = (ex['act'] as String?) ?? 'stand';
+      final raise = act == 'raise' ? _e(t / 0.6) : (act == 'drop' ? 1 - _e((t - 0.4) / 0.25) : 0.25);
+      softShadow(c, 760, 702, 60, 10, 0.35);
+      person(c, val.body, 760, 700, 260,
+          charLook: val, t: t, mouth: s.shot.speaker == 'Valli' ? m : 0, blink: blinkAt(t, 3),
+          expr: act == 'drop' ? 'surprised' : (act == 'raise' ? 'angry' : 'smile'),
+          look: (0, 0), turn: -0.7, flip: -1, arm: {1: 0.4 + 2.2 * raise, -1: 0.12});
+      final (hx, hy) = handPos[1] ?? (730.0, 560.0);
+      if (act == 'drop' && t > 0.6) {
+        final fall = _e((t - 0.6) / 0.35);
+        ladle(c, hx - 10, hy + (700 - hy) * fall, 0.4, 1.4 + fall * 1.2);
+        const u = 2.6;
+        for (final side in const [-1.0, 1.0]) {
+          glow(c, 760 + side * 0.55 * 14 * u, 700 - 77 * u + 5 * u, 7 * u, const C3(1, 0.35, 0.35), 0.55 * _e((t - 0.6) / 0.4));
+        }
+      } else {
+        ladle(c, hx, hy, 0.4, -1.6 + raise * 0.4);
+      }
+      // his voice comes out of the bark: golden ripples where the sound leaks
+      if (act == 'drop' && t < 1.0) {
+        for (var k = 0; k < 3; k++) {
+          final q = ((t * 1.5 + k / 3) % 1);
+          c.setLineWidth(3);
+          c.setRgba(1, 0.9, 0.55, 0.6 * (1 - q));
+          c.arc(560, 430, 30 + 120 * q, -0.9, 0.9);
+          c.stroke();
+        }
+      }
+      return true;
+    case 'pocket':
+      // Bala pats his shirt pocket, finds one murukku, looks at it and (save) puts it back.
+      drawPlace(cv, pl.get('square', true), 1.25, 640, 400);
+      final c = Cx(cv, _v(1.0, 640, 360));
+      final bala = _lk(cast, 'Bala', CharLook.bala);
+      const h = 900.0, u = h / 100;
+      final save = s.flag('save');
+      final pat = save ? 0.0 : (t < 1.4 ? (math.sin(t * 12) + 1) / 2 : 0.0);
+      final lift = save ? 1 - _e((t - 1.4) / 0.6) : _e((t - 1.4) / 0.6);
+      person(c, bala.body, 640, 1020, h,
+          charLook: bala, t: t, mouth: s.shot.speaker == 'Bala' ? m : 0, blink: blinkAt(t, 2),
+          expr: lift > 0.5 ? 'surprised' : 'worried', look: (0.2, 0.5 - lift * 0.6),
+          arm: {-1: double.nan, 1: 0.1});
+      final (sx, sy) = shoulderPos[-1] ?? (560.0, 520.0);
+      final pocket = (640 - 7 * u, 1020 - 62 * u + 9 * u);
+      final handAt = (pocket.$1 + 2 * u * lift, pocket.$2 - pat * 1.5 * u - lift * 14 * u);
+      bentArm(c, bala, -1, (sx - 6 * u, sy + 14 * u - lift * 4 * u), handAt, u);
+      if (lift > 0.05) murukku(c, handAt.$1 + 3 * u, handAt.$2 - 3 * u, 3.4 * u, t * 0.3);
       return true;
     case 'snack_hug':
       // Bala hugs a mountain of forgotten snacks; Kaakai tugs his collar.
@@ -334,11 +436,11 @@ bool paint4(ui.Canvas cv, Planned s, double t, PlaceImages pl, CastBook? cast) {
       softShadow(c, 520, 662, 55, 10, 0.35);
       person(c, ml.body, 520, 660, 220,
           charLook: ml, t: t, mouth: s.shot.speaker == 'Malli' && !s.flag('copy') ? m : 0, blink: blinkAt(t, 1),
-          expr: 'smile', look: (0.5, 0), arm: {1: 1.2 + 0.4 * clap, -1: 0.9 + 0.3 * clap});
+          expr: 'smile', look: (0, 0), turn: 0.6, arm: {1: 1.2 + 0.4 * clap, -1: 0.9 + 0.3 * clap});
       // the copy: no shadow, no blink
       person(c, ml.body, 760, 660, 220,
           charLook: ml, t: t + 0.4, mouth: s.flag('copy') ? m : 0, blink: 0,
-          expr: 'smile', look: (-0.5, 0), flip: -1, arm: {1: 1.2 + 0.4 * clapLate, -1: 0.9 + 0.3 * clapLate});
+          expr: 'smile', look: (0, 0), turn: -0.6, flip: -1, arm: {1: 1.2 + 0.4 * clapLate, -1: 0.9 + 0.3 * clapLate});
       if (s.flag('turn')) {
         // the copy gently turns Malli away from the big bubble
         glow(c, 640, 520, 60, const C3(1, 0.85, 0.4), 0.2);
@@ -455,29 +557,33 @@ bool paint4(ui.Canvas cv, Planned s, double t, PlaceImages pl, CastBook? cast) {
       }
       return true;
     case 'snack_offer':
-      // Bala proudly holds out his saved banana chip to "Malli" under the lamp.
+      // Bala holds out his saved murukku; the girl takes it and turns it over.
+      // ex: take (she takes it), freeze (Bala frozen), gold (her eyes turn gold)
       drawPlace(cv, pl.get('malli_night', false), 1.85, 560, 520);
       final c = Cx(cv, _v(1.85, 560, 520));
-      brassLamp(c, 300, 640, 0.75, flick: t);
+      brassLamp(c, 330, 655, 0.38, flick: t);
       final ml = _lk(cast, 'Malli', CharLook.malli), bala = _lk(cast, 'Bala', CharLook.bala);
-      final reach = _e(t / 0.8);
-      softShadow(c, 470, 662, 55, 10, 0.4); // Bala's shadow
+      final take = s.flag('take') ? _e((t - 0.4) / 0.8) : (s.flag('holding') ? 1.0 : 0.0);
+      final reach = s.flag('holding') ? 0.0 : (s.flag('take') ? 1 - _e((t - 1.0) / 0.6) : _e(t / 0.8));
+      softShadow(c, 470, 662, 55, 10, 0.4); // only Bala has a shadow
       person(c, bala.body, 470, 660, 230,
-          charLook: bala, t: t, mouth: s.shot.speaker == 'Bala' ? m : 0, blink: blinkAt(t, 2),
-          expr: s.flag('freeze') ? 'surprised' : 'smile', look: (0.6, 0), arm: {1: 0.2 + 1.3 * reach, -1: 0.15});
-      final (hx, hy) = handPos[1] ?? (540.0, 540.0);
-      bananaChip(c, hx + 6, hy - 4, 12);
-      // Malli: no shadow on the floor, eyes turn gold at the end
-      person(c, ml.body, 720, 660, 220,
+          charLook: bala, t: t, mouth: s.shot.speaker == 'Bala' ? m : 0, blink: s.flag('freeze') ? 0 : blinkAt(t, 2),
+          expr: s.flag('freeze') ? 'surprised' : 'smile', look: (0, 0), turn: 0.6, arm: {1: 0.2 + 1.3 * reach, -1: 0.15});
+      final (bhx, bhy) = handPos[1] ?? (540.0, 540.0);
+      final hold = s.flag('holding') || take > 0.5;
+      person(c, ml.body, 690, 660, 220,
           charLook: ml, t: t, mouth: s.shot.speaker == 'Malli' ? m : 0, blink: 0,
-          expr: 'blank', look: (-0.6, 0), flip: -1);
-      if (s.flag('gold')) goldEyes(c, 720, 660 - 77 * 2.2, 14 * 2.2, _e((t - 0.5) / 0.6));
+          expr: 'blank', look: (0, hold ? 0.3 : 0), turn: -0.6, flip: -1, arm: {1: hold ? 1.2 : 0.3 + 0.9 * take, -1: 0.15});
+      final (mhx, mhy) = handPos[1] ?? (640.0, 540.0);
+      final mx = bhx + (mhx - bhx) * take, my = bhy + (mhy - bhy) * take;
+      murukku(c, mx, my - 6, 11, hold ? t * 1.5 : 0); // turned over in her fingers
+      if (s.flag('gold')) goldEyes(c, 690, 660 - 77 * 2.2, 14 * 2.2, _e((t - 0.5) / 0.6));
       return true;
     case 'no_shadow':
       // Low view of the floor under the lamp: Bala casts a long shadow, Malli casts none.
-      drawPlace(cv, pl.get('malli_night', false), 2.4, 600, 600);
-      final c = Cx(cv, _v(2.4, 600, 600));
-      brassLamp(c, 300, 640, 0.75, flick: t);
+      drawPlace(cv, pl.get('malli_night', false), 2.2, 590, 590);
+      final c = Cx(cv, _v(2.2, 590, 590));
+      brassLamp(c, 330, 655, 0.38, flick: t);
       final ml = _lk(cast, 'Malli', CharLook.malli), bala = _lk(cast, 'Bala', CharLook.bala);
       // Bala's shadow stretches away from the lamp
       c.save();
@@ -487,9 +593,11 @@ bool paint4(ui.Canvas cv, Planned s, double t, PlaceImages pl, CastBook? cast) {
       ell(c, 60, 0, 70, 40);
       c.fill();
       c.restore();
-      person(c, bala.body, 470, 660, 230, charLook: bala, t: t, blink: blinkAt(t, 2), expr: 'surprised', look: (0.6, 0.3), arm: {1: 1.5, -1: 0.15});
-      person(c, ml.body, 720, 660, 220, charLook: ml, t: t, blink: 0, expr: 'blank', flip: -1);
-      glow(c, 720, 650, 70, const C3(1, 0.85, 0.3), 0.12 + 0.08 * math.sin(t * 3));
+      person(c, bala.body, 470, 660, 230, charLook: bala, t: t, blink: blinkAt(t, 2), expr: 'surprised', look: (0.3, 0.6), turn: 0.4, arm: {1: 0.2, -1: 0.15});
+      person(c, ml.body, 690, 660, 220, charLook: ml, t: t, blink: 0, expr: 'blank', turn: -0.6, flip: -1, arm: {1: 1.2, -1: 0.15});
+      final (mhx, mhy) = handPos[1] ?? (640.0, 540.0);
+      murukku(c, mhx, mhy - 6, 11, t);
+      glow(c, 690, 650, 70, const C3(1, 0.85, 0.3), 0.12 + 0.08 * math.sin(t * 3));
       return true;
     case 'trapped':
       // The real Malli behind golden bark, banging; no sound comes through.

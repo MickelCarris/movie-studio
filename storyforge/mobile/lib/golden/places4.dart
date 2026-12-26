@@ -559,7 +559,7 @@ void paintPlace4(Cx c, String name) {
       _floor(c, 560, const C3(0.14, 0.07, 0.05), const C3(0.24, 0.12, 0.08), 300, 72);
       _window(c, 880, 140, 260, 220, night: true);
       glow(c, 300, 420, 650, const C3(1, 0.62, 0.25), 0.35);
-      brassLamp(c, 300, 640, 0.75, lit: false);
+      brassLamp(c, 330, 655, 0.38, lit: false);
     case 'tree_door':
       // the golden tree trunk up close: one trunk shape that flares into roots
       _grad(c, 0, 0, 0, 720, [(0, const C3(0.62, 0.78, 0.95), 1), (1, const C3(0.92, 0.85, 0.65), 1)]);
