@@ -203,7 +203,14 @@ void face(Cx c, double hx, double hy, double r, double mouth, double blink, Stri
         bx + er * 0.9, by - lift - tilt * er * 1.2);
     c.stroke();
   }
-  // nose
+  // nose: soft shadow on the side away from the light, lit tip
+  glow(c, hx + r * 0.09, hy + r * 0.2, r * 0.13, nose * 0.85, 0.5);
+  c.setLineWidth(r * 0.025);
+  c.setRgba(nose.r * 0.9, nose.g * 0.9, nose.b * 0.9, 0.5);
+  c.moveTo(hx + r * 0.05, hy + r * 0.02);
+  c.curveTo(hx + r * 0.08, hy + r * 0.12, hx + r * 0.09, hy + r * 0.2, hx + r * 0.08, hy + r * 0.26);
+  c.stroke();
+  glow(c, hx - r * 0.02, hy + r * 0.24, r * 0.06, const C3(1, 0.9, 0.78), 0.35);
   c.setLineWidth(r * 0.05);
   rgb(c, nose);
   c.moveTo(hx - r * 0.07, hy + r * 0.28);
@@ -264,6 +271,11 @@ void face(Cx c, double hx, double hy, double r, double mouth, double blink, Stri
     c.stroke();
   } else {
     final mw = mw0;
+    if (eyeLashes) {
+      c.setRgba(0.72, 0.32, 0.3, 0.55);
+      ell(c, hx, my + r * 0.075, mw * 0.55, r * 0.045);
+      c.fill();
+    }
     c.setLineWidth(r * 0.05);
     rgb(c, const C3(0.3, 0.1, 0.08));
     if (expr == 'blank') {
@@ -279,6 +291,28 @@ void face(Cx c, double hx, double hy, double r, double mouth, double blink, Stri
     }
     c.stroke();
   }
+}
+
+
+/// Hair strands from the parting and a band of shine where the light hits.
+void hairSheen(Cx c, double hx, double hy, double r, C3 hairC, {double partY = -0.72}) {
+  // strands run along the head, parallel to the hairline, from each temple to the parting
+  final light = hairC.r + hairC.g + hairC.b > 1.8;
+  c.setLineWidth(r * 0.02);
+  for (var k = 1; k < 7; k++) {
+    final dy = -k * r * 0.075, sx = 1 - k * 0.035;
+    c.setRgba(light ? 0.6 : 0.3, light ? 0.6 : 0.25, light ? 0.6 : 0.23, 0.55 - k * 0.05);
+    for (final s in const [-1.0, 1.0]) {
+      c.moveTo(hx + s * r * 1.0 * sx, hy + r * 0.05 + dy);
+      c.curveTo(hx + s * r * 0.8 * sx, hy - r * 0.6 + dy, hx + s * r * 0.15, hy - r * 0.75 + dy, hx + s * r * 0.02, hy - r * 0.72 + dy);
+      c.stroke();
+    }
+  }
+  c.setLineWidth(r * 0.09);
+  c.setRgba(1, 1, 1, light ? 0.25 : 0.14);
+  c.moveTo(hx - r * 0.78, hy - r * 0.55);
+  c.curveTo(hx - r * 0.55, hy - r * 0.88, hx - r * 0.2, hy - r * 0.95, hx + r * 0.05, hy - r * 0.92);
+  c.stroke();
 }
 
 void taper(Cx c, double x0, double y0, double x1, double y1, double w0, double w1, C3 k,
@@ -858,6 +892,14 @@ void _personRaw(Cx c, String who, double x, double y, double h,
     c.curveTo(hx + r * 0.8, hy - r * 0.6, hx + r * 0.15, hy - r * 0.75, hx, hy - r * 0.72);
     c.curveTo(hx - r * 0.15, hy - r * 0.75, hx - r * 0.8, hy - r * 0.6, hx - r * 1.02, hy + r * 0.05);
     c.fill();
+    c.save();
+    c.moveTo(hx - r * 1.02, hy + r * 0.05);
+    c.curveTo(hx - r * 1.1, hy - r * 1.25, hx + r * 1.1, hy - r * 1.25, hx + r * 1.02, hy + r * 0.05);
+    c.curveTo(hx + r * 0.8, hy - r * 0.6, hx + r * 0.15, hy - r * 0.75, hx, hy - r * 0.72);
+    c.curveTo(hx - r * 0.15, hy - r * 0.75, hx - r * 0.8, hy - r * 0.6, hx - r * 1.02, hy + r * 0.05);
+    c.clip();
+    hairSheen(c, hx, hy, r, lk.hair, partY: -0.95);
+    c.restore();
     if (lk.bindi) {
       rgb(c, const C3(0.8, 0.1, 0.15));
       ell(c, hx, hy - r * 0.38, r * 0.06, r * 0.06);
@@ -909,6 +951,13 @@ void _personRaw(Cx c, String who, double x, double y, double h,
     c.curveTo(hx - r * 1.05, hy - r * 1.2, hx + r * 1.05, hy - r * 1.2, hx + r * 1.02, hy);
     c.curveTo(hx + r * 0.7, hy - r * 0.65, hx - r * 0.7, hy - r * 0.65, hx - r * 1.02, hy);
     c.fill();
+    c.save();
+    c.moveTo(hx - r * 1.02, hy);
+    c.curveTo(hx - r * 1.05, hy - r * 1.2, hx + r * 1.05, hy - r * 1.2, hx + r * 1.02, hy);
+    c.curveTo(hx + r * 0.7, hy - r * 0.65, hx - r * 0.7, hy - r * 0.65, hx - r * 1.02, hy);
+    c.clip();
+    hairSheen(c, hx, hy, r, lk.hair, partY: -0.92);
+    c.restore();
     if (lk.glasses) {
       c.setLineWidth(r * 0.06);
       rgb(c, lk.glassCol);
