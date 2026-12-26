@@ -3,7 +3,7 @@
 // Saved once and reused in every later episode (same set, same props).
 import 'dart:math' as math;
 
-import 'art.dart' show glow;
+import 'art.dart' show glow, leaf;
 import 'cx.dart';
 import 'pyrandom.dart';
 
@@ -452,85 +452,108 @@ void paintPlace4(Cx c, String name) {
       }
       _woodBlock(c, 760, 470, 150, 50, lit: const C3(0.55, 0.15, 0.12), dark: const C3(0.3, 0.06, 0.05));
     case 'tree_world':
-      // inside the tree: golden mist, glowing roots, mountains of lost things
-      _grad(c, 0, 0, 0, 720, [(0, const C3(0.32, 0.18, 0.06), 1), (0.55, const C3(0.75, 0.52, 0.18), 1), (1, const C3(0.5, 0.3, 0.1), 1)]);
+      // inside the hollow tree: wooden walls curving overhead, golden mist,
+      // hanging glowing roots, heaps of lost slippers and umbrellas
+      _grad(c, 0, 0, 0, 720, [(0, const C3(0.28, 0.15, 0.05), 1), (0.5, const C3(0.78, 0.55, 0.2), 1), (1, const C3(0.55, 0.34, 0.12), 1)]);
       c.paint();
-      glow(c, 640, 330, 700, const C3(1, 0.85, 0.45), 0.5);
+      glow(c, 640, 360, 640, const C3(1, 0.88, 0.5), 0.55);
       final r = PyRandom(61);
-      // root arches
-      for (var i = 0; i < 9; i++) {
-        final x0 = r.uniform(-100, 1380), w = r.uniform(120, 260);
-        c.setLineWidth(r.uniform(18, 34));
-        c.setRgba(0.36, 0.2, 0.08, 0.75);
-        c.moveTo(x0, 0);
-        c.curveTo(x0 + w * 0.3, 160, x0 + w * 0.6, 220, x0 + w, r.uniform(260, 420));
-        c.stroke();
-        c.setLineWidth(3);
-        c.setRgba(1, 0.85, 0.4, 0.5);
-        c.moveTo(x0 + 6, 0);
-        c.curveTo(x0 + w * 0.3 + 6, 160, x0 + w * 0.6 + 6, 220, x0 + w + 4, r.uniform(260, 420));
-        c.stroke();
-      }
-      // mountains of lost slippers, umbrellas, keys (left and right heaps)
-      void heap(double cx, double base, double w, double h, int seed, String kind) {
-        final q = PyRandom(seed);
-        _grad(c, 0, base - h, 0, base, [(0, const C3(0.45, 0.3, 0.14), 1), (1, const C3(0.26, 0.15, 0.06), 1)]);
+      // hollow walls (left and right), bark grain following the curve
+      for (final side in const [-1.0, 1.0]) {
+        final x0 = side < 0 ? 0.0 : 1280.0;
         c.newPath();
-        c.moveTo(cx - w, base);
-        c.curveTo(cx - w * 0.5, base - h * 0.9, cx + w * 0.4, base - h * 1.05, cx + w, base);
+        c.moveTo(x0, -10);
+        c.curveTo(x0 - side * 420, -10, x0 - side * 300, 380, x0 - side * 200, 730);
+        c.lineTo(x0, 730);
+        c.closePath();
+        _grad(c, x0, 0, x0 - side * 420, 0, [(0, const C3(0.18, 0.09, 0.03), 1), (0.7, const C3(0.42, 0.25, 0.09), 1), (1, const C3(0.72, 0.5, 0.2), 1)]);
+        c.fill();
+        for (var i = 0; i < 26; i++) {
+          final k = r.uniform(0.05, 0.95);
+          c.setRgba(0.1, 0.05, 0.01, r.uniform(0.2, 0.45));
+          c.setLineWidth(r.uniform(1.5, 3));
+          c.moveTo(x0 - side * 420 * k, -10);
+          c.curveTo(x0 - side * 420 * k, 100, x0 - side * 300 * k, 380, x0 - side * 200 * k, 730);
+          c.stroke();
+        }
+      }
+      // hanging roots with glowing tips
+      for (var i = 0; i < 11; i++) {
+        final x = r.uniform(260, 1020), len = r.uniform(90, 260), w = r.uniform(6, 14);
+        c.setRgba(0.3, 0.17, 0.06, 0.95);
+        c.setLineWidth(w);
+        c.moveTo(x, -10);
+        c.curveTo(x + r.uniform(-30, 30), len * 0.4, x + r.uniform(-30, 30), len * 0.8, x + r.uniform(-15, 15), len);
+        c.stroke();
+        glow(c, x, len, 26, const C3(1, 0.9, 0.5), 0.8);
+      }
+      // floor of golden mist
+      _grad(c, 0, 560, 0, 720, [(0, const C3(0.92, 0.74, 0.38), 1), (1, const C3(0.6, 0.4, 0.16), 1)]);
+      c.rectangle(0, 600, 1280, 120);
+      c.fill();
+      // heaps: a few big, readable things rather than confetti
+      void slipper(double x, double y, double s, double ang, C3 k) {
+        c.save();
+        c.translate(x, y);
+        c.rotate(ang);
+        _grad(c, 0, -10 * s, 0, 10 * s, [(0, k * 1.15, 1), (1, k * 0.55, 1)]);
+        c.newPath();
+        c.moveTo(-26 * s, 0);
+        c.curveTo(-26 * s, -12 * s, 24 * s, -14 * s, 28 * s, -2 * s);
+        c.curveTo(28 * s, 10 * s, -26 * s, 12 * s, -26 * s, 0);
         c.closePath();
         c.fill();
-        for (var i = 0; i < 70; i++) {
-          final u = q.uniform(-0.92, 0.92), x = cx + u * w;
-          final top = base - h * (1 - u * u) * 0.95;
-          final y = q.uniform(top, base - 6);
-          final hue = q.uniform(0, 1);
-          final k = hue < 0.3 ? const C3(0.75, 0.2, 0.15) : hue < 0.55 ? const C3(0.2, 0.35, 0.6) : hue < 0.8 ? const C3(0.15, 0.12, 0.1) : const C3(0.85, 0.7, 0.3);
-          c.save();
-          c.translate(x, y);
-          c.rotate(q.uniform(-1.2, 1.2));
-          if (kind == 'slippers') {
-            _grad(c, 0, -8, 0, 8, [(0, k * 1.2, 1), (1, k * 0.6, 1)]);
-            ell(c, 0, 0, 22, 9);
-            c.fill();
-            c.setRgba(0.95, 0.95, 0.9, 0.8);
-            c.setLineWidth(2.5);
-            c.moveTo(-4, -7);
-            c.curveTo(2, 2, 8, 2, 12, -6);
-            c.stroke();
-          } else {
-            // closed umbrellas and keys
-            if (hue < 0.7) {
-              _grad(c, -6, 0, 6, 0, [(0, k * 0.6, 1), (0.4, k * 1.2, 1), (1, k * 0.5, 1)]);
-              _poly(c, [(-6, -30), (6, -30), (3, 24), (-3, 24)]);
-              c.fill();
-              c.setRgba(0.25, 0.15, 0.08);
-              c.setLineWidth(3);
-              c.arc(-6, 30, 7, 0, pi);
-              c.stroke();
-            } else {
-              c.setRgba(0.95, 0.78, 0.3);
-              c.setLineWidth(3);
-              c.arc(0, -8, 6, 0, 2 * pi);
-              c.stroke();
-              c.moveTo(0, -2);
-              c.lineTo(0, 14);
-              c.lineTo(5, 14);
-              c.stroke();
-            }
-          }
-          c.restore();
-        }
-        glow(c, cx - w * 0.3, base - h * 0.7, w * 0.6, const C3(1, 0.85, 0.45), 0.18);
+        c.setRgba(0.95, 0.93, 0.88, 0.9);
+        c.setLineWidth(4 * s);
+        c.moveTo(4 * s, -8 * s);
+        c.curveTo(-6 * s, -24 * s, 18 * s, -24 * s, 10 * s, -6 * s);
+        c.stroke();
+        c.restore();
       }
-
-      // misty golden ground
-      _grad(c, 0, 600, 0, 720, [(0, const C3(0.9, 0.7, 0.35), 1), (1, const C3(0.55, 0.36, 0.14), 1)]);
-      c.rectangle(0, 610, 1280, 110);
-      c.fill();
-      glow(c, 640, 640, 500, const C3(1, 0.95, 0.7), 0.35);
-      heap(170, 650, 300, 260, 62, 'slippers');
-      heap(1120, 660, 280, 230, 63, 'umbrellas');
+      void umbrella(double x, double y, double s, double ang, C3 k) {
+        c.save();
+        c.translate(x, y);
+        c.rotate(ang);
+        _grad(c, -10 * s, 0, 10 * s, 0, [(0, k * 0.55, 1), (0.4, k * 1.15, 1), (1, k * 0.5, 1)]);
+        _poly(c, [(-10 * s, -55 * s), (10 * s, -55 * s), (5 * s, 35 * s), (-5 * s, 35 * s)]);
+        c.fill();
+        c.setRgba(0.3, 0.18, 0.08);
+        c.setLineWidth(5 * s);
+        c.moveTo(0, 35 * s);
+        c.lineTo(0, 48 * s);
+        c.stroke();
+        c.arc(-9 * s, 48 * s, 9 * s, 0, pi);
+        c.stroke();
+        c.restore();
+      }
+      const cols = [C3(0.78, 0.18, 0.14), C3(0.18, 0.32, 0.62), C3(0.14, 0.12, 0.1), C3(0.85, 0.62, 0.2), C3(0.2, 0.5, 0.3)];
+      for (final (cx, base, w, h, kind) in const [(170.0, 660.0, 260.0, 230.0, 0), (1110.0, 665.0, 250.0, 210.0, 1)]) {
+        _grad(c, 0, base - h, 0, base, [(0, const C3(0.5, 0.34, 0.15), 1), (1, const C3(0.3, 0.18, 0.07), 1)]);
+        c.newPath();
+        c.moveTo(cx - w, base);
+        c.curveTo(cx - w * 0.5, base - h * 0.95, cx + w * 0.4, base - h * 1.05, cx + w, base);
+        c.closePath();
+        c.fill();
+        for (var i = 0; i < 26; i++) {
+          final u = r.uniform(-0.85, 0.85), x = cx + u * w;
+          final top = base - h * (1 - u * u) * 0.9;
+          final y = r.uniform(top, base - 15);
+          final k = cols[r.randint(0, cols.length - 1)];
+          if (kind == 0) {
+            slipper(x, y, r.uniform(0.9, 1.3), r.uniform(-0.9, 0.9), k);
+          } else {
+            umbrella(x, y, r.uniform(0.8, 1.1), r.uniform(-1.0, 1.0), k);
+          }
+        }
+        glow(c, cx, base - h * 0.6, w * 0.7, const C3(1, 0.88, 0.5), 0.2);
+      }
+      // floating golden dust
+      for (var i = 0; i < 90; i++) {
+        final x = r.uniform(0, 1280), y = r.uniform(0, 600);
+        c.setRgba(1, 0.95, 0.7, r.uniform(0.2, 0.7));
+        c.arc(x, y, r.uniform(1, 3), 0, 2 * pi);
+        c.fill();
+      }
     case 'malli_night':
       _plaster(c, 560, const C3(0.20, 0.15, 0.13), const C3(0.30, 0.22, 0.17), 300, 380, 71);
       _floor(c, 560, const C3(0.14, 0.07, 0.05), const C3(0.24, 0.12, 0.08), 300, 72);
@@ -538,54 +561,59 @@ void paintPlace4(Cx c, String name) {
       glow(c, 300, 420, 650, const C3(1, 0.62, 0.25), 0.35);
       brassLamp(c, 300, 640, 0.75, lit: false);
     case 'tree_door':
-      // the golden tree trunk close, with a door-shaped glow in the bark
+      // the golden tree trunk up close: one trunk shape that flares into roots
       _grad(c, 0, 0, 0, 720, [(0, const C3(0.62, 0.78, 0.95), 1), (1, const C3(0.92, 0.85, 0.65), 1)]);
       c.paint();
-      _grad(c, 300, 0, 980, 0, [(0, const C3(0.3, 0.17, 0.07), 1), (0.35, const C3(0.62, 0.4, 0.16), 1), (0.6, const C3(0.48, 0.3, 0.12), 1), (1, const C3(0.22, 0.12, 0.05), 1)]);
-      c.rectangle(300, 0, 680, 720);
-      c.fill();
-      final q = PyRandom(81);
-      c.setLineWidth(3);
-      for (var i = 0; i < 60; i++) {
-        final x = q.uniform(310, 970);
-        c.setRgba(0.15, 0.08, 0.02, q.uniform(0.15, 0.4));
-        c.moveTo(x, 0);
-        c.curveTo(x + q.uniform(-20, 20), 240, x + q.uniform(-20, 20), 480, x + q.uniform(-15, 15), 720);
-        c.stroke();
-      }
-      // bark ridges catch the light on their left edges
-      for (var i = 0; i < 26; i++) {
-        final x = q.uniform(320, 960);
-        c.setRgba(1, 0.85, 0.5, q.uniform(0.08, 0.2));
-        c.setLineWidth(2);
-        c.moveTo(x, 0);
-        c.curveTo(x + q.uniform(-20, 20), 240, x + q.uniform(-20, 20), 480, x + q.uniform(-15, 15), 720);
-        c.stroke();
-      }
       _grad(c, 0, 600, 0, 720, [(0, const C3(0.45, 0.55, 0.25), 1), (1, const C3(0.3, 0.38, 0.15), 1)]);
-      c.rectangle(0, 610, 1280, 110);
+      c.rectangle(0, 600, 1280, 120);
       c.fill();
-      // roots flaring into the ground
-      for (final (x0, dx) in const [(320.0, -200.0), (420.0, -90.0), (860.0, 90.0), (960.0, 210.0)]) {
-        _grad(c, x0, 560, x0 + dx, 700, [(0, const C3(0.5, 0.32, 0.13), 1), (1, const C3(0.25, 0.14, 0.05), 1)]);
+      softShadow(c, 660, 690, 640, 40, 0.4);
+      void trunkPath() {
         c.newPath();
-        c.moveTo(x0 - 40, 540);
-        c.curveTo(x0, 600, x0 + dx * 0.6, 630, x0 + dx, 660);
-        c.lineTo(x0 + dx * 0.9, 676);
-        c.curveTo(x0 + dx * 0.4, 660, x0 + 20, 650, x0 + 60, 600);
+        c.moveTo(310, -10);
+        c.curveTo(300, 200, 305, 380, 280, 470);
+        c.curveTo(250, 570, 140, 640, 40, 690);
+        c.lineTo(1250, 690);
+        c.curveTo(1140, 640, 1030, 570, 1000, 470);
+        c.curveTo(975, 380, 980, 200, 970, -10);
         c.closePath();
-        c.fill();
       }
-      softShadow(c, 640, 690, 520, 30, 0.35);
-      // golden canopy edge at the top
-      for (var i = 0; i < 160; i++) {
-        final x = q.uniform(-40, 1320), y = q.uniform(-30, 90);
-        final g = RadialGradient(x - 6, y - 6, 2, x, y, 30)
-          ..stopRgb(0, 1, 0.92, 0.55)
-          ..stopRgb(1, 0.78, 0.55, 0.12);
-        c.setSource(g);
-        ell(c, x, y, 30, 18);
-        c.fill();
+      trunkPath();
+      _grad(c, 40, 0, 1250, 0, [(0, const C3(0.24, 0.13, 0.05), 1), (0.3, const C3(0.5, 0.31, 0.12), 1), (0.42, const C3(0.66, 0.43, 0.18), 1), (0.62, const C3(0.48, 0.3, 0.12), 1), (1, const C3(0.2, 0.11, 0.04), 1)]);
+      c.fill();
+      c.save();
+      trunkPath();
+      c.clip();
+      final q = PyRandom(81);
+      // bark grooves (dark) and ridges (lit), following the flare at the bottom
+      for (var i = 0; i < 70; i++) {
+        final x = q.uniform(300, 980);
+        final spread = (x - 640) * 1.4;
+        c.setRgba(0.14, 0.07, 0.02, q.uniform(0.18, 0.4));
+        c.setLineWidth(q.uniform(1.5, 3.5));
+        c.moveTo(x, -10);
+        c.curveTo(x + q.uniform(-12, 12), 250, x + q.uniform(-12, 12), 440, x + spread * 0.25, 560);
+        c.curveTo(x + spread * 0.5, 620, x + spread * 0.8, 660, x + spread, 700);
+        c.stroke();
+        if (i % 3 == 0) {
+          c.setRgba(1, 0.86, 0.55, 0.14);
+          c.setLineWidth(2);
+          c.moveTo(x + 4, -10);
+          c.curveTo(x + 4, 250, x + 4, 440, x + spread * 0.25 + 4, 560);
+          c.stroke();
+        }
+      }
+      // ambient shadow where roots meet the grass
+      _grad(c, 0, 640, 0, 700, [(0, const C3(0, 0, 0), 0), (1, const C3(0.08, 0.04, 0.01), 0.5)]);
+      c.rectangle(0, 640, 1280, 60);
+      c.fill();
+      c.restore();
+      // golden canopy: real leaf shapes in layers (darker behind, lit in front)
+      for (var layer = 0; layer < 3; layer++) {
+        for (var i = 0; i < 110; i++) {
+          final x = q.uniform(-60, 1340), y = q.uniform(-40, 70 + layer * 30.0);
+          leaf(c, x, y, q.uniform(34, 58), q.uniform(0, 2 * pi), shade: 0.62 + layer * 0.17 + q.uniform(-0.05, 0.05));
+        }
       }
       glow(c, 640, 60, 600, const C3(1, 0.85, 0.4), 0.3);
     default:
