@@ -42,24 +42,52 @@ class Episode {
 }
 
 /// Mouth openness per video frame, from the loudness of the voice line.
+/// The mouth opens quickly on a sound and closes a little slower, so it never
+/// jumps. The lip shape of each frame (round for "oo", wide for "ee") is
+/// worked out from the same voice and kept in [mouthShapes].
 List<double> mouthEnvelope(Wav w) {
   final hop = w.rate ~/ fps;
   final n = w.data.length ~/ hop;
   if (n == 0) return const [];
-  final rms = List<double>.generate(n, (i) {
-    var s = 0.0;
+  final rms = List<double>.filled(n, 0), zcr = List<double>.filled(n, 0), low = List<double>.filled(n, 0);
+  // one-pole low-pass near 800 Hz: voice energy kept there means rounded lips
+  final a = math.exp(-2 * math.pi * 800 / w.rate);
+  var lp = 0.0;
+  for (var i = 0; i < n; i++) {
+    var s = 0.0, sl = 0.0, z = 0;
     for (var j = i * hop; j < (i + 1) * hop; j++) {
-      s += w.data[j] * w.data[j];
+      final x = w.data[j];
+      lp = a * lp + (1 - a) * x;
+      s += x * x;
+      sl += lp * lp;
+      if (j > 0 && (x >= 0) != (w.data[j - 1] >= 0)) z++;
     }
-    return math.sqrt(s / hop);
-  });
-  final sm = List<double>.generate(n, (i) {
-    final a = i > 0 ? rms[i - 1] : 0.0, c = i + 1 < n ? rms[i + 1] : 0.0;
-    return 0.25 * a + 0.5 * rms[i] + 0.25 * c;
-  });
-  final mx = sm.reduce(math.max);
-  return sm.map((v) => (v / (mx + 1e-9) * 1.6).clamp(0.0, 1.0)).toList();
+    rms[i] = math.sqrt(s / hop);
+    low[i] = s > 1e-12 ? math.sqrt(sl / s) : 0;
+    zcr[i] = z / hop;
+  }
+  final sorted = [...rms]..sort();
+  final mx = sorted[(sorted.length * 0.95).floor().clamp(0, sorted.length - 1)] + 1e-9;
+  final open = List<double>.filled(n, 0), wide = List<double>.filled(n, 0), round = List<double>.filled(n, 0);
+  var v = 0.0, vw = 0.0, vr = 0.0;
+  for (var i = 0; i < n; i++) {
+    final target = (rms[i] / mx).clamp(0.0, 1.15);
+    v += (target - v) * (target > v ? 0.6 : 0.35);
+    open[i] = v.clamp(0.0, 1.0);
+    final talking = target > 0.12;
+    final tw = talking ? ((zcr[i] - 0.05) / 0.12).clamp(0.0, 1.0) : 0.0;
+    final tr = talking ? (((low[i] - 0.72) / 0.2).clamp(0.0, 1.0) * (1 - tw)) : 0.0;
+    vw += (tw - vw) * 0.4;
+    vr += (tr - vr) * 0.4;
+    wide[i] = vw;
+    round[i] = vr;
+  }
+  mouthShapes[open] = (wide, round);
+  return open;
 }
+
+/// Lip shape lists for each mouth envelope (same list object as the key).
+final Map<List<double>, (List<double>, List<double>)> mouthShapes = Map.identity();
 
 class Timeline {
   final List<Planned> shots;

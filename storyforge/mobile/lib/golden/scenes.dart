@@ -7,6 +7,7 @@ import 'art.dart';
 import 'bgs.dart';
 import 'cast.dart';
 import 'cx.dart';
+import 'episode.dart' show mouthShapes;
 import 'pyrandom.dart';
 import 'scenes_more.dart';
 
@@ -55,9 +56,17 @@ double blinkAt(double t, [int seed = 0]) {
 
 double mouthAt(Planned s, double t) {
   final env = s.env;
+  mouthWide = 0;
+  mouthRound = 0;
   if (env == null) return 0;
   final i = ((t - s.lead) * fps).truncate();
-  return (i >= 0 && i < env.length) ? env[i] : 0;
+  if (i < 0 || i >= env.length) return 0;
+  final sh = mouthShapes[env];
+  if (sh != null) {
+    mouthWide = sh.$1[i];
+    mouthRound = sh.$2[i];
+  }
+  return env[i];
 }
 
 /// Places a scene needs: name -> needs blurred copy.

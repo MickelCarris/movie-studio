@@ -144,21 +144,55 @@ void face(Cx c, double hx, double hy, double r, double mouth, double blink, Stri
   c.fill();
   ell(c, hx + r * 0.55, hy + r * 0.32, r * 0.15, r * 0.09);
   c.fill();
-  final my = hy + r * 0.52, mw = r * 0.26;
-  if (mouth > 0.05) {
-    final oh = r * 0.05 + mouth * r * 0.22;
-    rgb(c, const C3(0.32, 0.07, 0.08));
+  final my = hy + r * 0.52, mw0 = r * 0.26;
+  _lastMouth = mouth;
+  if (mouth > 0.04) {
+    // lip shape from the sound: round ("oo") narrows and rounds the mouth,
+    // wide ("ee") stretches it and shows the teeth; open is the jaw drop.
+    final rd = mouthRound.clamp(0.0, 1.0), wd = mouthWide.clamp(0.0, 1.0);
+    final mw = mw0 * (1 + 0.32 * wd - 0.42 * rd) * (0.88 + 0.12 * mouth);
+    final oh = r * (0.035 + mouth * (0.20 - 0.07 * wd + 0.04 * rd));
+    final top = my - oh * (0.25 + 0.25 * rd), bot = my + oh * (1.15 + 0.2 * rd);
+    final k = 0.55 - 0.25 * rd; // how square the corners are
+    // inside of the mouth
+    rgb(c, const C3(0.28, 0.06, 0.07));
+    c.newPath();
     c.moveTo(hx - mw, my);
-    c.curveTo(hx - mw * 0.6, my + oh * 1.4, hx + mw * 0.6, my + oh * 1.4, hx + mw, my);
-    c.curveTo(hx + mw * 0.5, my - oh * 0.3, hx - mw * 0.5, my - oh * 0.3, hx - mw, my);
+    c.curveTo(hx - mw * k, top - oh * 0.15, hx + mw * k, top - oh * 0.15, hx + mw, my);
+    c.curveTo(hx + mw * k, bot, hx - mw * k, bot, hx - mw, my);
+    c.closePath();
     c.fill();
-    rgb(c, const C3(0.85, 0.4, 0.42));
-    ell(c, hx, my + oh * 0.75, mw * 0.45, oh * 0.3);
-    c.fill();
-    rgb(c, const C3(1, 1, 1));
-    c.rectangle(hx - mw * 0.55, my - oh * 0.12, mw * 1.1, oh * 0.22);
-    c.fill();
+    c.save();
+    c.newPath();
+    c.moveTo(hx - mw, my);
+    c.curveTo(hx - mw * k, top - oh * 0.15, hx + mw * k, top - oh * 0.15, hx + mw, my);
+    c.curveTo(hx + mw * k, bot, hx - mw * k, bot, hx - mw, my);
+    c.closePath();
+    c.clip();
+    // upper teeth, more visible on "ee" and wide open sounds
+    if (mouth > 0.18 || wd > 0.3) {
+      rgb(c, const C3(0.97, 0.95, 0.9));
+      c.rectangle(hx - mw * 0.75, top - oh * 0.2, mw * 1.5, oh * (0.28 + 0.25 * wd));
+      c.fill();
+    }
+    // tongue on wide-open sounds
+    if (mouth > 0.45 && rd < 0.5) {
+      rgb(c, const C3(0.82, 0.38, 0.4));
+      ell(c, hx, bot - oh * 0.15, mw * 0.5, oh * 0.35);
+      c.fill();
+    }
+    c.restore();
+    // lips: a soft darker rim, thicker when rounded
+    c.setLineWidth(r * (0.03 + 0.03 * rd));
+    rgb(c, const C3(0.45, 0.16, 0.14));
+    c.newPath();
+    c.moveTo(hx - mw, my);
+    c.curveTo(hx - mw * k, top - oh * 0.15, hx + mw * k, top - oh * 0.15, hx + mw, my);
+    c.curveTo(hx + mw * k, bot, hx - mw * k, bot, hx - mw, my);
+    c.closePath();
+    c.stroke();
   } else {
+    final mw = mw0;
     c.setLineWidth(r * 0.05);
     rgb(c, const C3(0.3, 0.1, 0.08));
     if (expr == 'blank') {
@@ -200,6 +234,12 @@ void taper(Cx c, double x0, double y0, double x1, double y1, double w0, double w
 /// Where the characters' heads were drawn in the last frame (picture
 /// coordinates and size). Vertical Shorts use these to aim the camera.
 final List<(double, double, double)> focusMarks = [];
+
+/// Lip shape of the line being spoken right now (set by mouthAt).
+double mouthWide = 0, mouthRound = 0;
+
+/// Mouth openness last drawn by face(): the moustache lifts with the upper lip.
+double _lastMouth = 0;
 
 void markFocus(Cx c, double x, double y, double r) {
   final m = c.ctm;
@@ -785,7 +825,7 @@ void person(Cx c, String who, double x, double y, double h,
     if (lk.moustache) {
       // moustache
       rgb(c, const C3(0.06, 0.05, 0.05));
-      final my = hy + r * 0.42;
+      final my = hy + r * 0.42 - _lastMouth * r * 0.05;
       for (final s in const [-1, 1]) {
         c.moveTo(hx, my);
         c.curveTo(hx + s * r * 0.3, my - r * 0.12, hx + s * r * 0.6, my - r * 0.05, hx + s * r * 0.62,
@@ -1267,7 +1307,7 @@ void personSide(Cx c, String who, double x, double y, double h,
     }
     if (lk.moustache) {
       rgb(c, const C3(0.06, 0.05, 0.05));
-      final my = hy + r * 0.42;
+      final my = hy + r * 0.42 - _lastMouth * r * 0.05;
       c.moveTo(hx + r * 1.02, my - r * 0.02);
       c.curveTo(hx + r * 0.85, my - r * 0.12, hx + r * 0.6, my - r * 0.08, hx + r * 0.5, my + r * 0.02);
       c.curveTo(hx + r * 0.42, my - r * 0.1, hx + r * 0.36, my - r * 0.04, hx + r * 0.42, my + r * 0.1);
