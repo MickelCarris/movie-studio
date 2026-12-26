@@ -22,6 +22,7 @@ SCENE 2 - Evening. The village square.
 [Grandma gives Malli a letter]
 [Malli passes the parcel to Bala]
 [Murugan faints]
+[Malli, Bala and Grandma jump for joy]
 ''';
     final cast = CastBook([...builtInCast(), ...ep4Characters()]);
     final ep = planEpisode(parseScript(script), cast).episode;
@@ -35,6 +36,8 @@ SCENE 2 - Evening. The village square.
     expect(ep.shots[2].ex['thing'], 'letter');
     expect(ep.shots[3].ex['thing'], 'parcel');
     expect(ep.shots[4].kind, 'faint_any');
+    expect(ep.shots[5].kind, 'cheer');
+    expect(ep.shots[5].ex['who'], ['Malli', 'Bala', 'Grandma']);
     expect(ep.check(), isEmpty);
     final f = FontLoader(subtitleFont)
       ..addFont(Future.value(File('/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf').readAsBytesSync().buffer.asByteData()));

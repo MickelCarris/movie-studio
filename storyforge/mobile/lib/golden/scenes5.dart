@@ -3,6 +3,7 @@
 //   snacks, money, a letter, or a small parcel); they face each other, the
 //   giver reaches out, the thing moves across, the other one takes it.
 // - faint_any: someone clutches their head in shock and topples over.
+// - cheer: one to three people jump for joy, arms up.
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
@@ -15,7 +16,7 @@ import 'props.dart';
 import 'scenes.dart';
 import 'scenes4.dart' show murukku;
 
-const scenes5Kinds = {'give', 'faint_any'};
+const scenes5Kinds = {'give', 'faint_any', 'cheer'};
 
 /// Things that can be handed over without a drawing from the library.
 const giveThings = {'murukku', 'snack', 'snacks', 'money', 'notes', 'rupees', 'coin', 'coins', 'letter', 'paper', 'note'};
@@ -23,7 +24,7 @@ const giveThings = {'murukku', 'snack', 'snacks', 'money', 'notes', 'rupees', 'c
 Set<(String, bool)> placesFor5(Shot s) {
   final place = (s.ex['place'] as String?) ?? 'square';
   return switch (s.kind) {
-    'give' || 'faint_any' => {(place, false)},
+    'give' || 'faint_any' || 'cheer' => {(place, false)},
     _ => <(String, bool)>{},
   };
 }
@@ -143,6 +144,25 @@ bool paint5(ui.Canvas cv, Planned s, double t, PlaceImages pl, CastBook? cast) {
           arm: {1: 0.3 + 2.5 * clutch - f * 0.6, -1: 0.3 + 2.5 * clutch - f * 0.6});
       c.restore();
       if (shop) shopCounter(c);
+      return true;
+    case 'cheer':
+      final who = ((ex['who'] as List?) ?? const ['Malli']).cast<String>();
+      drawPlace(cv, pl.get(place, false), 1.4, 640, 500);
+      final c = Cx(cv, _v(1.4, 640, 500));
+      final n = who.length;
+      for (var i = 0; i < n; i++) {
+        final lk = cast?.byName(who[i])?.look ?? CharLook.malli;
+        final x = n == 1 ? 640.0 : 470 + 340 * i / (n - 1);
+        final h = _height(lk);
+        // each one jumps on their own beat
+        final ph = t * 4.2 + i * 1.3;
+        final jump = math.max(0.0, math.sin(ph)) * h * 0.16;
+        softShadow(c, x, 662, 48 * (1 - jump / h), 9, 0.35);
+        person(c, lk.body, x, 660 - jump, h,
+            charLook: lk, t: t + i, mouth: s.shot.speaker == who[i] ? m : 0.35 + 0.25 * math.sin(ph * 2),
+            blink: blinkAt(t, i + 1), expr: 'smile', look: (x < 640 ? 0.3 : -0.3, -0.2),
+            arm: {1: 2.6 + 0.2 * math.sin(ph), -1: 2.6 + 0.2 * math.sin(ph + 1)});
+      }
       return true;
   }
   return false;

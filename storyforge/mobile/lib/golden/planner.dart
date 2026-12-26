@@ -283,6 +283,10 @@ Shot _seeShot(String id, String text, String place, bool night, CastBook cast, L
     at(0.7, 'whoosh', 0.3, d: 0.6);
     return Shot(id, 'give', dur: 3.2, ex: {'place': place, 'who': inOrder.take(2).toList(), 'thing': thing});
   }
+  if (person.isNotEmpty && _has(text, ['jumps for joy', 'cheer', 'cheers', 'celebrate', 'celebrates', 'dance', 'dances', 'jump', 'jumps'])) {
+    at(0.2, 'chimes', 0.5, d: 2.5);
+    return Shot(id, 'cheer', dur: 3.0, ex: {'place': place, 'who': inOrder.take(3).toList()});
+  }
   if (person.isNotEmpty && _has(text, ['faints', 'faint', 'passes out', 'collapses', 'falls down', 'swoons'])) {
     at(1.5, 'thud', 0.8);
     return Shot(id, 'faint_any', dur: 3.2, ex: {'place': place, 'who': person.first});
