@@ -135,7 +135,7 @@ class _GoldenStudioPageState extends State<GoldenStudioPage> {
   }
 
   Future<void> _make(Episode ep, String voiceFolder, String fileName,
-      {bool kaggleVoices = false, bool tamil = false, bool ownCast = false, Map<String, String>? tamilScript, Map<String, String> tamilHow = const {}}) async {
+      {bool kaggleVoices = false, bool tamil = false, bool short = false, bool ownCast = false, Map<String, String>? tamilScript, Map<String, String> tamilHow = const {}}) async {
     final set = _set!;
     setState(() {
       _error = null;
@@ -192,9 +192,10 @@ class _GoldenStudioPageState extends State<GoldenStudioPage> {
       }
       final out = '${(await _filmsDir()).path}/$fileName';
       final (intro, outro) = await ChannelBranding.forLanguage(tamil);
-      final branded = intro != null || outro != null;
+      final branded = !short && (intro != null || outro != null);
       var f = await maker.make(ep, voices, branded ? '${maker.work.path}/film_body.mp4' : out,
           subtitles: set.subtitles,
+          vertical: short,
           guard: guard.check,
           onProgress: (p) {
             DeviceGuard.workUpdate('${p.stage} ${(p.fraction * 100).round()}%', p.fraction);
@@ -370,9 +371,10 @@ class _GoldenStudioPageState extends State<GoldenStudioPage> {
               if (_busy || _progress != null && _justMade == null && _error == null) _progressCard(),
               EpisodesList(
                 busy: _busy,
-                onMake: (ep) {
-                  final name = ep.title.replaceAll(RegExp(r'[^A-Za-z0-9 _.\-]'), '').trim();
-                  _make(ep, '', '${name.isEmpty ? 'Golden Seed episode' : name}.mp4', kaggleVoices: true);
+                onMake: (r) {
+                  final name = r.episode.title.replaceAll(RegExp(r'[^A-Za-z0-9 _.\-]'), '').trim();
+                  final base = name.isEmpty ? 'Golden Seed episode' : name;
+                  _make(r.episode, '', r.short ? '$base - Short.mp4' : '$base.mp4', kaggleVoices: true, short: r.short);
                 },
               ),
               if (_error != null)

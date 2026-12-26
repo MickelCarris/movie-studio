@@ -42,6 +42,31 @@ class Episode {
 }
 
 /// Mouth openness per video frame, from the loudness of the voice line.
+/// Shots [from]..[to] (inclusive) of [ep] as their own episode, for a Short:
+/// sounds that belong to other shots are left out, and a sound that ran past
+/// the end now stops at the last kept shot.
+Episode cutForShort(Episode ep, int from, int to) {
+  final keep = ep.shots.sublist(from, to + 1);
+  final ids = {for (final s in keep) s.id};
+  final order = {for (var i = 0; i < ep.shots.length; i++) ep.shots[i].id: i};
+  final sound = <Map<String, Object>>[];
+  for (final e in ep.sound) {
+    final at = e['shot'] as String?;
+    final till = e['to'] as String?;
+    if (at == null) {
+      sound.add(e);
+      continue;
+    }
+    final a = order[at] ?? -1, b = till == null ? a : (order[till] ?? a);
+    if (b < from || a > to) continue; // wholly outside the Short
+    final m = Map<String, Object>.of(e);
+    if (!ids.contains(at)) m['shot'] = keep.first.id; // started before: begins with the Short
+    if (till != null && !ids.contains(till)) m['to'] = keep.last.id;
+    sound.add(m);
+  }
+  return Episode(ep.title, keep, sound, cast: ep.cast);
+}
+
 /// The mouth opens quickly on a sound and closes a little slower, so it never
 /// jumps. The lip shape of each frame (round for "oo", wide for "ee") is
 /// worked out from the same voice and kept in [mouthShapes].

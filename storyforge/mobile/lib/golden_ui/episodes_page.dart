@@ -62,7 +62,14 @@ Malli: What deal, Grandma?
 • [ … ] = what we see (walks, runs, the crow flies in, leaves fall, the seed glows, the sky eye…).
 • Name: line = who speaks. Names must match Characters (Narrator and Tree included).''';
 
-/// Opens an episode; pops with a planned Episode when the user taps Make.
+/// What to make from an opened episode: the whole film, or a vertical Short of some shots.
+class FilmRequest {
+  final Episode episode;
+  final bool short;
+  const FilmRequest(this.episode, {this.short = false});
+}
+
+/// Opens an episode; pops with a [FilmRequest] when the user taps Make.
 class EpisodePage extends StatefulWidget {
   final SavedEpisode ep;
   const EpisodePage({super.key, required this.ep});
@@ -76,6 +83,7 @@ class _EpisodePageState extends State<EpisodePage> {
   PlanResult? _plan;
   Timeline? _rough;
   bool _planning = false;
+  int? _shortFrom, _shortTo; // shots of the Short (inclusive)
 
   @override
   void dispose() {
@@ -114,6 +122,20 @@ class _EpisodePageState extends State<EpisodePage> {
       if (mounted) setState(() => _planning = false);
     }
   }
+
+  Widget _shortPicker(String label, int? value, void Function(int?) set, Episode ep) => DropdownButtonFormField<int>(
+        value: value,
+        isExpanded: true,
+        decoration: InputDecoration(labelText: label),
+        items: [
+          for (var i = 0; i < ep.shots.length; i++)
+            DropdownMenuItem(
+                value: i,
+                child: Text('${i + 1}. ${ep.shots[i].talks ? '${ep.shots[i].speaker}: ${ep.shots[i].line}' : describeShot(ep.shots[i])}',
+                    overflow: TextOverflow.ellipsis)),
+        ],
+        onChanged: set,
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -175,12 +197,42 @@ class _EpisodePageState extends State<EpisodePage> {
               onPressed: canMake
                   ? () async {
                       await _save();
-                      if (context.mounted) Navigator.pop(context, plan.episode);
+                      if (context.mounted) Navigator.pop(context, FilmRequest(plan.episode));
                     }
                   : null,
               icon: const Icon(Icons.play_circle),
               label: const Text('Make this film (voices on Kaggle CPU)'),
             ),
+            const Divider(height: 32),
+            Text('Make a Short (vertical, 15-60 s)', style: Theme.of(context).textTheme.titleMedium),
+            const Text('Choose the most shocking or funny moment. End on a question so viewers '
+                'want the full episode.'),
+            _shortPicker('Starts at', _shortFrom, (v) => setState(() => _shortFrom = v), plan.episode),
+            _shortPicker('Ends at', _shortTo, (v) => setState(() => _shortTo = v), plan.episode),
+            Builder(builder: (context) {
+              final a = _shortFrom, b = _shortTo, tl = _rough;
+              if (a == null || b == null || tl == null) return const SizedBox.shrink();
+              if (b < a) return const Text('The end must come after the start.');
+              final secs = tl.shots[b].t0 + tl.shots[b].d - tl.shots[a].t0;
+              final ok = secs >= 15 && secs <= 60;
+              return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text('About ${secs.round()} s${ok ? '' : ' (a Short must be 15-60 s)'}',
+                    style: TextStyle(color: ok ? null : Theme.of(context).colorScheme.error)),
+                const SizedBox(height: 8),
+                FilledButton.tonalIcon(
+                  onPressed: canMake && ok
+                      ? () async {
+                          await _save();
+                          if (context.mounted) {
+                            Navigator.pop(context, FilmRequest(cutForShort(plan.episode, a, b), short: true));
+                          }
+                        }
+                      : null,
+                  icon: const Icon(Icons.smartphone),
+                  label: const Text('Make this Short'),
+                ),
+              ]);
+            }),
           ],
         ]),
       ),
@@ -189,7 +241,7 @@ class _EpisodePageState extends State<EpisodePage> {
 }
 
 class EpisodesList extends StatefulWidget {
-  final void Function(Episode ep) onMake;
+  final void Function(FilmRequest r) onMake;
   final bool busy;
   const EpisodesList({super.key, required this.onMake, required this.busy});
   @override
@@ -211,9 +263,9 @@ class _EpisodesListState extends State<EpisodesList> {
   }
 
   Future<void> _open(SavedEpisode e) async {
-    final ep = await Navigator.push<Episode>(context, MaterialPageRoute(builder: (_) => EpisodePage(ep: e)));
+    final r = await Navigator.push<FilmRequest>(context, MaterialPageRoute(builder: (_) => EpisodePage(ep: e)));
     await _load();
-    if (ep != null && !widget.busy) widget.onMake(ep);
+    if (r != null && !widget.busy) widget.onMake(r);
   }
 
   Future<void> _delete(SavedEpisode e) async {
