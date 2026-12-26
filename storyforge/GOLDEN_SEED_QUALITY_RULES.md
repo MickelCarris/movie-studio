@@ -39,8 +39,11 @@ Read this list before writing a script, before planning shots, and check every s
 - Every character keeps the SAME voice in every episode. Before rendering, compare each new take with that character's reference voice (Episode 1 files; Valli = her first voice) using tools/claude_scripts/vmatch.py (pitch + timbre). Reject takes that don't match; never render a voice that differs.
 - Check every split line by hearing it back (transcription) - a line must sit on its own shot (e.g. "மல்லி திரும்பி வந்துட்டா" once landed on the wrong shot).
 
-## Which voice is the reference (fixed list)
-- Episode 1 voices are the standard: Narrator (Charon), Malli (Leda), Bala (Achird), Grandma (Gacrux), Murugan (Fenrir), Kaakai (Algenib), Tree (Algieba + tree effect), Young Grandma (Kore). Reference files = the Episode 1 Tamil voice lines.
-- Episode 2's voices are NOT a reference (they were uneven).
-- Characters that are not in Episode 1 use their FIRST voice: Valli = her first test-scene voice (Pulcherrima); Kandasamy = his Episode 4 voice (Sadachbia).
-- Episode 4 Tamil voices that were computer-corrected (Murugan, Kaakai, Bala, Valli) are NOT a new reference; always compare with the list above.
+## Which voice is the reference (fixed list) - Karthik: "every voice from their first appearance episode", same modulation as Episode 1
+- Episode 1 characters use their Episode 1 voice and delivery: Narrator (Charon), Malli (Leda), Bala (Achird), Grandma (Gacrux), Murugan (Fenrir), Kaakai (Algenib), Tree (Algieba + tree effect), Young Grandma (Kore). Reference files = the Episode 1 Tamil voice lines.
+- Characters first seen in Episode 3 use their Episode 3 voice (Karthik's tamil_voices.zip, voice sheet episode3_tamil_voice_sheet.txt):
+  - Kandasamy = Puck, "a fast-talking, cheerful, greedy Tamil moneylender, comic"
+  - Valli (Murugan's wife, "wife" in Episode 3) = Aoede, a loud, sharp Tamil village wife (Episode 3 style: "a furious Tamil village wife shouting at her husband, very angry, loud and fast" - keep the same voice, tone down only when the scene is calm)
+  - The look-alike girl = Leda (same as Malli)
+  Reference files = the Episode 3 lines cut from that zip (ep3/vo/kandasamy_*.wav, ep3/vo/wife_*.wav, ep3/vo/girl_*.wav).
+- Episode 2 voices are NOT a reference (uneven). Voices made in later episodes are never a new reference; always compare with the first appearance.

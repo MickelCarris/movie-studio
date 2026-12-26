@@ -31,8 +31,8 @@ List<GoldenCharacter> ep4Characters() => [
           ),
           expr: 'angry',
           enVoice: 'af_bella',
-          taVoice: 'Pulcherrima',
-          taStyle: 'a sharp, bossy but loving Tamil village wife, comic, quick tongue',
+          taVoice: 'Aoede',
+          taStyle: 'a loud, sharp Tamil village wife scolding her husband, comic, quick tongue',
           builtIn: true),
       GoldenCharacter(
           name: 'Kandasamy',
@@ -55,8 +55,8 @@ List<GoldenCharacter> ep4Characters() => [
           expr: 'smug',
           enVoice: 'am_santa',
           enSpeed: 0.97,
-          taVoice: 'Sadachbia',
-          taStyle: 'a greedy but funny old Tamil moneylender, nasal and fussy',
+          taVoice: 'Puck',
+          taStyle: 'a fast-talking, cheerful, greedy Tamil moneylender, comic',
           builtIn: true),
     ];
 
