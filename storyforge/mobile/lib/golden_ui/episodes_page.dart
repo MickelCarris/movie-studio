@@ -71,7 +71,8 @@ class FilmRequest {
   final Episode episode;
   final bool short;
   final bool tamil; // Tamil voices and subtitles (Gemini), same pictures
-  const FilmRequest(this.episode, {this.short = false, this.tamil = false});
+  final bool both; // the English film, then the Tamil film, one after the other
+  const FilmRequest(this.episode, {this.short = false, this.tamil = false, this.both = false});
 }
 
 /// Opens an episode; pops with a [FilmRequest] when the user taps Make.
@@ -218,6 +219,17 @@ class _EpisodePageState extends State<EpisodePage> {
                   : null,
               icon: const Icon(Icons.translate),
               label: const Text('Make the Tamil film (Gemini voices)'),
+            ),
+            const SizedBox(height: 8),
+            FilledButton.tonalIcon(
+              onPressed: canMake
+                  ? () async {
+                      await _save();
+                      if (context.mounted) Navigator.pop(context, FilmRequest(plan.episode, both: true));
+                    }
+                  : null,
+              icon: const Icon(Icons.done_all),
+              label: const Text('Make both: English, then Tamil'),
             ),
             const SizedBox(height: 8),
             TextButton.icon(

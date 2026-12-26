@@ -379,12 +379,15 @@ class _GoldenStudioPageState extends State<GoldenStudioPage> {
               if (_busy || _progress != null && _justMade == null && _error == null) _progressCard(),
               EpisodesList(
                 busy: _busy,
-                onMake: (r) {
+                onMake: (r) async {
                   final name = r.episode.title.replaceAll(RegExp(r'[^A-Za-z0-9 _.\-]'), '').trim();
                   final base = name.isEmpty ? 'Golden Seed episode' : name;
-                  final file = '$base${r.tamil ? ' (Tamil)' : ''}${r.short ? ' - Short' : ''}.mp4';
-                  _make(r.episode, '', file,
-                      kaggleVoices: !r.tamil, tamil: r.tamil, short: r.short);
+                  for (final ta in r.both ? const [false, true] : [r.tamil]) {
+                    final file = '$base${ta ? ' (Tamil)' : ''}${r.short ? ' - Short' : ''}.mp4';
+                    await _make(r.episode, '', file, kaggleVoices: !ta, tamil: ta, short: r.short);
+                    // stop if the English film failed or was stopped
+                    if (_error != null || !mounted) break;
+                  }
                 },
               ),
               if (_error != null)
