@@ -94,7 +94,9 @@ Set<(String, bool)> placesFor(Shot s) {
       out.add(('square', true));
     case 'square_tree' || 'tree_sway' || 'tree_cu':
       out.add((s.ex['eve'] != null ? 'square_eve' : 'square', false));
-    case 'square_leaves' || 'crow_wall':
+    case 'square_leaves':
+      out.add((s.ex['eve'] != null ? 'square_eve' : 'square', false));
+    case 'crow_wall':
       out.add(('square', false));
     case 'grandma_door':
       out.add(('kitchen_day', false));
@@ -741,7 +743,7 @@ void paintScene(ui.Canvas cv, Planned s, double t, PlaceImages pl, [CastBook? ca
       _fog(c, t, k: const C3(1, 0.95, 0.85), a: 0.08, y: 600);
     case 'square_leaves':
       final z = 1.0 + 0.06 * p;
-      drawPlace(cv, pl.get('square', false), z, 640, 380);
+      drawPlace(cv, pl.get(s.flag('eve') ? 'square_eve' : 'square', false), z, 640, 380);
       final c = Cx(cv, _view(z, 640, 380));
       tree2(c, 640, 650, 430, t, sway: math.sin(t * 1.3) * 0.3);
       for (var i = 0; i < 40; i++) {

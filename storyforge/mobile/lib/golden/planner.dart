@@ -291,7 +291,7 @@ Shot _seeShot(String id, String text, String place, bool night, CastBook cast, L
   final mover = named.firstWhere((n) => cast.byName(n)?.kind == 'person', orElse: () => '');
 
   final person = named.where((n) => cast.byName(n)?.kind == 'person').toList();
-  final bedroom = place.startsWith('bedroom') ? place : 'bedroom';
+  final bedroom = place.startsWith('bedroom') || place == 'murugan_room' ? place : 'bedroom';
   // who comes first in the sentence (the giver comes before the one who gets it)
   int posIn(String n) => text.toLowerCase().indexOf(n.toLowerCase());
   final inOrder = [...person]..sort((a, b) => posIn(a).compareTo(posIn(b)));
@@ -385,7 +385,7 @@ Shot _seeShot(String id, String text, String place, bool night, CastBook cast, L
   if (person.isNotEmpty && _has(text, ['window']) && _has(text, ['face', 'pops', 'peeks', 'appears', 'head'])) {
     return Shot(id, 'window_peek', dur: 2.6, ex: {'who': person.first, 'place': bedroom, if (_has(text, ['munch', 'eating', 'chewing'])) 'munch': 1});
   }
-  if (person.isNotEmpty && _has(text, ['kneel', 'kneels', 'kneeling']) && _has(text, ['tree'])) {
+  if (person.isNotEmpty && place != 'tree_world' && _has(text, ['kneel', 'kneels', 'kneeling']) && _has(text, ['tree'])) {
     at(0, 'shimmer', 0.4, d: 3.0);
     return Shot(id, 'kneel_tree', dur: 3.2, ex: {'who': person.first, 'place': place, if (_has(text, ['light', 'glow'])) 'light': 1});
   }
@@ -430,6 +430,12 @@ Shot _seeShot(String id, String text, String place, bool night, CastBook cast, L
     sound.add({'type': 'hit', 'shot': id, 'dt': 1.4, 'g': 0.8});
     return Shot(id, 'sky_eye', dur: 4.0);
   }
+  if (place == 'tree_world' && _has(text, ['lights', 'light', 'glow', 'kneel', 'kneels'])) {
+    // inside the tree there is no tree to show: the place itself glows around whoever is there
+    at(0, 'sparkle', 0.7, d: 3.0);
+    at(0, 'shimmer', 0.6, d: 3.4);
+    return Shot(id, 'establish', dur: 3.4, ex: {'place': place, 'who': (named.isNotEmpty ? named : present).take(3).toList(), 'glow': 1});
+  }
   if (_has(text, ['lights', 'light']) && _has(text, ['rise', 'rising', 'float', 'up'])) {
     at(0, 'sparkle', 0.7, d: 3.0);
     at(0, 'shimmer', 0.6, d: 3.4);
@@ -438,7 +444,7 @@ Shot _seeShot(String id, String text, String place, bool night, CastBook cast, L
   if (_has(text, ['leaves', 'leaf']) && _has(text, ['fall', 'falling', 'drift', 'blow'])) {
     at(0, 'rustle', 1.0, d: 3.4);
     at(0, 'chimes', 0.6, d: 3.4);
-    return Shot(id, 'square_leaves', dur: 3.4);
+    return Shot(id, 'square_leaves', dur: 3.4, ex: {if (night) 'eve': 1});
   }
   if (_has(text, ['tree']) && _has(text, ['grow', 'grew', 'sway', 'glow', 'golden', 'stand', 'huge'])) {
     at(0, 'chimes', 1.0, d: 3.5);
