@@ -34,3 +34,7 @@ Read this list before writing a script, before planning shots, and check every s
 4. When the copy walked out, the village got its memories of Malli back - but they now remember the COPY, not the real girl.
 5. The real Malli stays inside because of Grandma's 60-year-old deal ("for my mother's memories, I give the child who looks like me"). She can come back only when the deal is broken - by a true memory the tree never stole (planned: Episode 5).
 6. Kaakai's silver eye (from the star-gardeners) protects his memories: he is the only one who never forgets.
+
+## Voices never change (Karthik, 26 Dec 2026)
+- Every character keeps the SAME voice in every episode. Before rendering, compare each new take with that character's reference voice (Episode 1 files; Valli = her first voice) using tools/claude_scripts/vmatch.py (pitch + timbre). Reject takes that don't match; never render a voice that differs.
+- Check every split line by hearing it back (transcription) - a line must sit on its own shot (e.g. "மல்லி திரும்பி வந்துட்டா" once landed on the wrong shot).
