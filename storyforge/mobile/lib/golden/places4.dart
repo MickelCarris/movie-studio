@@ -389,6 +389,22 @@ void _jar(Cx c, double x, double base, double w, double h, C3 k, C3 fill) {
   c.fill();
 }
 
+/// The shop counter in front (also drawn over people who stand in the shop,
+/// so they are behind it, not on it).
+void shopCounter(Cx c) {
+  // counter (front), lit top edge, money box and scale
+  softShadow(c, 520, 700, 520, 20, 0.45);
+  _woodBlock(c, 0, 520, 1040, 40, lit: const C3(0.62, 0.38, 0.2), dark: const C3(0.42, 0.24, 0.1));
+  _woodBlock(c, 0, 560, 1040, 160, lit: const C3(0.42, 0.24, 0.1), dark: const C3(0.24, 0.12, 0.05));
+  for (var i = 0; i < 4; i++) {
+    c.setRgba(0.15, 0.07, 0.02, 0.6);
+    c.rectangle(40 + i * 250.0, 590, 200, 110);
+    c.setLineWidth(5);
+    c.stroke();
+  }
+  _woodBlock(c, 760, 470, 150, 50, lit: const C3(0.55, 0.15, 0.12), dark: const C3(0.3, 0.06, 0.05));
+}
+
 void paintPlace4(Cx c, String name) {
   switch (name) {
     case 'murugan_room':
@@ -440,17 +456,7 @@ void paintPlace4(Cx c, String name) {
           c.fill();
         }
       }
-      // counter (front), lit top edge, money box and scale
-      softShadow(c, 520, 700, 520, 20, 0.45);
-      _woodBlock(c, 0, 520, 1040, 40, lit: const C3(0.62, 0.38, 0.2), dark: const C3(0.42, 0.24, 0.1));
-      _woodBlock(c, 0, 560, 1040, 160, lit: const C3(0.42, 0.24, 0.1), dark: const C3(0.24, 0.12, 0.05));
-      for (var i = 0; i < 4; i++) {
-        c.setRgba(0.15, 0.07, 0.02, 0.6);
-        c.rectangle(40 + i * 250.0, 590, 200, 110);
-        c.setLineWidth(5);
-        c.stroke();
-      }
-      _woodBlock(c, 760, 470, 150, 50, lit: const C3(0.55, 0.15, 0.12), dark: const C3(0.3, 0.06, 0.05));
+      shopCounter(c);
     case 'tree_world':
       // inside the hollow tree: wooden walls curving overhead, golden mist,
       // hanging glowing roots, heaps of lost slippers and umbrellas

@@ -89,6 +89,12 @@ bool _isNight(String s) => _has(s, ['night', 'midnight', 'moon', 'dark', 'evenin
 String placeFor(String heading) {
   final h = heading;
   final night = _isNight(h);
+  // the detailed places (Episode 4 on)
+  if (_has(h, ['tree world', 'inside the tree', 'world inside', 'in the tree'])) return 'tree_world';
+  if (_has(h, ['tree door', 'door in the tree', 'trunk door', 'door of the tree'])) return 'tree_door';
+  if (_has(h, ['shop', 'store', 'stall', 'moneylender', 'kandasamy'])) return 'shop';
+  if (_has(h, ["murugan's", 'murugan house', "headman's", 'headman house', 'office'])) return 'murugan_room';
+  if (night && _has(h, ["malli's house", "malli's home", 'outside the house', 'doorstep', 'courtyard'])) return 'malli_night';
   if (_has(h, ['forest', 'wood', 'jungle', 'eye stone', 'stone', 'trees'])) return 'forest';
   if (_has(h, ['kitchen', 'stove', 'cooking'])) return night ? 'kitchen' : 'kitchen_day';
   if (_has(h, ['bedroom', 'bed', 'window', 'room', 'sleep'])) {
@@ -319,6 +325,12 @@ Shot _seeShot(String id, String text, String place, bool night, CastBook cast, L
   }
   if (person.length >= 2 && _has(text, ['hug', 'hugs', 'holds', 'hold', 'together', 'embrace'])) {
     return Shot(id, 'two_shot', dur: 3.2, ex: {'who': person.take(2).toList(), 'hold': 1, 'place': cuBackground(place)});
+  }
+  if (person.isNotEmpty && _has(text, ['scratch', 'scratches', 'scratching', 'puzzled', 'confused', 'forgets', 'forgot'])) {
+    return Shot(id, 'cu', dur: 2.8, ex: {
+      'who': person.first, 'bg': cuBackground(place), 'expr': 'confused',
+      if (_has(text, ['scratch', 'scratches', 'scratching', 'head'])) 'scratch': 1,
+    });
   }
   if (person.length == 1 && _has(text, ['tear', 'tears', 'cries', 'crying', 'frowns', 'looks down', 'stares', 'lowers', 'blank', 'shocked'])) {
     final tear = _has(text, ['tear', 'tears', 'cries', 'crying']);

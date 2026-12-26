@@ -8,6 +8,7 @@ import 'bgs.dart';
 import 'cast.dart';
 import 'cx.dart';
 import 'episode.dart' show mouthShapes;
+import 'places4.dart' show shopCounter;
 import 'pyrandom.dart';
 import 'scenes_more.dart';
 import 'scenes4.dart' show bentArm;
@@ -938,7 +939,7 @@ void paintScene(ui.Canvas cv, Planned s, double t, PlaceImages pl, [CastBook? ca
           crow(c, x, 640, 150, t, blink: blinkAt(t, i + 2), look: x > 640 ? -1 : 1);
         } else {
           final h = ch.look.body == 'bala' ? 215.0 : ch.look.body == 'malli' ? 205.0 : 250.0;
-          person(c, ch.look.body, x, 660, h,
+          person(c, ch.look.body, x, place == 'shop' ? 700 : 660, place == 'shop' ? h * 1.6 : h,
               t: t + i * 0.7,
               blink: blinkAt(t, i + 1),
               expr: (ex['expr'] as String?) ?? 'smile',
@@ -946,6 +947,7 @@ void paintScene(ui.Canvas cv, Planned s, double t, PlaceImages pl, [CastBook? ca
               charLook: ch.look);
         }
       }
+      if (place == 'shop') shopCounter(c); // people stand behind the counter
       if (s.flag('glow')) glow(c, 640, 600, 220, const C3(1, 0.8, 0.3), 0.3 + 0.1 * math.sin(t * 3));
     case 'walk':
       // A character walks (or runs, or the crow flies) across a place.
@@ -978,7 +980,9 @@ void paintScene(ui.Canvas cv, Planned s, double t, PlaceImages pl, [CastBook? ca
           final lx = x + dirn * 18 * u, ly = 650 - 49 * u;
           glow(c, lx, ly - 2 * u, 160 * fl, const C3(1, 0.7, 0.3), 0.5);
         }
-        personSide(c, lk.body, x, 650, run ? 300 : 260,
+        // in the shop people are behind the counter: nearer and bigger, feet hidden
+        final shop = place == 'shop';
+        personSide(c, lk.body, x, shop ? 700 : 650, (run ? 300 : 260) * (shop ? 1.55 : 1.0),
             t: t,
             phase: p < stopAt ? t * (run ? 2.0 : 0.95) : pyRound(stopAt * d * (run ? 2.0 : 0.95) * 2) / 2,
             run: run,
@@ -986,6 +990,7 @@ void paintScene(ui.Canvas cv, Planned s, double t, PlaceImages pl, [CastBook? ca
             dirn: dirn,
             carry: s.flag('lamp') ? (18, -46) : null,
             charLook: lk);
+        if (place == 'shop') shopCounter(c); // walking behind the counter
         if (s.flag('lamp')) {
           // a clay oil lamp sitting in the palm, the flame flickering
           final hh = run ? 300.0 : 260.0, u = hh / 100;
