@@ -315,6 +315,21 @@ void hairSheen(Cx c, double hx, double hy, double r, C3 hairC, {double partY = -
   c.stroke();
 }
 
+
+/// A cloth fold: a dark crease with a lit edge beside it.
+void fold(Cx c, double x0, double y0, double cx, double cy, double x1, double y1, double w, {double a = 0.28}) {
+  c.setLineWidth(w);
+  c.setRgba(0.08, 0.03, 0.01, a);
+  c.moveTo(x0, y0);
+  c.curveTo(cx, cy, cx, cy, x1, y1);
+  c.stroke();
+  c.setLineWidth(w * 0.7);
+  c.setRgba(1, 0.97, 0.9, a * 0.6);
+  c.moveTo(x0 - w * 1.2, y0);
+  c.curveTo(cx - w * 1.2, cy, cx - w * 1.2, cy, x1 - w * 1.2, y1);
+  c.stroke();
+}
+
 void taper(Cx c, double x0, double y0, double x1, double y1, double w0, double w1, C3 k,
     {C3 line = ink, double out = 0}) {
   if (out != 0) taper(c, x0, y0, x1, y1, w0 + out, w1 + out, line);
@@ -688,6 +703,9 @@ void _personRaw(Cx c, String who, double x, double y, double h,
     c.curveTo(hx - 17 * u + fl, hem - 4 * u, hx - 13 * u, shy + 20 * u, hx - 10 * u, shy + 12 * u);
     c.closePath();
     fillStroke(c, lk.bottom, lw: lw);
+    for (final k in const [-12.0, -6.0, 0.0, 6.0, 12.0]) {
+      fold(c, hx + k * 0.55 * u, shy + 15 * u, hx + k * 0.8 * u, shy + 22 * u, hx + k * 1.1 * u + fl, hem - 1 * u, 0.7 * u);
+    }
     c.setSource(shadeGrad(hx, shy, hx, shy + 14 * u, lk.top));
     c.moveTo(hx - 9 * u, shy);
     c.curveTo(hx - 3 * u, shy - 1.5 * u, hx + 3 * u, shy - 1.5 * u, hx + 9 * u, shy);
@@ -745,6 +763,11 @@ void _personRaw(Cx c, String who, double x, double y, double h,
     rgb(c, ink);
     c.setLineWidth(lw);
     c.stroke();
+    // saree pleats fanning from the waist to the hem, and a waist tuck
+    for (final k in const [-4.0, -1.5, 1.0, 3.5, 6.0]) {
+      fold(c, hx + k * u, y - 30 * u, hx + k * 1.3 * u, y - 16 * u, hx + k * 1.7 * u, y - 3 * u, 0.8 * u, a: 0.3);
+    }
+    fold(c, hx - 12 * u, shy + 20 * u, hx, shy + 23 * u, hx + 12 * u, shy + 20 * u, 0.8 * u, a: 0.22);
     rgb(c, lk.accent2);
     c.rectangle(hx - 15 * u, y - 6 * u, 30 * u, 2.5 * u);
     c.fill();
@@ -767,6 +790,11 @@ void _personRaw(Cx c, String who, double x, double y, double h,
     c.lineTo(hx - 12 * u, y - 2 * u);
     c.closePath();
     fillStroke(c, lk.bottom, lw: lw);
+    // veshti: front overlap fold and soft vertical folds
+    fold(c, hx + 2 * u, shy + 28 * u, hx + 3 * u, y - 18 * u, hx + 5 * u, y - 3 * u, 0.9 * u, a: 0.3);
+    for (final k in const [-8.0, -4.0, 8.0]) {
+      fold(c, hx + k * u, shy + 30 * u, hx + k * 1.05 * u, y - 16 * u, hx + k * 1.1 * u, y - 4 * u, 0.6 * u, a: 0.18);
+    }
     c.setSource(shadeGrad(hx - 14 * u, shy, hx + 14 * u, shy, lk.top, 0.85));
     c.moveTo(hx - 12 * u, shy);
     c.curveTo(hx - 4 * u, shy - 1.5 * u, hx + 4 * u, shy - 1.5 * u, hx + 12 * u, shy);
