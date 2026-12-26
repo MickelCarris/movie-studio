@@ -26,3 +26,11 @@ Read this list before writing a script, before planning shots, and check every s
 
 ## Before showing Karthik anything
 1. Re-read this file. 2. Check stills of every shot against each rule. 3. Fix first, then show.
+
+## The Tree's rules (series logic - every episode must obey these)
+1. Golden leaves steal memories. Anything EVERYONE forgets completely is pulled into the Tree World (lost slippers, umbrellas, receipts... and Malli).
+2. Inside, stolen memories float as bubbles. Popping one only LENDS the memory back; the next leaf takes it again (why Murugan remembers Valli, then forgets).
+3. From the memories it steals, the tree can build a copy (the Echo / fake Malli). It only knows what was stolen, not what lives in someone's heart (the murukku with Bala).
+4. When the copy walked out, the village got its memories of Malli back - but they now remember the COPY, not the real girl.
+5. The real Malli stays inside because of Grandma's 60-year-old deal ("for my mother's memories, I give the child who looks like me"). She can come back only when the deal is broken - by a true memory the tree never stole (planned: Episode 5).
+6. Kaakai's silver eye (from the star-gardeners) protects his memories: he is the only one who never forgets.

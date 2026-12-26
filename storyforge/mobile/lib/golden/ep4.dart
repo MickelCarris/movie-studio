@@ -165,26 +165,28 @@ const _e4p2 = <Shot>[
   Shot('b10', 'flash', dur: 2.4),
   Shot('p2_21', 'cu', speaker: 'Bala', line: 'Malli! I remember you now! Hold my hand. Come!', ex: {'bg': 'tree_world', 'expr': 'surprised'}),
   Shot('b11', 'run_out', dur: 5.0),
+  Shot('p2_22', 'door_close', speaker: 'Malli\'s Voice', line: 'Bala, wait! That is not me!'),
+  Shot('b11b', 'door_close', dur: 1.6, ex: {'shut': 1}),
   // SCENE 13 - the celebration (in the square, under the tree)
-  Shot('p2_22', 'celebrate', speaker: 'Murugan', line: 'Malli is back! We all remember her! Celebrate!'),
+  Shot('p2_23', 'celebrate', speaker: 'Murugan', line: 'Malli is back! We all remember her! Celebrate!'),
   Shot('b12', 'leaf_on', dur: 2.4, ex: {'who': 'Murugan', 'place': 'square_eve', 'after': 'confused'}),
-  Shot('p2_23', 'cu', speaker: 'Murugan', line: 'Wait. Who is Malli?', ex: {'bg': 'square_eve', 'expr': 'confused'}),
+  Shot('p2_24', 'cu', speaker: 'Murugan', line: 'Wait. Who is Malli?', ex: {'bg': 'square_eve', 'expr': 'confused'}),
   Shot('b13', 'cu', dur: 1.4, ex: {'who': 'Valli', 'bg': 'square_eve', 'expr': 'angry', 'turn': -0.4}),
-  Shot('p2_24', 'cu', speaker: 'Kandasamy', line: 'Murugan! You said it yourself. Four hundred rupees!', ex: {'bg': 'square_eve', 'expr': 'angry', 'turn': -0.45}),
-  Shot('p2_25', 'cu', speaker: 'Murugan', line: 'Murugan? Who is Murugan?', ex: {'bg': 'square_eve', 'expr': 'confused', 'turn': 0.4}),
-  Shot('p2_26', 'cu', speaker: 'Kaakai', line: 'Some people lose memories. He loses debts. Very convenient.', ex: {'bg': 'square_eve', 'wall': 1, 'smug': 1}),
+  Shot('p2_25', 'cu', speaker: 'Kandasamy', line: 'Murugan! You said it yourself. Four hundred rupees!', ex: {'bg': 'square_eve', 'expr': 'angry', 'turn': -0.45}),
+  Shot('p2_26', 'cu', speaker: 'Murugan', line: 'Murugan? Who is Murugan?', ex: {'bg': 'square_eve', 'expr': 'confused', 'turn': 0.4}),
+  Shot('p2_27', 'cu', speaker: 'Kaakai', line: 'Some people lose memories. He loses debts. Very convenient.', ex: {'bg': 'square_eve', 'wall': 1, 'smug': 1}),
   // SCENE 14 - the murukku
   Shot('b14', 'establish', dur: 2.2, ex: {'place': 'malli_night', 'who': <String>[]}),
-  Shot('p2_27', 'snack_offer', speaker: 'Bala', line: 'I saved this murukku for you all day. Your favourite!'),
+  Shot('p2_28', 'snack_offer', speaker: 'Bala', line: 'I saved this murukku for you all day. Your favourite!'),
   Shot('b15', 'snack_offer', dur: 2.0, ex: {'take': 1}),
-  Shot('p2_28', 'snack_offer', speaker: 'Malli', line: 'What is this?', ex: {'holding': 1}),
+  Shot('p2_29', 'snack_offer', speaker: 'Malli', line: 'What is this?', ex: {'holding': 1}),
   Shot('b16', 'snack_offer', dur: 1.4, ex: {'holding': 1, 'freeze': 1}),
   Shot('b17', 'no_shadow', dur: 2.6),
   Shot('b18', 'snack_offer', dur: 2.2, ex: {'holding': 1, 'freeze': 1, 'gold': 1}),
   // SCENE 15 - the real Malli
   Shot('b19', 'trapped', dur: 3.2),
-  Shot('p2_29', 'cu', speaker: 'Kaakai', line: 'That is not our Malli. The tree built her from stolen memories.', ex: {'bg': 'malli_night'}),
-  Shot('p2_30', 'cu', speaker: 'Bala', line: 'Then who have I been sharing murukku with all day?', ex: {'bg': 'malli_night', 'expr': 'surprised', 'tail': 2.0}),
+  Shot('p2_30', 'cu', speaker: 'Kaakai', line: 'That is not our Malli. They remember the tree\'s copy. Grandma\'s deal still keeps the real one inside.', ex: {'bg': 'malli_night'}),
+  Shot('p2_31', 'cu', speaker: 'Bala', line: 'Then who have I been sharing murukku with all day?', ex: {'bg': 'malli_night', 'expr': 'surprised', 'tail': 2.0}),
 ];
 
 final _e4s1 = <Map<String, Object>>[

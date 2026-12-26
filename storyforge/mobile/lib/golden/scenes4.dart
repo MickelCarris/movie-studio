@@ -13,7 +13,7 @@ import 'pyrandom.dart';
 import 'scenes.dart';
 
 const ep4SceneKinds = {
-  'pocket', 'valli_tree',
+  'pocket', 'valli_tree', 'door_close',
   'chart_cu', 'room_two', 'shop_two', 'knock', 'door_open', 'tumble_in', 'snack_hug', 'echo_game',
   'bubble_pop', 'faint', 'receipt_cu', 'flash', 'run_out', 'celebrate', 'snack_offer', 'no_shadow', 'trapped',
 };
@@ -23,7 +23,7 @@ Set<(String, bool)> placesFor4(Shot s) {
   return switch (s.kind) {
     'chart_cu' || 'room_two' => {('murugan_room', false)},
     'shop_two' => {('shop', false)},
-    'knock' || 'door_open' || 'tumble_in' || 'valli_tree' => {('tree_door', false)},
+    'knock' || 'door_open' || 'tumble_in' || 'valli_tree' || 'door_close' => {('tree_door', false)},
     'pocket' => {('square', true)},
     'snack_hug' || 'echo_game' || 'bubble_pop' || 'faint' || 'flash' => {(place ?? 'tree_world', false)},
     'receipt_cu' || 'trapped' => {('tree_world', true)},
@@ -335,6 +335,43 @@ bool paint4(ui.Canvas cv, Planned s, double t, PlaceImages pl, CastBook? cast) {
           personSide(c, lk.body, x, y, 250 * sc, t: t, phase: t * 2.0, run: true, blink: blinkAt(t, i), dirn: dirn, charLook: lk);
         }
         c.restore();
+      }
+      return true;
+    case 'door_close':
+      // The door shrinks shut. Deep inside, the real Malli runs towards it,
+      // reaching out and calling; nobody outside sees her. ex: shut (already closing to bark)
+      drawPlace(cv, pl.get('tree_door', false), 1.5, 640, 470);
+      final c = Cx(cv, _v(1.5, 640, 470));
+      final shut = s.flag('shut');
+      final k = shut ? 1 - _e(t / (d * 0.7)) : 1 - 0.45 * _e(t / d);
+      if (k > 0.01) {
+        final w = 80 * k, top = 640 - 300 * k;
+        void doorShape() {
+          c.newPath();
+          c.moveTo(640 - w, 640);
+          c.lineTo(640 - w, top + w);
+          c.curveTo(640 - w, top, 640 + w, top, 640 + w, top + w);
+          c.lineTo(640 + w, 640);
+          c.closePath();
+        }
+        glow(c, 640, 520, 300 * k + 30, const C3(1, 0.85, 0.45), 0.5 * k);
+        doorShape();
+        c.setSource(RadialGradient(640, 500, 5, 640, 500, 200)
+          ..stopRgba(0, 1, 1, 0.9, 1)
+          ..stopRgba(1, 1, 0.75, 0.25, 0.9));
+        c.fill();
+        if (!shut) {
+          // the real Malli, small and far inside, running towards the closing door
+          c.save();
+          doorShape();
+          c.clip();
+          final ml = _lk(cast, 'Malli', CharLook.malli);
+          final run = 0.3 + 0.25 * _e(t / d);
+          person(c, ml.body, 640, 600 + 40 * run, 150 * run,
+              charLook: ml, t: t, mouth: m, blink: 0, expr: 'worried', look: (0, 0),
+              arm: {1: 1.6 + 0.3 * math.sin(t * 8), -1: 0.4}, walk: t * 1.6);
+          c.restore();
+        }
       }
       return true;
     case 'valli_tree':
