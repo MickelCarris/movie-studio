@@ -275,6 +275,9 @@ Shot _seeShot(String id, String text, String place, bool night, CastBook cast, L
       orElse: () => '');
   if (prop.isNotEmpty) {
     if (person.isNotEmpty) {
+      if (_has(text, ['holds', 'holding', 'hold', 'carries', 'carrying', 'lifts', 'shows', 'with a', 'with the', 'with his', 'with her'])) {
+        return Shot(id, 'establish', dur: 3.2, ex: {'place': place, 'who': person.take(3).toList(), 'hold': {person.first: prop}});
+      }
       return Shot(id, 'establish', dur: 3.2, ex: {'place': place, 'who': person.take(3).toList(), 'props': [prop]});
     }
     return Shot(id, 'prop_cu', dur: 3.0, ex: {'prop': prop, 'bg': cuBackground(place)});

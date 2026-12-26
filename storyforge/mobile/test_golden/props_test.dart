@@ -90,16 +90,21 @@ void main() {
 
   test('a script that names a drawing shows it (alone, or beside people)', () async {
     propBook['bullock cart'] = PropDef.fromJson(jsonDecode(cartJson));
+    propBook['clay water pot'] = PropDef.fromJson(jsonDecode(
+        File('/home/claude/rel/storyforge/mobile/assets/golden/drawings/clay_water_pot.json').readAsStringSync()));
     const script = '''TITLE: Cart
 SCENE 1 - Morning. The village square.
 [A bullock cart stands by the tree]
 [Malli and Bala stand near the bullock cart]
 Malli: Whose cart is this?
+[Bala holds the clay water pot]
 ''';
-    final ep = planEpisode(parseScript(script), CastBook(builtInCast()), props: {'bullock cart'}).episode;
+    final ep = planEpisode(parseScript(script), CastBook(builtInCast()), props: {'bullock cart', 'clay water pot'}).episode;
     expect(ep.shots[0].kind, 'prop_cu');
     expect(ep.shots[1].kind, 'establish');
     expect(ep.shots[1].ex['props'], ['bullock cart']);
+    final held = ep.shots.firstWhere((s) => s.ex['hold'] != null);
+    expect(held.ex['hold'], {'Bala': 'clay water pot'});
     expect(ep.check(), isEmpty);
     final f = FontLoader(subtitleFont)
       ..addFont(Future.value(File('/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf').readAsBytesSync().buffer.asByteData()));
@@ -110,7 +115,7 @@ Malli: Whose cart is this?
     };
     final tl = planTimeline(ep.shots, voices);
     final pl = await loadPlaces(Places(), ep.shots);
-    for (final s in tl.shots.take(2)) {
+    for (final s in tl.shots.where((s) => !s.shot.talks)) {
       final b = await renderFrame(tl, s.t0 + s.d * 0.5, pl, cast: ep.cast);
       final c = Completer<ui.Image>();
       ui.decodeImageFromPixels(Uint8List.fromList(b), 1280, 720, ui.PixelFormat.rgba8888, c.complete);

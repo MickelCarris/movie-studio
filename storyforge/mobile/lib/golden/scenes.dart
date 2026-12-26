@@ -963,12 +963,20 @@ void paintScene(ui.Canvas cv, Planned s, double t, PlaceImages pl, [CastBook? ca
           crow(c, x, 640, 150, t, blink: blinkAt(t, i + 2), look: x > 640 ? -1 : 1);
         } else {
           final h = ch.look.body == 'bala' ? 215.0 : ch.look.body == 'malli' ? 205.0 : 250.0;
+          // holding a drawing from the library: the arm comes forward, the thing sits in the hand
+          final held = propBook['${(ex['hold'] as Map?)?[ch.name] ?? ''}'];
           person(c, ch.look.body, x, place == 'shop' ? 700 : 660, place == 'shop' ? h * 1.6 : h,
               t: t + i * 0.7,
               blink: blinkAt(t, i + 1),
               expr: (ex['expr'] as String?) ?? 'smile',
               look: (x < 640 ? 0.3 : -0.3, 0),
+              arm: held != null ? const {1: 0.9, -1: 0.12} : null,
               charLook: ch.look);
+          if (held != null) {
+            final (hx, hy) = handPos[1] ?? (x + 40, 560.0);
+            final ph = math.min(h * 0.42, h * 0.8 / held.aspect);
+            drawProp(c, held, hx, hy + ph * 0.45, ph, t, shadow: false);
+          }
         }
       }
       final props = [for (final n in (ex['props'] as List?) ?? const []) propBook['$n']].whereType<PropDef>().toList();
