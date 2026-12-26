@@ -92,7 +92,7 @@ void main() {
       return audio(fakeBatch(linesOf(r)));
     });
     final dir = Directory.systemTemp.createTempSync('gv');
-    final gm = GeminiVoiceMaker(client: client, cacheDir: dir, key: 'k', wait: noWait);
+    final gm = GeminiVoiceMaker(client: client, cacheDir: dir, key: 'k', wait: noWait, known: const {});
     final v = await gm.make(ep);
     expect(v.keys.toSet(), ep.shots.map((s) => s.id).toSet());
     expect(calls.length, speakers.length); // the Episode 1 way: one request per character
@@ -105,7 +105,7 @@ void main() {
     expect(gm.requests, speakers.length);
     // again: everything from the phone, no requests
     final before = calls.length;
-    await GeminiVoiceMaker(client: client, cacheDir: dir, key: 'k', wait: noWait).make(ep);
+    await GeminiVoiceMaker(client: client, cacheDir: dir, key: 'k', wait: noWait, known: const {}).make(ep);
     expect(calls.length, before);
   });
 
@@ -123,7 +123,7 @@ void main() {
       return audio(fakeBatch(linesOf(r)));
     });
     final dir = Directory.systemTemp.createTempSync('gv');
-    final gm = GeminiVoiceMaker(client: client, cacheDir: dir, key: 'k', wait: noWait);
+    final gm = GeminiVoiceMaker(client: client, cacheDir: dir, key: 'k', wait: noWait, known: const {});
     await expectLater(
         gm.make(ep),
         throwsA(isA<GeminiVoiceError>()
@@ -132,7 +132,7 @@ void main() {
     // next time only the missing character is asked
     block = false;
     calls.clear();
-    final v = await GeminiVoiceMaker(client: client, cacheDir: dir, key: 'k', wait: noWait).make(ep);
+    final v = await GeminiVoiceMaker(client: client, cacheDir: dir, key: 'k', wait: noWait, known: const {}).make(ep);
     expect(calls, [blocked]);
     expect(v.length, ep.shots.length);
   });
@@ -156,7 +156,7 @@ void main() {
         client: client,
         cacheDir: Directory.systemTemp.createTempSync('gv'),
         key: 'k1, k2',
-        wait: (d) async => waits.add(d));
+        wait: (d) async => waits.add(d), known: const {});
     final v = await gm.make(ep);
     expect(v.length, 3);
     expect(keys.first, 'k1');
@@ -171,7 +171,7 @@ void main() {
       n++;
       return http.Response('{"error":{"message":"Quota exceeded: requests per day"}}', 429);
     });
-    final gm = GeminiVoiceMaker(client: client, cacheDir: Directory.systemTemp.createTempSync('gv'), key: 'a,b', wait: noWait);
+    final gm = GeminiVoiceMaker(client: client, cacheDir: Directory.systemTemp.createTempSync('gv'), key: 'a,b', wait: noWait, known: const {});
     await expectLater(gm.make(ep), throwsA(isA<GeminiVoiceError>().having((e) => e.message, 'm', contains('daily limit'))));
     expect(n, 2); // one try per key, nothing more
   });
@@ -189,7 +189,7 @@ void main() {
       final bad = voiceOf(r) == first.taVoice && ls.length > 1 ? {1} : <int>{};
       return audio(fakeBatch(ls, squash: bad));
     });
-    final gm = GeminiVoiceMaker(client: client, cacheDir: Directory.systemTemp.createTempSync('gv'), key: 'k', wait: noWait);
+    final gm = GeminiVoiceMaker(client: client, cacheDir: Directory.systemTemp.createTempSync('gv'), key: 'k', wait: noWait, known: const {});
     final v = await gm.make(ep);
     expect(asked, [mine.length, 1]);
     final letters = mine[1].line!.replaceAll(RegExp(r'\s'), '').length;
@@ -202,13 +202,13 @@ void main() {
     var hz = 220.0;
     final client = MockClient((r) async => audio(fakeBatch(linesOf(r), hz: hz)));
     final dir = Directory.systemTemp.createTempSync('gv');
-    await GeminiVoiceMaker(client: client, cacheDir: dir, key: 'k', wait: noWait).make(ep);
+    await GeminiVoiceMaker(client: client, cacheDir: dir, key: 'k', wait: noWait, known: const {}).make(ep);
     // a new episode (different lines), the voices come back higher
     hz = 300;
     final ep2 = Episode(ep.title, [
       for (final s in ep.shots) Shot(s.id, s.kind, dur: s.dur, speaker: s.speaker, line: '${s.line} மறுபடியும்', ex: s.ex)
     ], ep.sound, cast: ep.cast);
-    final gm = GeminiVoiceMaker(client: client, cacheDir: dir, key: 'k', wait: noWait);
+    final gm = GeminiVoiceMaker(client: client, cacheDir: dir, key: 'k', wait: noWait, known: const {});
     await gm.make(ep2);
     expect(gm.notes.where((n) => n.contains('higher than in their first episode')), isNotEmpty);
   });
@@ -223,12 +223,12 @@ void main() {
       return audio(speed == 1.0 ? x : fakeFast(ls, speed));
     });
     final dir = Directory.systemTemp.createTempSync('gv');
-    final first = await GeminiVoiceMaker(client: client, cacheDir: dir, key: 'k', wait: noWait).make(ep);
+    final first = await GeminiVoiceMaker(client: client, cacheDir: dir, key: 'k', wait: noWait, known: const {}).make(ep);
     speed = 1.35;
     final ep2 = Episode(ep.title, [
       for (final s in ep.shots) Shot(s.id, s.kind, dur: s.dur, speaker: s.speaker, line: '${s.line} மறுபடியும்', ex: s.ex)
     ], ep.sound, cast: ep.cast);
-    final gm = GeminiVoiceMaker(client: client, cacheDir: dir, key: 'k', wait: noWait);
+    final gm = GeminiVoiceMaker(client: client, cacheDir: dir, key: 'k', wait: noWait, known: const {});
     final v = await gm.make(ep2);
     expect(gm.notes.where((n) => n.contains('corrected')), isNotEmpty);
     // back to about the first episode's speed (letters per second)
@@ -237,6 +237,19 @@ void main() {
       expect(v[s.id]!.seconds, closeTo(letters * 0.06 + 0.12, letters * 0.06 * 0.15));
     }
     expect(first.length, ep.shots.length);
+  });
+
+  test('Episode 1 characters are compared with their Episode 1 voice from the start', () async {
+    final ep = small();
+    final client = MockClient((r) async => audio(fakeBatch(linesOf(r), hz: 150)));
+    final gm = GeminiVoiceMaker(client: client, cacheDir: Directory.systemTemp.createTempSync('gv'), key: 'k', wait: noWait);
+    final v = await gm.make(ep);
+    // the fake voices are far faster and lower than Episode 1: reported and slowed (at most 1.5x)
+    expect(gm.notes.where((n) => n.contains('lower than in their first episode')), isNotEmpty);
+    expect(gm.notes.where((n) => n.contains('corrected')), isNotEmpty);
+    final s = ep.shots.first;
+    final letters = s.line!.replaceAll(RegExp(r'\s'), '').length;
+    expect(v[s.id]!.seconds, closeTo((letters * 0.06 + 0.12) * 1.5, 0.15));
   });
 
   test('stretching speech keeps the pitch', () {

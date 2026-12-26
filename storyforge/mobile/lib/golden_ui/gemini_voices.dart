@@ -263,13 +263,31 @@ Wav stretchSpeech(Wav w, double factor) {
   return Wav(out, w.rate);
 }
 
+/// Each character's voice in their first episode, measured from the finished
+/// Tamil episodes (median pitch in Hz, letters per second; 0 = not measured).
+/// Episode 1: Narrator, Malli, Bala, Grandma, Murugan, Kaakai, Tree.
+/// Episode 3: Valli ("wife"), Kandasamy.
+const firstVoices = <String, (double, double)>{
+  'Narrator': (89.3, 5.12),
+  'Malli': (360.6, 5.31),
+  'Bala': (275.9, 5.48),
+  'Grandma': (196.1, 5.43),
+  'Murugan': (311.4, 4.84),
+  'Kaakai': (81.0, 4.52),
+  'Tree': (74.6, 2.63),
+  'Valli': (306.5, 0),
+  'Kandasamy': (132.4, 0),
+};
+
 class GeminiVoiceMaker {
-  GeminiVoiceMaker({http.Client? client, this.cacheDir, this.key, this.wait = Future.delayed})
+  GeminiVoiceMaker(
+      {http.Client? client, this.cacheDir, this.key, this.wait = Future.delayed, this.known = firstVoices})
       : _http = client ?? http.Client();
   final http.Client _http;
   final Directory? cacheDir; // tests
   final String? key; // tests (one key, or several separated by commas)
   final Future<void> Function(Duration) wait; // tests
+  final Map<String, (double, double)> known; // first-appearance voices
   bool _cancel = false;
   void cancel() => _cancel = true;
 
@@ -397,8 +415,13 @@ class GeminiVoiceMaker {
     final pitch = pitches.isEmpty ? 0.0 : pitches[pitches.length ~/ 2];
     final speed = lettersPerSecond(ws, lines);
     if (!await f.exists()) {
-      await f.writeAsString(jsonEncode({'name': name, 'pitch': pitch, 'speed': speed}));
-      return 1.0;
+      final first = known[name];
+      if (first == null) {
+        // a new character: this episode is their first appearance
+        await f.writeAsString(jsonEncode({'name': name, 'pitch': pitch, 'speed': speed}));
+        return 1.0;
+      }
+      await f.writeAsString(jsonEncode({'name': name, 'pitch': first.$1, 'speed': first.$2 == 0 ? speed : first.$2}));
     }
     final ref = jsonDecode(await f.readAsString()) as Map;
     final rp = (ref['pitch'] as num).toDouble(), rs = (ref['speed'] as num).toDouble();
