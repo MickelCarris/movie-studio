@@ -11,6 +11,7 @@ import '../golden/planner.dart';
 import '../golden/scenes.dart';
 import 'characters_page.dart';
 import 'prop_library.dart';
+import 'upload_text.dart';
 
 class SavedEpisode {
   final String id;
@@ -217,6 +218,13 @@ class _EpisodePageState extends State<EpisodePage> {
                   : null,
               icon: const Icon(Icons.translate),
               label: const Text('Make the Tamil film (Gemini voices)'),
+            ),
+            const SizedBox(height: 8),
+            TextButton.icon(
+              onPressed: () => Navigator.push(context,
+                  MaterialPageRoute(builder: (_) => UploadTextPage(title: _title.text, script: _script.text))),
+              icon: const Icon(Icons.description_outlined),
+              label: const Text('YouTube titles, description and tags'),
             ),
             const Divider(height: 32),
             Text('Make a Short (vertical, 15-60 s)', style: Theme.of(context).textTheme.titleMedium),
