@@ -24,6 +24,7 @@ SCENE 2 - Evening. The village square.
 [Murugan faints]
 [Malli, Bala and Grandma jump for joy]
 [Bala holds the murukku up]
+[Murugan walks to the tree with Young Grandma]
 SCENE 3 - Night. The world inside the tree.
 [A golden memory bubble floats past with Bala laughing inside it]
 ''';
@@ -42,7 +43,10 @@ SCENE 3 - Night. The world inside the tree.
     expect(ep.shots[5].kind, 'cheer');
     expect(ep.shots[5].ex['who'], ['Malli', 'Bala', 'Grandma']);
     expect(ep.shots[6].ex['hold'], {'Bala': 'murukku'});
-    expect(ep.shots[7].kind, 'memory_bubble');
+    expect(ep.shots[7].ex['who'], 'Murugan');
+    expect(ep.shots[7].ex['with'], 'Young Grandma');
+    expect(ep.shots[7].ex['tree'], 450);
+    expect(ep.shots[8].kind, 'memory_bubble');
     expect(ep.check(), isEmpty);
     final f = FontLoader(subtitleFont)
       ..addFont(Future.value(File('/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf').readAsBytesSync().buffer.asByteData()));

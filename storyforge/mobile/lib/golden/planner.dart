@@ -496,6 +496,7 @@ Shot _seeShot(String id, String text, String place, bool night, CastBook cast, L
     return Shot(id, 'walk', dur: 2.6, ex: {'place': place, 'who': crowName});
   }
   if (mover.isNotEmpty && _has(text, ['walk', 'walks', 'walking', 'run', 'runs', 'running', 'rush', 'goes', 'enter', 'leave', 'leaves'])) {
+    final mover = inOrder.first; // whoever the sentence starts with walks first
     final run = _has(text, ['run', 'runs', 'running', 'rush']);
     final step = run ? 0.21 : 0.38;
     sound.add({'type': 'every', 'shot': id, 'step': step, 'fx': 'step', 'g': 0.6, 'skip': 1, 'off': 0, 'frac': 0.95,
@@ -507,8 +508,13 @@ Shot _seeShot(String id, String text, String place, bool night, CastBook cast, L
     // the Golden Tree stands in the square: show it when the line mentions it
     final tree = place.startsWith('square') && _has(text, ['tree']);
     final away = _has(text, ['out of', 'away from', 'leaves', 'from the tree']);
-    return Shot(id, 'walk', dur: run ? 3.0 : 3.8,
-        ex: {'place': place, 'who': mover, if (run) 'run': 1, if (tree) 'tree': 450, if (tree && away) 'away': 1});
+    // "[Murugan walks to the tree with Young Grandma]": the second one walks along
+    final others = inOrder.where((n) => n != mover).toList();
+    final mate = others.isNotEmpty && _has(text, ['with', 'and', 'together', 'follows', 'follow']) ? others.first : null;
+    return Shot(id, 'walk', dur: run ? 3.0 : 3.8, ex: {
+      'place': place, 'who': mover, if (run) 'run': 1, if (tree) 'tree': 450, if (tree && away) 'away': 1,
+      if (mate != null) 'with': mate,
+    });
   }
   // Anything else: the place with the characters named (or present) standing in it.
   final who = named.isNotEmpty ? named : present;

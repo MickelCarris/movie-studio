@@ -1043,6 +1043,19 @@ void paintScene(ui.Canvas cv, Planned s, double t, PlaceImages pl, [CastBook? ca
         }
         // in the shop people are behind the counter: nearer and bigger, feet hidden
         final shop = place == 'shop';
+        // a companion walks a step behind, in step
+        final mate = ex['with'] as String?;
+        final mk = mate == null ? null : (cast?.byName(mate)?.look ?? _lookOf(cast, mate));
+        if (mk != null) {
+          final mh = (run ? 300.0 : 260.0) * (mk.body == 'bala' || mk.body == 'malli' ? 0.84 : 1.0) * (shop ? 1.55 : 1.0);
+          personSide(c, mk.body, x - dirn * 150, shop ? 700 : 650, mh,
+              t: t,
+              phase: (p < stopAt ? t * (run ? 2.0 : 0.95) : pyRound(stopAt * d * (run ? 2.0 : 0.95) * 2) / 2) + 0.5,
+              run: run,
+              blink: blinkAt(t, 2),
+              dirn: dirn,
+              charLook: mk);
+        }
         personSide(c, lk.body, x, shop ? 700 : 650, (run ? 300 : 260) * (shop ? 1.55 : 1.0),
             t: t,
             phase: p < stopAt ? t * (run ? 2.0 : 0.95) : pyRound(stopAt * d * (run ? 2.0 : 0.95) * 2) / 2,
