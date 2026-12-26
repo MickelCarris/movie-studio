@@ -44,10 +44,16 @@ def tts_old(sp,text,model='gemini-2.5-flash-preview-tts'):
         try:
             req=urllib.request.Request(url,data=json.dumps(body).encode(),headers={'x-goog-api-key':KEY,'Content-Type':'application/json'})
             d=json.load(urllib.request.urlopen(req,timeout=180))
-            raw=base64.b64decode(d['candidates'][0]['content']['parts'][0]['inlineData']['data'])
+            cand=d['candidates'][0]
+            if 'content' not in cand:
+                # a blocked/failed answer still uses a request: never retry the same text blindly
+                raise RuntimeError('NOAUDIO '+str(cand.get('finishReason')))
+            raw=base64.b64decode(cand['content']['parts'][0]['inlineData']['data'])
             if raw[:4]==b'RIFF': a,sr=sf.read(io.BytesIO(raw))
             else: a=np.frombuffer(raw,np.int16)/32768.0; sr=24000
             return a.astype(np.float32),sr
+        except RuntimeError:
+            raise
         except Exception as e:
             err=e.read().decode()[:600] if hasattr(e,'read') else repr(e)
             if 'per day' in err: raise RuntimeError('DAILY '+model)
