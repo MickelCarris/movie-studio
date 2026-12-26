@@ -38,3 +38,9 @@ Read this list before writing a script, before planning shots, and check every s
 ## Voices never change (Karthik, 26 Dec 2026)
 - Every character keeps the SAME voice in every episode. Before rendering, compare each new take with that character's reference voice (Episode 1 files; Valli = her first voice) using tools/claude_scripts/vmatch.py (pitch + timbre). Reject takes that don't match; never render a voice that differs.
 - Check every split line by hearing it back (transcription) - a line must sit on its own shot (e.g. "மல்லி திரும்பி வந்துட்டா" once landed on the wrong shot).
+
+## Which voice is the reference (fixed list)
+- Episode 1 voices are the standard: Narrator (Charon), Malli (Leda), Bala (Achird), Grandma (Gacrux), Murugan (Fenrir), Kaakai (Algenib), Tree (Algieba + tree effect), Young Grandma (Kore). Reference files = the Episode 1 Tamil voice lines.
+- Episode 2's voices are NOT a reference (they were uneven).
+- Characters that are not in Episode 1 use their FIRST voice: Valli = her first test-scene voice (Pulcherrima); Kandasamy = his Episode 4 voice (Sadachbia).
+- Episode 4 Tamil voices that were computer-corrected (Murugan, Kaakai, Bala, Valli) are NOT a new reference; always compare with the list above.
