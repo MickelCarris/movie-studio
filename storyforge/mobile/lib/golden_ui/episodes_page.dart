@@ -10,6 +10,7 @@ import '../golden/episode.dart';
 import '../golden/planner.dart';
 import '../golden/scenes.dart';
 import 'characters_page.dart';
+import 'prop_library.dart';
 
 class SavedEpisode {
   final String id;
@@ -108,7 +109,7 @@ class _EpisodePageState extends State<EpisodePage> {
       await _save();
       final cast = await CastStore.load();
       final parsed = parseScript(_script.text, title: widget.ep.title);
-      final r = planEpisode(parsed, cast);
+      final r = planEpisode(parsed, cast, props: await PropLibrary.load());
       // Rough length: about 0.45 s per word for speech, plus pauses.
       var t = 0.0;
       final planned = <Planned>[];

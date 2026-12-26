@@ -1,0 +1,133 @@
+// The drawing library on the phone: Gemini writes a new drawing, Karthik
+// approves it, it is kept for good and every script can use it by name.
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:http/http.dart' as http;
+import 'package:path_provider/path_provider.dart';
+
+import '../core/app_settings.dart';
+import '../golden/props.dart';
+
+class PropLibrary {
+  static Directory? testDir; // tests
+
+  static Future<Directory> dir() async {
+    final d = testDir ?? Directory('${(await getApplicationDocumentsDirectory()).path}/golden/drawings');
+    await d.create(recursive: true);
+    return d;
+  }
+
+  static String _file(String name) => '${name.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '_')}.json';
+
+  /// Every approved drawing.
+  static Future<List<PropDef>> all() async {
+    final out = <PropDef>[];
+    for (final f in (await dir()).listSync().whereType<File>().where((f) => f.path.endsWith('.json'))) {
+      try {
+        out.add(PropDef.fromJson(jsonDecode(await f.readAsString())));
+      } catch (_) {}
+    }
+    out.sort((a, b) => a.name.compareTo(b.name));
+    return out;
+  }
+
+  static Future<void> save(PropDef p) async {
+    final f = File('${(await dir()).path}/${_file(p.name)}');
+    final tmp = File('${f.path}.tmp');
+    await tmp.writeAsString(jsonEncode(p.toJson()));
+    await tmp.rename(f.path);
+  }
+
+  static Future<void> delete(String name) async {
+    final f = File('${(await dir()).path}/${_file(name)}');
+    if (await f.exists()) await f.delete();
+  }
+
+  /// Puts every approved drawing where the film maker can find it; returns their names.
+  static Future<Set<String>> load() async {
+    final l = await all();
+    propBook
+      ..clear()
+      ..addEntries(l.map((p) => MapEntry(p.name, p)));
+    return propBook.keys.toSet();
+  }
+}
+
+/// Asks Gemini (the free key in Settings) to draw [thing]. If the drawing has a
+/// mistake, Gemini is told what is wrong and asked once more.
+Future<PropDef> drawWithGemini(String thing,
+    {http.Client? client, String? key, String? model, Future<void> Function(Duration) wait = Future.delayed}) async {
+  final s = key == null ? await AppSettings.load() : null;
+  final k = key ?? s!.firstGeminiKey;
+  if (k.isEmpty) throw PropError('Add your Gemini key in Settings first (it is free).');
+  final m = model ?? ((s?.geminiModel.trim().isEmpty ?? true) ? 'gemini-flash-latest' : s!.geminiModel.trim());
+  final h = client ?? http.Client();
+  var prompt = propPrompt(thing);
+  var why = '';
+  for (var attempt = 0; attempt < 2; attempt++) {
+    http.Response? r;
+    final models = [m, if (m != 'gemini-flash-lite-latest') 'gemini-flash-lite-latest'];
+    var msg = '';
+    // busy (503) or slow: wait and try again, then the lighter model
+    for (var busy = 0; busy < 4 && r == null; busy++) {
+      final mm = busy < 3 ? models.first : models.last;
+      try {
+        final x = await h
+            .post(Uri.parse('https://generativelanguage.googleapis.com/v1beta/models/$mm:generateContent'),
+                headers: {'Content-Type': 'application/json', 'x-goog-api-key': k},
+                body: jsonEncode({
+                  'contents': [
+                    {
+                      'role': 'user',
+                      'parts': [
+                        {'text': prompt}
+                      ]
+                    }
+                  ],
+                  'generationConfig': {'responseMimeType': 'application/json', 'temperature': 0.4},
+                }))
+            .timeout(const Duration(minutes: 5));
+        if (x.statusCode == 503 || x.statusCode == 500) {
+          msg = 'HTTP ${x.statusCode} (Gemini is busy)';
+          await wait(Duration(seconds: 15 * (busy + 1)));
+          continue;
+        }
+        r = x;
+      } on TimeoutException {
+        msg = 'Gemini took too long';
+      }
+    }
+    if (r == null) throw PropError('Gemini could not draw it right now ($msg). Try again in a few minutes.');
+    final body = utf8.decode(r.bodyBytes);
+    if (r.statusCode != 200) {
+      var msg = 'HTTP ${r.statusCode}';
+      try {
+        msg = '$msg: ${((jsonDecode(body) as Map)['error'] as Map)['message']}';
+      } catch (_) {}
+      if (r.statusCode == 429) throw PropError("Gemini's free limit is used up for now ($msg). Try again later.");
+      throw PropError('Gemini could not draw it ($msg).');
+    }
+    final d = jsonDecode(body) as Map;
+    final parts = (((d['candidates'] as List?)?.firstOrNull as Map?)?['content'] as Map?)?['parts'] as List?;
+    var text = (parts ?? const []).map((p) => (p as Map)['text'] ?? '').join();
+    final i = text.indexOf('{'), j = text.lastIndexOf('}');
+    if (i < 0 || j <= i) {
+      why = 'no JSON in the answer';
+    } else {
+      text = text.substring(i, j + 1);
+      try {
+        final p = PropDef.fromJson(jsonDecode(text));
+        // keep the name Karthik typed, so scripts find it
+        return PropDef(thing.trim().toLowerCase(), p.aspect, p.parts);
+      } on PropError catch (e) {
+        why = e.message;
+      } on FormatException catch (e) {
+        why = 'the JSON is broken (${e.message})';
+      }
+    }
+    prompt = '${propPrompt(thing)}\n\nYour last answer had a mistake: $why. Answer again with correct JSON only.';
+  }
+  throw PropError('Gemini\'s drawing had a mistake twice ($why). Try again or describe it differently.');
+}

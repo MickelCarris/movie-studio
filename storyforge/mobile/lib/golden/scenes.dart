@@ -9,6 +9,7 @@ import 'cast.dart';
 import 'cx.dart';
 import 'episode.dart' show mouthShapes;
 import 'places4.dart' show shopCounter;
+import 'props.dart';
 import 'pyrandom.dart';
 import 'scenes_more.dart';
 import 'scenes4.dart' show bentArm;
@@ -100,6 +101,8 @@ Set<(String, bool)> placesFor(Shot s) {
       out.add(('square_eve', false));
     case 'establish' || 'walk':
       out.add(((s.ex['place'] as String?) ?? 'square', false));
+    case 'prop_cu':
+      out.add((bg ?? 'square', true));
     default:
       out.addAll(placesForMore(s));
   }
@@ -109,7 +112,7 @@ Set<(String, bool)> placesFor(Shot s) {
 /// Known kinds (for checking a shot list before rendering).
 const sceneKinds = {
   ...moreSceneKinds,
-  'cu', 'establish', 'walk', 'well_cu', 'village_night', 'forest_walk', 'forest_kneel', 'crow_land', 'stone_cu',
+  'cu', 'establish', 'walk', 'prop_cu', 'well_cu', 'village_night', 'forest_walk', 'forest_kneel', 'crow_land', 'stone_cu',
   'seed_cu', 'lane_run', 'pot_cu', 'kitchen_stir', 'photo_cu', 'bury', 'window_open',
   'crow_sill', 'plant_kneel', 'soil_cu', 'square_tree', 'tree_sway', 'tree_cu', 'leaf_fall',
   'square_leaves', 'leaf_glasses', 'crow_wall', 'photo_up', 'photo_full', 'anklet_cu',
@@ -257,7 +260,7 @@ void paintScene(ui.Canvas cv, Planned s, double t, PlaceImages pl, [CastBook? ca
           const u = 11.1;
           final (sx, sy) = shoulderPos[1] ?? (700.0, 600.0);
           final up = ease((t / 0.5).clamp(0.0, 1.0));
-          final headY = 1185 - 77 * u;
+          const headY = 1185 - 77 * u;
           bentArm(c, lk, 1, (sx + 22 * u * up + 4 * u * (1 - up), sy + 14 * u - 10 * u * up),
               (sx + 6 * u * up + 4 * u * (1 - up), sy + 26 * u + (headY - 6 * u - sy - 26 * u) * up), u);
         }
@@ -968,8 +971,25 @@ void paintScene(ui.Canvas cv, Planned s, double t, PlaceImages pl, [CastBook? ca
               charLook: ch.look);
         }
       }
+      final props = [for (final n in (ex['props'] as List?) ?? const []) propBook['$n']].whereType<PropDef>().toList();
+      for (var i = 0; i < props.length; i++) {
+        // drawings stand beside the people, about as tall as a child
+        final px = i.isEven ? 230.0 + 60 * i : 1050.0 - 60 * i;
+        final ph = math.min(190.0, 700 / props[i].aspect);
+        drawProp(c, props[i], px, 662, ph, t);
+      }
       if (place == 'shop') shopCounter(c); // people stand behind the counter
       if (s.flag('glow')) glow(c, 640, 600, 220, const C3(1, 0.8, 0.3), 0.3 + 0.1 * math.sin(t * 3));
+    case 'prop_cu':
+      // a drawing from the library, big, in front of the blurred place
+      final bg = (ex['bg'] as String?) ?? 'square';
+      drawPlace(cv, pl.get(bg, true), 1.0 + 0.02 * p, 640, 330);
+      final c = Cx(cv, _view(1.0 + 0.05 * p, 640, 380));
+      final pd = propBook['${ex['prop']}'];
+      if (pd != null) {
+        final ph = math.min(440.0, 1000 / pd.aspect);
+        drawProp(c, pd, 640, 360 + ph / 2 + 40, ph, t);
+      }
     case 'walk':
       // A character walks (or runs, or the crow flies) across a place.
       final place = (ex['place'] as String?) ?? 'square';

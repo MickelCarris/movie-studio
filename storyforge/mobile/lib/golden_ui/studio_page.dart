@@ -20,9 +20,11 @@ import '../golden/scenes.dart';
 import 'branding.dart';
 import 'characters_page.dart';
 import 'device_guard.dart';
+import 'drawings_page.dart';
 import 'episodes_page.dart';
 import 'ffkit_runner.dart';
 import 'gemini_voices.dart';
+import 'prop_library.dart';
 import 'thumbnail_page.dart';
 import 'voice_maker.dart';
 
@@ -147,6 +149,7 @@ class _GoldenStudioPageState extends State<GoldenStudioPage> {
     final work = Directory('${(await getTemporaryDirectory()).path}/golden_work');
     if (await work.exists()) await work.delete(recursive: true);
     // Two encoder threads keep the phone cooler; the drawing is the main work.
+    await PropLibrary.load(); // the approved drawings, so scripts can show them
     final maker = FilmMaker(FfKitRunner(), work, threads: 2);
     setState(() => _maker = maker);
     var cancelled = false;
@@ -349,6 +352,11 @@ class _GoldenStudioPageState extends State<GoldenStudioPage> {
           icon: const Icon(Icons.people_alt_outlined),
           tooltip: 'Characters',
           onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CharactersPage())),
+        ),
+        IconButton(
+          icon: const Icon(Icons.brush_outlined),
+          tooltip: 'Drawings',
+          onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const DrawingsPage())),
         ),
       ]),
       body: set == null

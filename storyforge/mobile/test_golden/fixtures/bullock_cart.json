@@ -1,0 +1,18 @@
+{"name":"bullock cart","aspect":1.7,"parts":[
+{"shape":"polygon","points":[[2,38],[60,38],[66,30],[96,30],[96,36],[66,36],[62,44],[2,44]],"color":"#7a4b26"},
+{"shape":"polygon","points":[[8,10],[56,10],[60,40],[4,40]],"color":"#c8a46a"},
+{"shape":"polygon","points":[[8,10],[56,10],[52,4],[12,4]],"color":"#e0c28a"},
+{"shape":"line","points":[[14,10],[12,40]],"color":"#8a6a3a","width":1.2},
+{"shape":"line","points":[[24,10],[23,40]],"color":"#8a6a3a","width":1.2},
+{"shape":"line","points":[[34,10],[34,40]],"color":"#8a6a3a","width":1.2},
+{"shape":"line","points":[[44,10],[45,40]],"color":"#8a6a3a","width":1.2},
+{"shape":"rect","x":4,"y":40,"w":58,"h":6,"color":"#5e3a1c","round":1},
+{"shape":"ellipse","x":12,"y":56,"w":44,"h":44,"color":"#6b4423","move":"spin"},
+{"shape":"ellipse","x":17,"y":61,"w":34,"h":34,"color":"#e8d8b8","shade":false,"move":"spin"},
+{"shape":"line","points":[[34,58],[34,98]],"color":"#6b4423","width":2.2,"move":"spin"},
+{"shape":"line","points":[[14,78],[54,78]],"color":"#6b4423","width":2.2,"move":"spin"},
+{"shape":"line","points":[[20,64],[48,92]],"color":"#6b4423","width":2.2,"move":"spin"},
+{"shape":"line","points":[[48,64],[20,92]],"color":"#6b4423","width":2.2,"move":"spin"},
+{"shape":"ellipse","x":30,"y":74,"w":8,"h":8,"color":"#3d2612","move":"spin"},
+{"shape":"line","points":[[96,33],[98,33]],"color":"#3d2612","width":3}
+]}

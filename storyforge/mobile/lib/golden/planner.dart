@@ -135,7 +135,9 @@ String _exprFor(String line, GoldenCharacter ch) {
 }
 
 /// Builds the shot list and sound plan from a script, by rules.
-PlanResult planEpisode(ParsedScript script, CastBook cast) {
+/// [props]: names of the drawings in the library (a [what we see] line that
+/// names one shows it).
+PlanResult planEpisode(ParsedScript script, CastBook cast, {Set<String> props = const {}}) {
   final shots = <Shot>[];
   final notes = <String>[...script.problems];
   final sound = <Map<String, Object>>[];
@@ -174,7 +176,7 @@ PlanResult planEpisode(ParsedScript script, CastBook cast) {
     }
     for (final it in sc.items) {
       if (it.speaker == null) {
-        shots.add(_seeShot(id(), it.text, place, night, cast, present, sound));
+        shots.add(_seeShot(id(), it.text, place, night, cast, present, sound, props));
         continue;
       }
       final ch = cast.byName(it.speaker);
@@ -255,7 +257,7 @@ Map<String, Object> _amb(String a, String b, String fx, double g, [Map<String, n
 
 /// A [what we see] line as a shot, plus its sound effects.
 Shot _seeShot(String id, String text, String place, bool night, CastBook cast, List<String> present,
-    List<Map<String, Object>> sound) {
+    List<Map<String, Object>> sound, [Set<String> props = const {}]) {
   final named = <String>[
     for (final c in cast.all)
       if (c.kind != 'voice' && RegExp('\\b${RegExp.escape(c.name)}\\b', caseSensitive: false).hasMatch(text)) c.name
@@ -267,6 +269,16 @@ Shot _seeShot(String id, String text, String place, bool night, CastBook cast, L
 
   final person = named.where((n) => cast.byName(n)?.kind == 'person').toList();
   final bedroom = place.startsWith('bedroom') ? place : 'bedroom';
+  // a drawing from the library (longest name first: "bullock cart" before "cart")
+  final propNames = props.toList()..sort((a, b) => b.length.compareTo(a.length));
+  final prop = propNames.firstWhere((n) => RegExp('\\b${RegExp.escape(n)}', caseSensitive: false).hasMatch(text),
+      orElse: () => '');
+  if (prop.isNotEmpty) {
+    if (person.isNotEmpty) {
+      return Shot(id, 'establish', dur: 3.2, ex: {'place': place, 'who': person.take(3).toList(), 'props': [prop]});
+    }
+    return Shot(id, 'prop_cu', dur: 3.0, ex: {'prop': prop, 'bg': cuBackground(place)});
+  }
   if (_has(text, ['music box', 'musicbox'])) {
     final state = _has(text, ['stop', 'stops', 'slow', 'slows'])
         ? 'stop'
@@ -446,6 +458,7 @@ String describeShot(Shot s) {
     'cu' => '${s.speaker} close-up · $place · ${s.ex['expr'] ?? ''}',
     'establish' => 'Wide shot · $place${whoText.isEmpty ? '' : ' · $whoText'}',
     'walk' => '$whoText ${s.ex['run'] != null ? 'runs' : 'walks'} · $place',
+    'prop_cu' => '${s.ex['prop']} (from your drawings) · $place',
     _ => s.kind.replaceAll('_', ' '),
   };
 }
