@@ -71,6 +71,10 @@ void seed(Cx c, double x, double y, double r, double t, {double sym = 1.0}) {
 // ---------------- people ----------------
 typedef Look = (double, double);
 
+/// Set by the figure being drawn: girls and women get eyelashes.
+bool eyeLashes = false;
+double _lashSide = 1; // -1: left eye (lashes point left), 1: right eye
+
 void _eye(Cx c, double x, double y, double r, double blink, Look look, double wide) {
   if (blink > 0.6) {
     c.setLineWidth(r * 0.35);
@@ -78,32 +82,99 @@ void _eye(Cx c, double x, double y, double r, double blink, Look look, double wi
     c.moveTo(x - r, y);
     c.curveTo(x - r * 0.4, y + r * 0.5, x + r * 0.4, y + r * 0.5, x + r, y);
     c.stroke();
+    if (eyeLashes) {
+      c.setLineWidth(r * 0.14);
+      for (final k in const [-0.6, 0.0, 0.6]) {
+        c.moveTo(x + k * r, y + r * 0.3);
+        c.lineTo(x + k * r * 1.15, y + r * 0.62);
+        c.stroke();
+      }
+    }
     return;
   }
   final ry = r * 1.15 * wide * (1 - blink);
-  rgb(c, const C3(1, 1, 1));
+  // eyeball: soft shadow under the upper lid
+  final wg = LinearGradient(x, y - ry, x, y + ry)
+    ..stopRgb(0, 0.82, 0.8, 0.8)
+    ..stopRgb(0.35, 1, 1, 1)
+    ..stopRgb(1, 0.96, 0.95, 0.95);
+  c.setSource(wg);
   ell(c, x, y, r, ry);
   c.fill();
-  rgb(c, const C3(0.25, 0.14, 0.07));
-  ell(c, x + look.$1 * r * 0.3, y + look.$2 * r * 0.3, r * 0.62, math.min(ry, r * 0.7));
+  c.save();
+  ell(c, x, y, r, ry);
+  c.clip();
+  final ix = x + look.$1 * r * 0.3, iy = y + look.$2 * r * 0.3;
+  final ir = r * 0.62, iry = math.min(ry, r * 0.7);
+  // iris: darker rim, warm lighter lower half, fine radial lines
+  final ig = RadialGradient(ix, iy + iry * 0.35, ir * 0.1, ix, iy, ir)
+    ..stopRgb(0, 0.55, 0.34, 0.16)
+    ..stopRgb(0.6, 0.3, 0.17, 0.08)
+    ..stopRgb(1, 0.12, 0.06, 0.03);
+  c.setSource(ig);
+  ell(c, ix, iy, ir, iry);
   c.fill();
+  c.setLineWidth(r * 0.03);
+  c.setRgba(0.08, 0.04, 0.02, 0.35);
+  for (var k = 0; k < 10; k++) {
+    final a = k * pi / 5;
+    c.moveTo(ix + math.cos(a) * ir * 0.38, iy + math.sin(a) * iry * 0.38);
+    c.lineTo(ix + math.cos(a) * ir * 0.9, iy + math.sin(a) * iry * 0.9);
+    c.stroke();
+  }
   rgb(c, const C3(0.03, 0.02, 0.02));
-  ell(c, x + look.$1 * r * 0.3, y + look.$2 * r * 0.3, r * 0.32, math.min(ry, r * 0.36));
+  ell(c, ix, iy, r * 0.3, math.min(ry, r * 0.34));
   c.fill();
+  // lid shadow across the top of the iris
+  final lg = LinearGradient(x, y - ry, x, y - ry * 0.2)
+    ..stopRgba(0, 0.1, 0.05, 0.03, 0.45)
+    ..stopRgba(1, 0.1, 0.05, 0.03, 0);
+  c.setSource(lg);
+  c.rectangle(x - r, y - ry, r * 2, ry * 0.8);
+  c.fill();
+  // two catchlights
   rgb(c, const C3(1, 1, 1));
-  ell(c, x + look.$1 * r * 0.3 - r * 0.2, y - r * 0.25, r * 0.16, r * 0.16);
+  ell(c, ix - r * 0.2, iy - r * 0.25, r * 0.15, r * 0.15);
   c.fill();
-  c.setLineWidth(r * 0.18);
+  c.setRgba(1, 1, 1, 0.7);
+  ell(c, ix + r * 0.18, iy + r * 0.2, r * 0.07, r * 0.07);
+  c.fill();
+  c.restore();
+  // outline: heavier upper lid, lighter lower lid
+  c.setLineWidth(r * 0.12);
   rgb(c, const C3(0.1, 0.06, 0.05));
   ell(c, x, y, r, ry);
   c.stroke();
+  c.setLineWidth(r * 0.24);
+  c.moveTo(x - r * 1.02, y + ry * 0.05);
+  c.curveTo(x - r * 0.6, y - ry * 1.15, x + r * 0.6, y - ry * 1.15, x + r * 1.02, y + ry * 0.05);
+  c.stroke();
+  // lid crease
+  c.setLineWidth(r * 0.07);
+  c.setRgba(0.25, 0.13, 0.08, 0.55);
+  c.moveTo(x - r * 0.8, y - ry * 1.05);
+  c.curveTo(x - r * 0.4, y - ry * 1.45, x + r * 0.4, y - ry * 1.45, x + r * 0.85, y - ry * 1.0);
+  c.stroke();
+  if (eyeLashes) {
+    rgb(c, const C3(0.06, 0.04, 0.03));
+    c.setLineWidth(r * 0.12);
+    c.setLineCap(ui.StrokeCap.round);
+    for (final k in const [0.55, 0.8, 1.0]) {
+      final ax = x + _lashSide * r * k, ay = y - ry * (1 - k) * 0.9;
+      c.moveTo(ax, ay);
+      c.lineTo(ax + _lashSide * r * 0.28, ay - r * 0.22);
+      c.stroke();
+    }
+  }
 }
 
 void face(Cx c, double hx, double hy, double r, double mouth, double blink, String expr,
     double t, Look look, [C3 nose = skinD, double eyeScale = 1, double eyeFlat = 1, double browW = 1]) {
   final er = r * 0.2 * eyeScale, ey = hy + r * 0.02, sep = r * 0.42;
   final wide = (const {'surprised': 1.25, 'dazed': 0.8, 'angry': 0.9, 'blank': 0.72, 'smug': 0.6}[expr] ?? 1.0) * eyeFlat;
+  _lashSide = -1;
   _eye(c, hx - sep, ey, er, blink, look, wide);
+  _lashSide = 1;
   _eye(c, hx + sep, ey, er, blink, look, wide);
   if (expr == 'dazed') {
     c.setLineWidth(er * 0.2);
@@ -396,7 +467,65 @@ const cloth = {
   'murugan': (C3(0.97, 0.97, 0.95), C3(0.95, 0.95, 0.92)),
 };
 
+/// Light and shade on a whole figure: drawn into its own layer, then a
+/// light from the upper left brightens one side, the other side and the feet
+/// fall into shadow, and a soft contact shadow sits on the ground.
+bool shadeFigures = true;
+
+void _shadeLayer(Cx c, double x, double y, double h, double flip, void Function() draw) {
+  if (!shadeFigures) return draw();
+  final m = c.ctm;
+  final x0 = m.tx(x - h * 0.5, y - h * 1.02), y0 = m.ty(x - h * 0.5, y - h * 1.02);
+  final x1 = m.tx(x + h * 0.5, y + h * 0.02), y1 = m.ty(x + h * 0.5, y + h * 0.02);
+  final r = ui.Rect.fromLTRB(math.min(x0, x1), math.min(y0, y1), math.max(x0, x1), math.max(y0, y1));
+  c.cv.saveLayer(r.inflate(4), ui.Paint());
+  draw();
+  // side light (light comes from the left of the screen)
+  c.cv.drawRect(
+      r,
+      ui.Paint()
+        ..blendMode = ui.BlendMode.srcATop
+        ..shader = ui.Gradient.linear(r.centerLeft, r.centerRight, const [
+          ui.Color(0x2EFFF4DC),
+          ui.Color(0x00FFFFFF),
+          ui.Color(0x00000000),
+          ui.Color(0x4A1E0C04),
+        ], const [0.0, 0.38, 0.55, 1.0]));
+  // top warm light, darker towards the feet (ambient occlusion)
+  c.cv.drawRect(
+      r,
+      ui.Paint()
+        ..blendMode = ui.BlendMode.srcATop
+        ..shader = ui.Gradient.linear(r.topCenter, r.bottomCenter, const [
+          ui.Color(0x14FFE6B4),
+          ui.Color(0x00000000),
+          ui.Color(0x00000000),
+          ui.Color(0x38140803),
+        ], const [0.0, 0.3, 0.7, 1.0]));
+  c.cv.restore();
+}
+
 void person(Cx c, String who, double x, double y, double h,
+    {CharLook? charLook, double t = 0,
+    double mouth = 0,
+    double blink = 0,
+    String expr = 'smile',
+    String pose = 'stand',
+    double walk = 0.0,
+    Look look = (0, 0),
+    Map<int, double>? arm,
+    double seedr = 0,
+    double flip = 1,
+    bool stick = true,
+    bool back = false}) {
+  final lb = (charLook ?? CharLook.preset(who)).body;
+  eyeLashes = lb == 'malli' || lb == 'grandma';
+  _shadeLayer(c, x, y, h, flip, () => _personRaw(c, who, x, y, h,
+      charLook: charLook, t: t, mouth: mouth, blink: blink, expr: expr, pose: pose, walk: walk, look: look,
+      arm: arm, seedr: seedr, flip: flip, stick: stick, back: back));
+}
+
+void _personRaw(Cx c, String who, double x, double y, double h,
     {CharLook? charLook, double t = 0,
     double mouth = 0,
     double blink = 0,
