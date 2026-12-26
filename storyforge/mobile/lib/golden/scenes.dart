@@ -1017,8 +1017,10 @@ void paintScene(ui.Canvas cv, Planned s, double t, PlaceImages pl, [CastBook? ca
       if (place == 'village_night' || place == 'bedroom' || place == 'square_eve') _fog(c, t, a: 0.08, y: 600);
       final treeSize = (ex['tree'] as num?)?.toDouble();
       if (treeSize != null) {
-        tree2(c, 640 + 220 * dirn, 650, treeSize, t, sway: math.sin(t * 1.1) * 0.2);
-        glow(c, 640 + 220 * dirn, 430, 300, const C3(1, 0.8, 0.3), 0.25 + 0.1 * math.sin(t * 2));
+        // walking to the tree: it is ahead; walking away (out of it): it is behind
+        final tx = 640 + 220 * dirn * (s.flag('away') ? -1 : 1);
+        tree2(c, tx, 650, treeSize, t, sway: math.sin(t * 1.1) * 0.2);
+        glow(c, tx, 430, 300, const C3(1, 0.8, 0.3), 0.25 + 0.1 * math.sin(t * 2));
       }
       final name = (ex['who'] as String?) ?? 'Malli';
       final ch = cast?.byName(name);

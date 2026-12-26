@@ -498,13 +498,18 @@ Shot _seeShot(String id, String text, String place, bool night, CastBook cast, L
       sound.add({'type': 'every', 'shot': id, 'step': step, 'fx': 'jingle', 'g': 0.4, 'skip': 2, 'off': 0.02,
         'frac': 0.95, 'args': <String, num>{}});
     }
-    return Shot(id, 'walk', dur: run ? 3.0 : 3.8, ex: {'place': place, 'who': mover, if (run) 'run': 1});
+    // the Golden Tree stands in the square: show it when the line mentions it
+    final tree = place.startsWith('square') && _has(text, ['tree']);
+    final away = _has(text, ['out of', 'away from', 'leaves', 'from the tree']);
+    return Shot(id, 'walk', dur: run ? 3.0 : 3.8,
+        ex: {'place': place, 'who': mover, if (run) 'run': 1, if (tree) 'tree': 450, if (tree && away) 'away': 1});
   }
   // Anything else: the place with the characters named (or present) standing in it.
   final who = named.isNotEmpty ? named : present;
   final glowy = _has(text, ['glow', 'shine', 'golden', 'magic', 'light']);
   if (glowy) at(0, 'shimmer', 0.5, d: 3.0);
-  return Shot(id, 'establish', dur: 3.0, ex: {'place': place, 'who': who.take(3).toList(), if (glowy) 'glow': 1});
+  final tree = place.startsWith('square') && _has(text, ['tree']);
+  return Shot(id, 'establish', dur: 3.0, ex: {'place': place, 'who': who.take(3).toList(), if (glowy) 'glow': 1, if (tree) 'tree': 430});
 }
 
 /// A short, readable summary of a planned shot (for the review screen).
