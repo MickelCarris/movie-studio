@@ -1,0 +1,4 @@
+analyzer:
+  exclude:
+    # Copies of the test files kept for reference; they are not part of the app build.
+    - test_golden/**
