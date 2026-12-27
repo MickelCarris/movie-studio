@@ -7,6 +7,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:path_provider/path_provider.dart';
 
+import '../golden/approved_cast.dart';
 import '../golden/ep4.dart' show ep4Characters;
 import '../golden/art.dart';
 import '../golden/cast.dart';
@@ -24,7 +25,7 @@ class CastStore {
   static Future<CastBook> load() async {
     // the approved series cast: Episode 1, plus Young Grandma, Valli, Kandasamy and Malli's Voice
     final all = builtInCast();
-    for (final c in ep4Characters()) {
+    for (final c in [...ep4Characters(), ...approvedCharacters()]) {
       if (!all.any((x) => x.name == c.name)) all.add(c);
     }
     try {
@@ -323,7 +324,7 @@ class _CharacterEditorState extends State<CharacterEditor> {
         if (_locked)
           const Padding(
             padding: EdgeInsets.only(top: 10),
-            child: Text('Episode 1 character: locked, so the face and voice stay exactly the same in every episode.',
+            child: Text('Approved character: locked, so the face and voice stay exactly the same in every episode.',
                 textAlign: TextAlign.center),
           ),
         const SizedBox(height: 12),

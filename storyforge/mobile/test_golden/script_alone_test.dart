@@ -17,12 +17,12 @@ import 'package:http/testing.dart';
 
 const script = '''TITLE: The Visitor
 CHARACTERS
-- Kutti - male, bird - Kaakai's baby crow, one round silver eye and one golden star eye
-- Zyn - female alien, turquoise skin, three purple eyes
+- Kuttan - male, bird - Kaakai's baby crow, one round silver eye and one golden star eye
+- Zorp - female alien, turquoise skin, three purple eyes
 SCENE 1 - Night. The village square.
 [Bala juggles three mangoes]
-Zyn: Who planted my seed?
-Kutti: Papa! Look at her eyes!
+Zorp: Who planted my seed?
+Kuttan: Papa! Look at her eyes!
 Mali: I am not scared.
 ''';
 
@@ -79,11 +79,17 @@ void main() {
     expect(got, isNotNull);
     expect(got!.all, isTrue);
     expect(got!.script, contains('Malli: I am not scared'));
-    expect({for (final s in got!.episode.shots) if (s.talks) s.speaker}, {'Zyn', 'Kutti', 'Malli'});
+    expect({for (final s in got!.episode.shots) if (s.talks) s.speaker}, {'Zorp', 'Kuttan', 'Malli'});
     // kept for the next episode
     final cast = await tester.runAsync(CastStore.load);
-    expect(cast!.byName('Kutti')!.look.creature!.eyes.last.kind, 'star');
+    expect(cast!.byName('Kuttan')!.look.creature!.eyes.last.kind, 'star');
     expect(cast.byName('Malli')!.builtIn, isTrue);
+    // the approved baby crow and alien come with the app, locked
+    for (final n in ['Kutti', 'Zyn']) {
+      expect(cast.byName(n)!.builtIn, isTrue);
+    }
+    expect([for (final e in cast.byName('Kutti')!.look.creature!.eyes) e.kind], ['round', 'star']);
+    expect(cast.byName('Zyn')!.look.creature!.eyes.length, 3);
   });
 
   test('Gemini designs, and the app carries on without it', () async {
