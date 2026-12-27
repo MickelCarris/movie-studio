@@ -11,6 +11,7 @@ import '../golden/planner.dart';
 import '../golden/scenes.dart';
 import 'characters_page.dart';
 import 'prop_library.dart';
+import 'script_editor.dart';
 import 'upload_text.dart';
 
 class SavedEpisode {
@@ -174,6 +175,26 @@ class _EpisodePageState extends State<EpisodePage> {
             tilePadding: EdgeInsets.zero,
             title: const Text('How to write the script'),
             children: [SelectableText(_formatHelp)],
+          ),
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton.icon(
+              onPressed: _planning
+                  ? null
+                  : () async {
+                      final t = await Navigator.push<String>(context,
+                          MaterialPageRoute(builder: (_) => ScriptChangePage(script: _script.text, rules: _formatHelp)));
+                      if (t != null && mounted) {
+                        setState(() {
+                          _script.text = t;
+                          _plan = null;
+                        });
+                        await _save();
+                      }
+                    },
+              icon: const Icon(Icons.auto_fix_high),
+              label: const Text('Change with words'),
+            ),
           ),
           FilledButton.icon(
             onPressed: _planning ? null : _planIt,

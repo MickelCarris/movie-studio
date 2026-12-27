@@ -53,7 +53,8 @@ Future<UploadText> writeUploadText(String title, String script,
     http.Response r;
     try {
       r = await h
-          .post(Uri.parse('https://generativelanguage.googleapis.com/v1beta/models/$m:generateContent'),
+          // slow or busy: the next try uses the quick light model
+          .post(Uri.parse('https://generativelanguage.googleapis.com/v1beta/models/${attempt == 0 ? m : 'gemini-flash-lite-latest'}:generateContent'),
               headers: {'Content-Type': 'application/json', 'x-goog-api-key': k},
               body: jsonEncode({
                 'contents': [
@@ -66,7 +67,7 @@ Future<UploadText> writeUploadText(String title, String script,
                 ],
                 'generationConfig': {'responseMimeType': 'application/json', 'temperature': 0.8},
               }))
-          .timeout(const Duration(minutes: 4));
+          .timeout(Duration(minutes: attempt == 0 ? 3 : 2));
     } on TimeoutException {
       why = 'Gemini took too long';
       continue;
