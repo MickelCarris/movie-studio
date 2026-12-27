@@ -22,9 +22,22 @@ Answer with ONLY the complete new script, in the same format, no comments, no ma
 SCRIPT:
 $script''';
 
+String ideaPrompt(String idea, String rules, String cast, String before) => '''You write scripts for "Golden Seed Stories", an animated family mystery series in an Indian village (comedy, twists, mystery, a little science fiction; safe for children).
+Write one complete episode from this idea: "$idea"
+
+The cast (use them by exactly these names; never change who they are): $cast
+${before.isEmpty ? '' : 'The previous episode, for continuity (do not repeat it):\n$before\n'}
+How to write it:
+$rules
+- 5 to 8 scenes, 35 to 50 spoken lines, about 4 minutes. Every line under 18 words, simple English.
+- At least one [what we see] line in every scene. Start with a hook, make people laugh, and end on a cliffhanger.
+- Put only NEW characters in the CHARACTERS list, with sex, species, age and look.
+
+Answer with ONLY the script, starting with TITLE:, no comments, no markdown.''';
+
 /// Asks Gemini (free key from Settings) for the changed script.
 Future<String> editWithGemini(String script, String change, String rules,
-    {http.Client? client, String? key, String? model, Future<void> Function(Duration) wait = Future.delayed}) async {
+    {String? prompt, http.Client? client, String? key, String? model, Future<void> Function(Duration) wait = Future.delayed}) async {
   final s = key == null ? await AppSettings.load() : null;
   final k = key ?? s!.firstGeminiKey;
   if (k.isEmpty) throw const FormatException('Add your Gemini key in Settings first (it is free).');
@@ -43,7 +56,7 @@ Future<String> editWithGemini(String script, String change, String rules,
                   {
                     'role': 'user',
                     'parts': [
-                      {'text': editPrompt(script, change, rules)}
+                      {'text': prompt ?? editPrompt(script, change, rules)}
                     ]
                   }
                 ],
@@ -115,7 +128,8 @@ List<(String?, String?)> lineDiff(String a, String b) {
 /// Shows what changed; pops with the new script when Apply is tapped.
 class ScriptChangePage extends StatefulWidget {
   final String script, rules;
-  const ScriptChangePage({super.key, required this.script, required this.rules});
+  final String cast, before; // for a new script: who there is, and the last episode
+  const ScriptChangePage({super.key, required this.script, required this.rules, this.cast = '', this.before = ''});
   @override
   State<ScriptChangePage> createState() => _ScriptChangePageState();
 }
@@ -124,6 +138,7 @@ class _ScriptChangePageState extends State<ScriptChangePage> {
   final _change = TextEditingController();
   String? _new, _error;
   bool _busy = false;
+  bool get _fresh => widget.script.trim().isEmpty; // nothing yet: write a whole script from an idea
 
   Future<void> _ask() async {
     if (_change.text.trim().isEmpty) return;
@@ -133,7 +148,8 @@ class _ScriptChangePageState extends State<ScriptChangePage> {
       _new = null;
     });
     try {
-      final t = await editWithGemini(widget.script, _change.text.trim(), widget.rules);
+      final t = await editWithGemini(widget.script, _change.text.trim(), widget.rules,
+          prompt: _fresh ? ideaPrompt(_change.text.trim(), widget.rules, widget.cast, widget.before) : null);
       if (mounted) setState(() => _new = t);
     } catch (e) {
       if (mounted) setState(() => _error = e is FormatException ? e.message : '$e');
@@ -146,24 +162,27 @@ class _ScriptChangePageState extends State<ScriptChangePage> {
     final diff = _new == null ? const <(String?, String?)>[] : lineDiff(widget.script, _new!);
     final changed = diff.where((d) => d.$1 != d.$2 || d.$1 == null || d.$2 == null).length;
     return Scaffold(
-      appBar: AppBar(title: const Text('Change with words')),
+      appBar: AppBar(title: Text(_fresh ? 'Write from an idea' : 'Change with words')),
       body: ListView(padding: const EdgeInsets.all(12), children: [
         TextField(
           controller: _change,
           enabled: !_busy,
           minLines: 1,
           maxLines: 4,
-          decoration: const InputDecoration(
-              labelText: 'What should change?', helperText: 'e.g. "make Bala funnier in scene 3", "end on a bigger cliffhanger"'),
+          decoration: InputDecoration(
+              labelText: _fresh ? 'What is the episode about?' : 'What should change?',
+              helperText: _fresh
+                  ? 'e.g. "aliens come to buy murukku and Kutti hides in their ship"'
+                  : 'e.g. "make Bala funnier in scene 3", "end on a bigger cliffhanger"'),
         ),
         const SizedBox(height: 8),
         FilledButton.icon(
-            onPressed: _busy ? null : _ask, icon: const Icon(Icons.auto_fix_high), label: Text(_busy ? 'Changing…' : 'Show me')),
+            onPressed: _busy ? null : _ask, icon: const Icon(Icons.auto_fix_high), label: Text(_busy ? (_fresh ? 'Writing…' : 'Changing…') : 'Show me')),
         if (_busy) const Padding(padding: EdgeInsets.all(12), child: LinearProgressIndicator()),
         if (_error != null) Padding(padding: const EdgeInsets.all(8), child: SelectableText(_error!)),
         if (_new != null) ...[
           const SizedBox(height: 12),
-          Text('$changed line${changed == 1 ? '' : 's'} changed. Red = removed, green = new.',
+          if (!_fresh) Text('$changed line${changed == 1 ? '' : 's'} changed. Red = removed, green = new.',
               style: Theme.of(context).textTheme.titleSmall),
           const SizedBox(height: 6),
           for (final (a, b) in diff)

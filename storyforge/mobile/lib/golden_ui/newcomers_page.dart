@@ -153,7 +153,9 @@ class _NewcomersPageState extends State<NewcomersPage> {
               for (final o in _items)
                 if (o != i && o.ch != null && cast.byName(o.ch!.name) == null) o.ch!
             ]);
-            final (c, note) = await designCharacter(i.need.name, i.need.about, all, now: i.ch, change: i.change);
+            final (c, note) = await designCharacter(i.need.name, i.need.about, all, now: i.ch, change: i.change, photo: i.photo, onStep: (s) {
+              if (mounted) setState(() => i.step = s);
+            });
             i
               ..ch = c
               ..note = note;
@@ -323,7 +325,7 @@ class _NewcomersPageState extends State<NewcomersPage> {
                     },
                     icon: const Icon(Icons.refresh),
                     label: const Text('Try again')),
-              if (n.kind == NeedKind.thing || n.kind == NeedKind.place)
+              if (n.kind == NeedKind.thing || n.kind == NeedKind.place || i.ch != null && animalWord(n.name, n.about) != null)
                 OutlinedButton.icon(
                     onPressed: () => _myPhoto(i), icon: const Icon(Icons.photo_outlined), label: const Text('Use my photo')),
               if (!n.required)

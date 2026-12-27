@@ -235,18 +235,29 @@ class _EpisodePageState extends State<EpisodePage> {
               onPressed: _planning
                   ? null
                   : () async {
-                      final t = await Navigator.push<String>(context,
-                          MaterialPageRoute(builder: (_) => ScriptChangePage(script: _script.text, rules: _formatHelp)));
+                      final cast = await CastStore.load();
+                      final last = (await SavedEpisode.all()).where((e) => e.id != widget.ep.id && e.script.contains('SCENE')).firstOrNull;
+                      if (!context.mounted) return;
+                      final t = await Navigator.push<String>(
+                          context,
+                          MaterialPageRoute(
+                              builder: (_) => ScriptChangePage(
+                                  script: _script.text,
+                                  rules: _formatHelp,
+                                  cast: [for (final c in cast.all) c.taStyle.isEmpty ? c.name : '${c.name} (${c.taStyle})'].join('; '),
+                                  before: last == null ? '' : last.script.substring(0, last.script.length.clamp(0, 6000)))));
                       if (t != null && mounted) {
                         setState(() {
                           _script.text = t;
+                          final title = parseScript(t, title: '').title;
+                          if (_title.text == 'New episode' && title.isNotEmpty) _title.text = title;
                           _plan = null;
                         });
                         await _save();
                       }
                     },
               icon: const Icon(Icons.auto_fix_high),
-              label: const Text('Change with words'),
+              label: Text(_script.text.trim().isEmpty ? 'Write from an idea' : 'Change with words'),
             ),
           ),
           FilledButton.icon(
@@ -257,7 +268,7 @@ class _EpisodePageState extends State<EpisodePage> {
           ),
           const Padding(
             padding: EdgeInsets.symmetric(vertical: 6),
-            child: Text('English and Tamil films, thumbnails and the YouTube text. Anything new in the script is shown to you first.',
+            child: Text('English and Tamil films, a Short of each, thumbnails and the YouTube text. Anything new in the script is shown to you first.',
                 textAlign: TextAlign.center),
           ),
           OutlinedButton.icon(

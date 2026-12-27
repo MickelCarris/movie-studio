@@ -244,6 +244,30 @@ class _GoldenStudioPageState extends State<GoldenStudioPage> {
           _voiceNotes = [..._voiceNotes, 'The film is ready, but its thumbnail could not be made: $e'];
         }
       }
+      if (thumbWords != null && !short) {
+        // the Short, from the voices already made: no more of the free limit is used
+        final pick = shortMoment(planTimeline(ep.shots, voices));
+        if (pick != null) {
+          try {
+            final cut = cutForShort(ep, pick.$1, pick.$2);
+            final path = f.path.replaceAll(RegExp(r'\.mp4$'), ' - Short.mp4');
+            final body = await maker.make(cut, {for (final s in cut.shots) if (voices[s.id] != null) s.id: voices[s.id]!},
+                finish.isNone ? path : '${maker.work.path}/short_body.mp4',
+                subtitles: set.subtitles,
+                vertical: true,
+                guard: guard.check,
+                onProgress: (p) {
+                  DeviceGuard.workUpdate('Short: ${p.stage} ${(p.fraction * 100).round()}%', p.fraction);
+                  if (mounted) setState(() => _progress = FilmProgress('Short: ${p.stage}', p.fraction, p.detail));
+                });
+            if (!finish.isNone) await finishFilm(maker.ff, maker.work, body.path, path, finish);
+          } on FilmCancelled {
+            _voiceNotes = [..._voiceNotes, 'The film is ready; its Short was stopped.'];
+          } catch (e) {
+            _voiceNotes = [..._voiceNotes, 'The film is ready, but its Short could not be made: $e'];
+          }
+        }
+      }
       if (mounted) setState(() => _justMade = f);
     } on GeminiVoiceError catch (e) {
       if (mounted) setState(() => _error = e.message);

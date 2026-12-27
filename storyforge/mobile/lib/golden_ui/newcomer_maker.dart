@@ -9,11 +9,14 @@ import 'package:http/http.dart' as http;
 import '../core/app_settings.dart';
 import '../golden/cast.dart';
 import '../golden/newcomers.dart';
+import 'life_artist.dart';
 
 /// The character, and a note when Gemini could not help (null when it did).
 Future<(GoldenCharacter, String?)> designCharacter(String name, String about, CastBook cast,
     {GoldenCharacter? now,
     String change = '',
+    RefPhoto? photo, // the user's own picture of the animal
+    void Function(String)? onStep,
     http.Client? client,
     String? key,
     String? model,
@@ -42,6 +45,14 @@ Future<(GoldenCharacter, String?)> designCharacter(String name, String about, Ca
   final first = model ?? ((s?.geminiModel.trim().isEmpty ?? true) ? 'gemini-flash-latest' : s!.geminiModel.trim());
   final h = client ?? http.Client();
   var why = '';
+  // a real animal is designed from a photo of one
+  var look = photo;
+  final animal = animalWord(name, about);
+  if (look == null && now == null && animal != null) {
+    onStep?.call('Looking for a photo of a real $animal');
+    look = (await findPhotos(animal, max: 1, client: client)).firstOrNull;
+  }
+  onStep?.call('Designing $name');
   try {
     for (var attempt = 0; attempt < 3; attempt++) {
       http.Response r;
@@ -56,7 +67,8 @@ Future<(GoldenCharacter, String?)> designCharacter(String name, String about, Ca
                     {
                       'role': 'user',
                       'parts': [
-                        {'text': characterPrompt(name, about, now: now, change: change)}
+                        if (look != null) {'inlineData': {'mimeType': look.mime, 'data': base64Encode(look.bytes)}},
+                        {'text': characterPrompt(name, about, now: now, change: change, photo: look != null)}
                       ]
                     }
                   ],

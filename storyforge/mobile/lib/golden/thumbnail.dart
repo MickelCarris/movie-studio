@@ -41,6 +41,31 @@ double thumbnailMoment(Timeline tl) {
   return best.t0 + best.d * 0.5;
 }
 
+/// The best 20 to 50 seconds for a Short, as first and last shot: the most
+/// surprises, ending on a question when there is one. Null if the film is too short.
+(int, int)? shortMoment(Timeline tl) {
+  const kinds = {'tree_eye': 4, 'sky_eye': 4, 'memory_bubble': 3, 'faint_any': 3, 'cu': 1, 'door_open': 2, 'prop_move': 2, 'cheer': 1};
+  const faces = {'surprised': 2, 'worried': 1, 'angry': 1};
+  (int, int)? best;
+  var top = -1.0;
+  for (var a = 0; a < tl.shots.length; a++) {
+    var score = 0.0;
+    for (var b = a; b < tl.shots.length; b++) {
+      final s = tl.shots[b];
+      score += (kinds[s.kind] ?? 0) + (faces[s.ex['expr']] ?? 0);
+      final len = s.t0 + s.d - tl.shots[a].t0;
+      if (len > 50) break;
+      if (len < 20 || !s.shot.talks) continue;
+      final v = score / len * 10 + ('${s.shot.line}'.trim().endsWith('?') ? 3 : 0) + (tl.shots[a].shot.talks ? 1 : 0);
+      if (v > top) {
+        top = v;
+        best = (a, b);
+      }
+    }
+  }
+  return best;
+}
+
 /// One still of [film] at [seconds] as a PNG file (FFmpeg).
 Future<File> filmStill(FfRunner ff, String film, double seconds, String outPng) async {
   final r = await ff.run(['-y', '-v', 'error', '-ss', seconds.toStringAsFixed(2), '-i', film,

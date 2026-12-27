@@ -717,3 +717,10 @@ On the phone:
 1. Drawings page: mango, banana leaves, snake, fish, auto and light-post are there, moving.
 2. Thing -> `peacock` -> Draw it: "Looking for photos", "Drawing", "Checking". Then try "Draw from my own photo".
 3. Script lines: `[An auto stops near Bala]`, `[A snake slithers past Malli]`, `[A fish swims across]`.
+
+## Golden Seed app: last gaps (2026-12-28)
+NOT checked in the cloud: real Gemini answers, real voices, the phone.
+1. New episode with an empty script -> **Write from an idea** -> Apply -> **Make everything**.
+2. Each film also gets `... - Short.mp4` (20-50 s, vertical), made from the same voices.
+3. `- Kili - a green parrot, naughty` in CHARACTERS: "Looking for a photo of a real parrot bird".
+4. `[Grandma chases Bala]`, `[Bala rides the bicycle]`.

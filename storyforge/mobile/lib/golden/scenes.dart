@@ -1074,6 +1074,7 @@ void paintScene(ui.Canvas cv, Planned s, double t, PlaceImages pl, [CastBook? ca
             look: (((itX - hx) / 260).clamp(-0.9, 0.9), small ? 0.6 : 0.2),
             arm: near > 0.02 ? {1: 0.25 + 1.5 * near, -1: 0.25 + 1.5 * near} : null);
       }
+      if (mo.type == 'float' && !place.startsWith('drawn:')) paintRiver(cv, t); // a boat needs water
       if (pd != null) {
         final start = !stops && going < need ? -going / 2 : from; // slow things are already in the picture
         final x = 640 + dirn * (start + gone);
@@ -1082,8 +1083,21 @@ void paintScene(ui.Canvas cv, Planned s, double t, PlaceImages pl, [CastBook? ca
         final air = s.flag('lands') ? 0.0 : mo.type == 'fly' ? 190.0 : mo.type == 'swim' ? 60.0 : 0.0;
         final gx = s.flag('lands') ? 640.0 - (who.isEmpty ? 0 : dirn * (90 + wide * 0.45)) : x;
         final gy = small ? 694.0 : 676.0; // small things pass in front of people's feet
+        final rider = cast?.byName('${ex['rider'] ?? ''}');
+        final inside = RegExp(r'cart|boat|raft').hasMatch(pd.name);
+        void ride() {
+          if (rider == null || rider.kind != 'person') return;
+          final lk = rider.look, h = lk.body == 'bala' ? 215.0 : lk.body == 'malli' ? 205.0 : 250.0;
+          // the seat: a saddle, an animal's back, or the floor of a boat or cart
+          final seat = RegExp(r'cycle|bike|scooter').hasMatch(pd.name) ? 0.62 : inside ? 0.42 : 0.74;
+          final bounce = moving ? math.sin(gone * 0.06) * 2.5 : 0.0;
+          personSit(c, lk.body, gx - dirn * wide * 0.08, gy - air - ph * seat + h * 0.17 + bounce, h,
+              t: t, blink: blinkAt(t, 2), expr: 'smile', look: (0.6 * dirn, 0), arm: const {1: 0.9, -1: 0.9}, charLook: lk);
+        }
+        if (inside) ride();
         drawProp(c, pd, gx, gy - air - down, ph, t,
             flip: dirn < 0, travel: gone, moving: moving, light: light, shadow: down < 30 && air == 0);
+        if (!inside) ride();
         if (air + down > 0) softShadow(c, gx, gy, wide * 0.4, 9, 0.28 * (1 - (air + down) / 700));
         if (pd.detailed) lampOnScene(c, pd, gx, gy - air - down, ph, light);
         if (mo.type == 'drive' && moving) {

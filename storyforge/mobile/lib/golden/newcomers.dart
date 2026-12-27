@@ -301,6 +301,16 @@ List<CreatureEye>? eyesFrom(String about, {required bool alien}) {
   return (kind, col ?? const C3(0.35, 0.22, 0.12), size, col != null || kind != 'round' || size != 1.0);
 }
 
+/// The real animal in a description ("a green parrot" -> "parrot bird"), to look
+/// up photos of it; null for people, aliens, ghosts and robots.
+String? animalWord(String name, String about) {
+  final kind = speciesOf(name, about);
+  final words = {'bird': _birds, 'quad': _quads, 'snake': _snakes, 'fish': _fishes}[kind];
+  if (words == null) return null;
+  final w = RegExp('\\b($words)\\b').firstMatch('$about $name'.toLowerCase())?.group(1);
+  return w == null ? null : kind == 'bird' && w != 'bird' ? '$w bird' : w;
+}
+
 CreatureLook _creature(String name, String about, String plan) {
   final d = about.toLowerCase(), h = _hash(name);
   final all = '$d ${name.toLowerCase()}';
@@ -580,10 +590,10 @@ GoldenCharacter characterFromAnswer(String name, String about, Map j, CastBook c
 
 /// The prompt that asks Gemini to design [name]. [now] and [change]: the look so
 /// far and what Karthik wants different.
-String characterPrompt(String name, String about, {GoldenCharacter? now, String change = ''}) => '''You design one new character for a 2D cartoon (an Indian village mystery comedy, warm colours) as JSON. The app draws it from your choices.
+String characterPrompt(String name, String about, {GoldenCharacter? now, String change = '', bool photo = false}) => '''You design one new character for a 2D cartoon (an Indian village mystery comedy, warm colours) as JSON. The app draws it from your choices.
 Name: "$name"
 Description from the script: "${about.isEmpty ? 'none: choose something that suits the name' : about}"
-${now == null || change.isEmpty ? '' : 'The design now: ${now.look.creature == null ? lookToJson(now.look) : now.look.creature!.toJson()}\nChange ONLY this and keep everything else the same: "$change"\n'}Rules:
+${now == null || change.isEmpty ? '' : 'The design now: ${now.look.creature == null ? lookToJson(now.look) : now.look.creature!.toJson()}\nChange ONLY this and keep everything else the same: "$change"\n'}${photo ? 'The photo shows the real animal: take its true colours, markings, ears, tail and proportions from it, unless the description says otherwise. Ignore it if it shows something else.\n' : ''}Rules:
 - Follow every detail of the description (colours, eyes, clothes). An original design: never copy a known film or cartoon character.
 - "type": "person" (a human), "creature" (alien, animal, bird, robot, monster, ghost...) or "voice" (never seen).
 - "gender": female or male. "age": child, adult or old. "usual_face": smile, surprised, worried, angry or smug.

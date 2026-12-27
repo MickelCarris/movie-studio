@@ -391,6 +391,11 @@ Shot _forCreatures(Shot s, String place, CastBook cast) {
       : Shot(s.id, 'establish', dur: s.dur, ex: {'place': place, 'who': who.take(3).toList()});
 }
 
+/// Things a person can be seen sitting on.
+bool ridable(String prop) => RegExp(
+        r'\b(bicycle|cycle|bike|motorbike|scooter|cart|boat|raft|horse|pony|donkey|elephant|camel|buffalo|bull|cow|ox|carpet)\b')
+    .hasMatch(prop);
+
 /// A [what we see] line as a shot, plus its sound effects.
 Shot _seeShot(String id, String text, String place, bool night, CastBook cast, List<String> present,
     List<Map<String, Object>> sound, [Set<String> props = const {}]) {
@@ -497,6 +502,10 @@ Shot _seeShot(String id, String text, String place, bool night, CastBook cast, L
         if (stops) 'stops': 1, if (lands) 'lands': 1,
         if (mo.type == 'slither' || _has(text, ['scared', 'afraid', 'shocked', 'towards', 'chases'])) 'scary': 1,
       });
+    }
+    if (person.isNotEmpty && ridable(prop) && _has(text, ['rides', 'ride', 'riding', 'sits on', 'rows', 'drives', 'goes on', 'comes on', 'arrives on'])) {
+      at(0, mo.type == 'float' ? 'ripple_wash' : 'click', 0.3);
+      return Shot(id, 'prop_move', dur: 4.2, ex: {'prop': prop, 'place': place, 'rider': inOrder.first, if (stops) 'stops': 1});
     }
     if (person.isNotEmpty) {
       if (_has(text, ['holds', 'holding', 'hold', 'carries', 'carrying', 'lifts', 'shows', 'with a', 'with the', 'with his', 'with her'])) {
@@ -663,6 +672,14 @@ Shot _seeShot(String id, String text, String place, bool night, CastBook cast, L
     }
     at(0, 'flap', 0.9, d: 'd*0.9', args: {'beats': 8});
     return Shot(id, 'walk', dur: 2.6, ex: {'place': place, 'who': crowName});
+  }
+  if (inOrder.length >= 2 && _has(text, ['chases', 'chase', 'chasing', 'runs after', 'run after'])) {
+    // the one being chased runs in front, the other close behind
+    for (final (off, g) in const [(0.0, 0.6), (0.1, 0.45)]) {
+      sound.add({'type': 'every', 'shot': id, 'step': 0.21, 'fx': 'step', 'g': g, 'skip': 1, 'off': off, 'frac': 0.95,
+        'args': <String, num>{'soft': 0.7}});
+    }
+    return Shot(id, 'walk', dur: 3.0, ex: {'place': place, 'who': inOrder[1], 'with': inOrder[0], 'run': 1});
   }
   if (mover.isNotEmpty && _has(text, ['walk', 'walks', 'walking', 'run', 'runs', 'running', 'rush', 'goes', 'enter', 'leave', 'leaves',
       'hop', 'hops', 'crawls', 'sneaks', 'marches'])) {

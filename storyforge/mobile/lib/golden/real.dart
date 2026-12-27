@@ -779,3 +779,23 @@ void paintBubbles(ui.Canvas cv, double x, double y, double t) {
 }
 
 const underwaterLight = SceneLight(-0.2, -0.98, C3(0.85, 1, 0.92), C3(0.05, 0.32, 0.38), 0.2, 0, 0, false);
+
+/// A river across the front of the picture, for boats.
+void paintRiver(ui.Canvas cv, double t) {
+  final top = ui.Path()..moveTo(0, 720);
+  for (var x = 0; x <= 1280; x += 32) {
+    top.lineTo(x.toDouble(), 606 + 5 * math.sin(x * 0.011 + 1) + 1.5 * math.sin(x * 0.03 + t * 1.6));
+  }
+  top.lineTo(1280, 720);
+  cv.drawPath(
+      top..close(),
+      ui.Paint()
+        ..shader = ui.Gradient.linear(const ui.Offset(0, 600), const ui.Offset(0, 720), const [ui.Color(0xF0A9C9C4), ui.Color(0xF5437F8C), ui.Color(0xFF255566)], const [0, 0.35, 1]));
+  for (var i = 0; i < 40; i++) {
+    // broken lines of light, longer towards us
+    final v = _rnd(i, 31), y = 614 + 100 * v, w = 20 + 60 * v;
+    final x = (_rnd(i, 32) * 1400 + t * (10 + 24 * v)) % 1400 - 60;
+    cv.drawOval(ui.Rect.fromCenter(center: ui.Offset(x, y), width: w, height: 1.5 + 2 * v),
+        ui.Paint()..color = ui.Color.fromRGBO(235, 250, 245, 0.18 + 0.22 * math.sin(t * 1.8 + i).abs()));
+  }
+}
