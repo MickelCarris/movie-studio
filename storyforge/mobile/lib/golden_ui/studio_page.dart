@@ -32,6 +32,14 @@ class GoldenSettings {
   double maxTemp = 40;
   bool onlyWhileCharging = false;
   bool subtitles = true;
+  // the finishing touch (colour grade, grain, fades, even loudness)
+  String grade = 'none';
+  bool grain = false;
+  bool fades = false;
+  bool evenLoudness = false;
+
+  FilmFinish get finish => FilmFinish(
+      grade: grade, grain: grain, fadeIn: fades ? 0.8 : 0, fadeOut: fades ? 1.5 : 0, evenLoudness: evenLoudness);
 
   static Future<File> _file() async {
     final d = Directory('${(await getApplicationDocumentsDirectory()).path}/golden');
@@ -48,6 +56,10 @@ class GoldenSettings {
         s.maxTemp = ((m['max_temp'] as num?)?.toDouble() ?? 40).clamp(35.0, 45.0).toDouble();
         s.onlyWhileCharging = m['only_while_charging'] == true;
         s.subtitles = m['subtitles'] != false;
+        s.grade = FilmFinish.grades.containsKey(m['grade']) ? m['grade'] as String : 'none';
+        s.grain = m['grain'] == true;
+        s.fades = m['fades'] == true;
+        s.evenLoudness = m['even_loudness'] == true;
       }
     } catch (_) {}
     return s;
@@ -56,7 +68,8 @@ class GoldenSettings {
   Future<void> save() async {
     final f = await _file();
     await f.writeAsString(jsonEncode(
-        {'max_temp': maxTemp, 'only_while_charging': onlyWhileCharging, 'subtitles': subtitles}));
+        {'max_temp': maxTemp, 'only_while_charging': onlyWhileCharging, 'subtitles': subtitles,
+         'grade': grade, 'grain': grain, 'fades': fades, 'even_loudness': evenLoudness}));
   }
 }
 
@@ -196,7 +209,9 @@ class _GoldenStudioPageState extends State<GoldenStudioPage> {
       final out = '${(await _filmsDir()).path}/$fileName';
       final (intro, outro) = await ChannelBranding.forLanguage(tamil);
       final branded = !short && (intro != null || outro != null);
-      var f = await maker.make(ep, voices, branded ? '${maker.work.path}/film_body.mp4' : out,
+      final finish = set.finish;
+      final twoStep = branded || !finish.isNone;
+      var f = await maker.make(ep, voices, twoStep ? '${maker.work.path}/film_body.mp4' : out,
           subtitles: set.subtitles,
           vertical: short,
           guard: guard.check,
@@ -204,12 +219,15 @@ class _GoldenStudioPageState extends State<GoldenStudioPage> {
             DeviceGuard.workUpdate('${p.stage} ${(p.fraction * 100).round()}%', p.fraction);
             if (mounted) setState(() => _progress = p);
           });
-      if (branded) {
-        const m = 'Adding your channel intro and outro';
+      if (twoStep) {
+        final m = branded ? 'Adding your channel intro and outro' : 'Adding the finishing touch';
         DeviceGuard.workUpdate(m, 0.97);
-        if (mounted) setState(() => _progress = const FilmProgress(m, 0.97));
+        if (mounted) setState(() => _progress = FilmProgress(m, 0.97));
         final body = f;
-        f = await addIntroOutro(maker.ff, maker.work, body.path, out, intro: intro?.path, outro: outro?.path);
+        f = branded
+            ? await addIntroOutro(maker.ff, maker.work, body.path, out,
+                intro: intro?.path, outro: outro?.path, finish: finish)
+            : await finishFilm(maker.ff, maker.work, body.path, out, finish);
         try {
           await body.delete();
         } catch (_) {}
@@ -532,6 +550,53 @@ class _GoldenStudioPageState extends State<GoldenStudioPage> {
                           ? null
                           : (v) {
                               setState(() => set.onlyWhileCharging = v);
+                              set.save();
+                            },
+                    ),
+                    DropdownButtonFormField<String>(
+                      value: set.grade,
+                      decoration: const InputDecoration(labelText: 'Colour'),
+                      items: [
+                        for (final e in FilmFinish.grades.entries) DropdownMenuItem(value: e.key, child: Text(e.value)),
+                      ],
+                      onChanged: _busy
+                          ? null
+                          : (v) {
+                              setState(() => set.grade = v ?? 'none');
+                              set.save();
+                            },
+                    ),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Soft film grain'),
+                      value: set.grain,
+                      onChanged: _busy
+                          ? null
+                          : (v) {
+                              setState(() => set.grain = v);
+                              set.save();
+                            },
+                    ),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Fade in at the start, fade out at the end'),
+                      value: set.fades,
+                      onChanged: _busy
+                          ? null
+                          : (v) {
+                              setState(() => set.fades = v);
+                              set.save();
+                            },
+                    ),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Even loudness'),
+                      subtitle: const Text('Quiet and loud parts brought closer together'),
+                      value: set.evenLoudness,
+                      onChanged: _busy
+                          ? null
+                          : (v) {
+                              setState(() => set.evenLoudness = v);
                               set.save();
                             },
                     ),

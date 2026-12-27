@@ -394,13 +394,19 @@ class FilmMaker {
 /// 30 fps, stereo 48 kHz (whatever sizes and sounds the pieces have), so the
 /// film is ready to upload. Writes [outPath].
 Future<File> addIntroOutro(FfRunner ff, Directory work, String film, String outPath,
-    {String? intro, String? outro}) async {
+    {String? intro, String? outro, FilmFinish finish = const FilmFinish()}) async {
   final parts = [if (intro != null) intro, film, if (outro != null) outro];
+  final filmAt = intro != null ? 1 : 0;
+  // the finishing touch goes on the film itself, not on the channel's intro and outro
+  final secs = finish.isNone ? 0.0 : await videoSeconds(ff, film);
+  final fv = finish.video(secs), fa = finish.audio(secs);
   final f = StringBuffer();
   for (var i = 0; i < parts.length; i++) {
+    final extraV = i == filmAt && fv.isNotEmpty ? ',${fv.join(',')}' : '';
+    final extraA = i == filmAt && fa.isNotEmpty ? ',${fa.join(',')}' : '';
     f.write('[$i:v]scale=1920:1080:force_original_aspect_ratio=decrease:flags=lanczos,'
-        'pad=1920:1080:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30,format=yuv420p[v$i];'
-        '[$i:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo[a$i];');
+        'pad=1920:1080:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30,format=yuv420p$extraV[v$i];'
+        '[$i:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo$extraA[a$i];');
   }
   for (var i = 0; i < parts.length; i++) {
     f.write('[v$i][a$i]');
@@ -420,6 +426,71 @@ Future<File> addIntroOutro(FfRunner ff, Directory work, String film, String outP
   }
   final out = File(outPath);
   await out.parent.create(recursive: true);
+  if (out.existsSync()) await out.delete();
+  try {
+    return await File(tmp).rename(outPath);
+  } catch (_) {
+    await File(tmp).copy(outPath);
+    await File(tmp).delete();
+    return File(outPath);
+  }
+}
+
+/// The finishing touch on a whole film (taken from the movie-studio export):
+/// a colour grade, soft film grain, a fade in and out, and even loudness.
+class FilmFinish {
+  final String grade; // none | warm | cold | film
+  final bool grain;
+  final double fadeIn, fadeOut; // seconds
+  final bool evenLoudness;
+  const FilmFinish({this.grade = 'none', this.grain = false, this.fadeIn = 0, this.fadeOut = 0, this.evenLoudness = false});
+
+  static const grades = {'none': 'None', 'warm': 'Warm (golden)', 'cold': 'Cool (night, mystery)', 'film': 'Old film'};
+
+  bool get isNone => grade == 'none' && !grain && fadeIn <= 0 && fadeOut <= 0 && !evenLoudness;
+
+  /// Video filters for a film [secs] long.
+  List<String> video(double secs) => [
+        if (grade == 'warm') 'colorbalance=rs=0.06:bs=-0.06:rm=0.1:bm=-0.1:rh=0.05:bh=-0.05',
+        if (grade == 'cold') 'colorbalance=rs=-0.06:gs=0.01:bs=0.07:rm=-0.08:bm=0.1:rh=-0.04:bh=0.06',
+        if (grade == 'film') ...["curves=master='0/0.0627 1/0.9216'", 'hue=s=0.85', 'format=yuv420p'],
+        if (grain) 'noise=c0s=8:c0f=t+u',
+        if (fadeIn > 0) 'fade=t=in:st=0:d=${fadeIn.toStringAsFixed(3)}',
+        if (fadeOut > 0) 'fade=t=out:st=${math.max(0, secs - fadeOut).toStringAsFixed(3)}:d=${fadeOut.toStringAsFixed(3)}',
+      ];
+
+  /// Sound filters for a film [secs] long.
+  List<String> audio(double secs) => [
+        if (evenLoudness) 'dynaudnorm=f=200:g=5',
+        if (fadeIn > 0) 'afade=t=in:ss=0:d=${fadeIn.toStringAsFixed(3)}',
+        if (fadeOut > 0) 'afade=t=out:st=${math.max(0, secs - fadeOut).toStringAsFixed(3)}:d=${fadeOut.toStringAsFixed(3)}',
+      ];
+}
+
+/// How long a video file is, read from FFmpeg's own report.
+Future<double> videoSeconds(FfRunner ff, String path) async {
+  final r = await ff.run(['-hide_banner', '-i', path]);
+  final m = RegExp(r'Duration: (\d+):(\d+):([\d.]+)').firstMatch(r.log);
+  if (m == null) throw EncodeError('Could not read the length of $path');
+  return int.parse(m.group(1)!) * 3600 + int.parse(m.group(2)!) * 60 + double.parse(m.group(3)!);
+}
+
+/// Applies [finish] to [film] on its own (when there is no intro or outro).
+Future<File> finishFilm(FfRunner ff, Directory work, String film, String outPath, FilmFinish finish) async {
+  final secs = await videoSeconds(ff, film);
+  await work.create(recursive: true);
+  final tmp = '${work.path}/finish_tmp.mp4';
+  final v = finish.video(secs), a = finish.audio(secs);
+  final r = await ff.run([
+    '-y', '-v', 'error', '-i', film,
+    if (v.isNotEmpty) ...['-vf', v.join(',')],
+    if (a.isNotEmpty) ...['-af', a.join(',')],
+    '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-pix_fmt', 'yuv420p',
+    if (a.isNotEmpty) ...['-c:a', 'aac', '-b:a', '192k'] else ...['-c:a', 'copy'],
+    '-movflags', '+faststart', tmp,
+  ]);
+  if (!r.ok || !File(tmp).existsSync()) throw EncodeError('Could not add the finishing touch:\n${tailOf(r.log)}');
+  final out = File(outPath);
   if (out.existsSync()) await out.delete();
   try {
     return await File(tmp).rename(outPath);
