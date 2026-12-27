@@ -88,9 +88,10 @@ Future<PropDef> drawWithGemini(String thing,
     http.Response? r;
     final models = [m, if (m != 'gemini-flash-lite-latest') 'gemini-flash-lite-latest'];
     var msg = '';
+    var slow = false;
     // busy (503) or slow: wait and try again, then the lighter model
     for (var busy = 0; busy < 4 && r == null; busy++) {
-      final mm = busy < 3 ? models.first : models.last;
+      final mm = busy < 3 && !slow ? models.first : models.last;
       try {
         final x = await h
             .post(Uri.parse('https://generativelanguage.googleapis.com/v1beta/models/$mm:generateContent'),
@@ -106,7 +107,7 @@ Future<PropDef> drawWithGemini(String thing,
                   ],
                   'generationConfig': {'responseMimeType': 'application/json', 'temperature': 0.4},
                 }))
-            .timeout(const Duration(minutes: 5));
+            .timeout(const Duration(minutes: 3));
         if (x.statusCode == 503 || x.statusCode == 500) {
           msg = 'HTTP ${x.statusCode} (Gemini is busy)';
           await wait(Duration(seconds: 15 * (busy + 1)));
@@ -115,6 +116,7 @@ Future<PropDef> drawWithGemini(String thing,
         r = x;
       } on TimeoutException {
         msg = 'Gemini took too long';
+        slow = true; // the next try uses the quick light model
       }
     }
     if (r == null) throw PropError('Gemini could not draw it right now ($msg). Try again in a few minutes.');
