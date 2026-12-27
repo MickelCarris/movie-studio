@@ -10,8 +10,11 @@
 //   [Malli walks into the forest]      <- what we see (a silent shot)
 //   Narrator: Sixty years ago...       <- a spoken line
 //   Malli: A seed...
+import 'dart:math' as math;
+
 import 'cast.dart';
 import 'episode.dart';
+import 'gestures.dart' show gestureBook;
 import 'props.dart' show propBook;
 import 'scenes.dart';
 import 'scenes5.dart' show giveThings;
@@ -409,6 +412,16 @@ Shot _seeShot(String id, String text, String place, bool night, CastBook cast, L
   if (person.isNotEmpty && _has(text, ['faints', 'faint', 'passes out', 'collapses', 'falls down', 'swoons'])) {
     at(1.5, 'thud', 0.8);
     return Shot(id, 'faint_any', dur: 3.2, ex: {'place': place, 'who': person.first});
+  }
+  // an action from the library ("waves", "shrugs"...), longest name first
+  if (person.isNotEmpty) {
+    final acts = gestureBook.keys.toList()..sort((a, b) => b.length.compareTo(a.length));
+    for (final a in acts) {
+      if (RegExp('\\b${RegExp.escape(a)}', caseSensitive: false).hasMatch(text)) {
+        return Shot(id, 'gesture', dur: math.max(2.6, gestureBook[a]!.length + 0.4),
+            ex: {'place': place, 'who': inOrder.first, 'action': a});
+      }
+    }
   }
   // a drawing from the library (longest name first: "bullock cart" before "cart")
   final propNames = props.toList()..sort((a, b) => b.length.compareTo(a.length));

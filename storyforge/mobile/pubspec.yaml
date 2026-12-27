@@ -44,6 +44,7 @@ flutter:
     - assets/golden/ep1/vo1/
     # Starter drawings (Gemini-made, approved): copied into the drawing library once.
     - assets/golden/drawings/
+    - assets/golden/actions/
     - assets/golden/ep1/vo2/
     - assets/golden/golden_voices.ipynb
   fonts:

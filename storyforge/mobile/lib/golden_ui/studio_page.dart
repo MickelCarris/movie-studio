@@ -163,6 +163,7 @@ class _GoldenStudioPageState extends State<GoldenStudioPage> {
     if (await work.exists()) await work.delete(recursive: true);
     // Two encoder threads keep the phone cooler; the drawing is the main work.
     await PropLibrary.load(); // the approved drawings, so scripts can show them
+    await GestureLibrary.load(); // and the approved actions
     final maker = FilmMaker(FfKitRunner(), work, threads: 2);
     setState(() => _maker = maker);
     var cancelled = false;

@@ -9,6 +9,7 @@ import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 
 import '../core/app_settings.dart';
+import '../golden/gestures.dart';
 import '../golden/props.dart';
 
 class PropLibrary {
@@ -152,4 +153,131 @@ Future<PropDef> drawWithGemini(String thing,
     prompt = '${ask(thing)}\n\nYour last answer had a mistake: $why. Answer again with correct JSON only.';
   }
   throw PropError('Gemini\'s drawing had a mistake twice ($why). Try again or describe it differently.');
+}
+
+
+/// Actions the app has learned (waves, claps, shrugs...), kept for good.
+class GestureLibrary {
+  static Directory? testDir; // tests
+
+  static Future<Directory> dir() async {
+    final d = testDir ?? Directory('${(await getApplicationDocumentsDirectory()).path}/golden/actions');
+    await d.create(recursive: true);
+    return d;
+  }
+
+  static String _file(String name) => '${name.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '_')}.json';
+
+  static const starters = ['waves', 'claps', 'shrugs', 'points up'];
+
+  static Future<void> _seed(Directory d) async {
+    final mark = File('${d.path}/.seeded');
+    if (testDir != null || await mark.exists()) return;
+    for (final n in starters) {
+      try {
+        final f = File('${d.path}/${_file(n)}');
+        if (!await f.exists()) await f.writeAsString(await rootBundle.loadString('assets/golden/actions/${_file(n)}'));
+      } catch (_) {}
+    }
+    await mark.writeAsString('1');
+  }
+
+  static Future<List<GestureDef>> all() async {
+    final d = await dir();
+    await _seed(d);
+    final out = <GestureDef>[];
+    for (final f in d.listSync().whereType<File>().where((f) => f.path.endsWith('.json'))) {
+      try {
+        out.add(GestureDef.fromJson(jsonDecode(await f.readAsString())));
+      } catch (_) {}
+    }
+    out.sort((a, b) => a.name.compareTo(b.name));
+    return out;
+  }
+
+  static Future<void> save(GestureDef g) async {
+    final f = File('${(await dir()).path}/${_file(g.name)}');
+    await File('${f.path}.tmp').writeAsString(jsonEncode(g.toJson()));
+    await File('${f.path}.tmp').rename(f.path);
+  }
+
+  static Future<void> delete(String name) async {
+    final f = File('${(await dir()).path}/${_file(name)}');
+    if (await f.exists()) await f.delete();
+  }
+
+  /// Puts every approved action where the film maker can find it.
+  static Future<Set<String>> load() async {
+    final l = await all();
+    gestureBook
+      ..clear()
+      ..addEntries(l.map((g) => MapEntry(g.name, g)));
+    return gestureBook.keys.toSet();
+  }
+}
+
+/// Asks Gemini to animate the action [name] (one more try if the answer has a mistake).
+Future<GestureDef> gestureWithGemini(String name,
+    {http.Client? client, String? key, String? model, Future<void> Function(Duration) wait = Future.delayed}) async {
+  final s = key == null ? await AppSettings.load() : null;
+  final k = key ?? s!.firstGeminiKey;
+  if (k.isEmpty) throw GestureError('Add your Gemini key in Settings first (it is free).');
+  final m = model ?? 'gemini-flash-lite-latest';
+  final h = client ?? http.Client();
+  var prompt = gesturePrompt(name);
+  var why = '';
+  for (var attempt = 0; attempt < 3; attempt++) {
+    http.Response r;
+    try {
+      r = await h
+          .post(Uri.parse('https://generativelanguage.googleapis.com/v1beta/models/$m:generateContent'),
+              headers: {'Content-Type': 'application/json', 'x-goog-api-key': k},
+              body: jsonEncode({
+                'contents': [
+                  {
+                    'role': 'user',
+                    'parts': [
+                      {'text': prompt}
+                    ]
+                  }
+                ],
+                'generationConfig': {'responseMimeType': 'application/json', 'temperature': 0.4},
+              }))
+          .timeout(const Duration(minutes: 3));
+    } on TimeoutException {
+      why = 'Gemini took too long';
+      continue;
+    }
+    if (r.statusCode == 503 || r.statusCode == 500) {
+      why = 'Gemini is busy';
+      await wait(Duration(seconds: 15 * (attempt + 1)));
+      continue;
+    }
+    final body = utf8.decode(r.bodyBytes);
+    if (r.statusCode != 200) {
+      var msg = 'HTTP ${r.statusCode}';
+      try {
+        msg = '$msg: ${((jsonDecode(body) as Map)['error'] as Map)['message']}';
+      } catch (_) {}
+      throw GestureError('Gemini could not make the action ($msg).');
+    }
+    final parts = ((((jsonDecode(body) as Map)['candidates'] as List?)?.firstOrNull as Map?)?['content'] as Map?)?['parts'] as List?;
+    var text = (parts ?? const []).map((p) => (p as Map)['text'] ?? '').join();
+    final i = text.indexOf('{'), j = text.lastIndexOf('}');
+    if (i < 0 || j <= i) {
+      why = 'no JSON in the answer';
+    } else {
+      text = text.substring(i, j + 1);
+      try {
+        final g = GestureDef.fromJson(jsonDecode(text));
+        return GestureDef(name.trim().toLowerCase(), g.length, g.loop, g.keys);
+      } on GestureError catch (e) {
+        why = e.message;
+      } on FormatException catch (e) {
+        why = 'the JSON is broken (${e.message})';
+      }
+    }
+    prompt = '${gesturePrompt(name)}\n\nYour last answer had a mistake: $why. Answer again with correct JSON only.';
+  }
+  throw GestureError('Gemini could not make the action ($why). Try again or describe it differently.');
 }

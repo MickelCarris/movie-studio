@@ -67,6 +67,7 @@ Malli: What deal, Grandma?
   scratches his head, salutes, hands on her hips, hugs, cries, wakes up, faints, jump for joy,
   Bala gives the murukku to Malli / money / a letter…).
 • Anything from your Drawings by its name: [A bullock cart stands by the well], [Bala holds the clay water pot].
+• Actions you taught the app (Drawings → Action): [Bala waves at Malli], [Murugan shrugs].
 • Name: line = who speaks. Names must match Characters (Narrator and Tree included).''';
 
 /// What to make from an opened episode: the whole film, or a vertical Short of some shots.
@@ -114,6 +115,7 @@ class _EpisodePageState extends State<EpisodePage> {
       await _save();
       final cast = await CastStore.load();
       final parsed = parseScript(_script.text, title: widget.ep.title);
+      await GestureLibrary.load();
       final r = planEpisode(parsed, cast, props: await PropLibrary.load());
       // Rough length: about 0.45 s per word for speech, plus pauses.
       var t = 0.0;

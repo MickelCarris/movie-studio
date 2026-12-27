@@ -5,6 +5,7 @@
 // - faint_any: someone clutches their head in shock and topples over.
 // - cheer: one to three people jump for joy, arms up.
 // - memory_bubble: a stolen memory floats past - a bubble with someone inside, laughing.
+// - gesture: someone does an action from the library (waves, claps, shrugs... made by Gemini).
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
@@ -13,11 +14,12 @@ import 'bgs.dart' show drawPlace;
 import 'cast.dart';
 import 'cx.dart';
 import 'places4.dart' show shopCounter, softShadow;
+import 'gestures.dart';
 import 'props.dart';
 import 'scenes.dart';
 import 'scenes4.dart' show memoryBubble, murukku;
 
-const scenes5Kinds = {'give', 'faint_any', 'cheer', 'memory_bubble'};
+const scenes5Kinds = {'give', 'faint_any', 'cheer', 'memory_bubble', 'gesture'};
 
 /// Things that can be handed over without a drawing from the library.
 const giveThings = {'murukku', 'snack', 'snacks', 'money', 'notes', 'rupees', 'coin', 'coins', 'letter', 'paper', 'note'};
@@ -25,7 +27,7 @@ const giveThings = {'murukku', 'snack', 'snacks', 'money', 'notes', 'rupees', 'c
 Set<(String, bool)> placesFor5(Shot s) {
   final place = (s.ex['place'] as String?) ?? 'square';
   return switch (s.kind) {
-    'give' || 'faint_any' || 'cheer' || 'memory_bubble' => {(place, false)},
+    'give' || 'faint_any' || 'cheer' || 'memory_bubble' || 'gesture' => {(place, false)},
     _ => <(String, bool)>{},
   };
 }
@@ -166,6 +168,21 @@ bool paint5(ui.Canvas cv, Planned s, double t, PlaceImages pl, CastBook? cast) {
           expr: 'smile', look: (0, 0));
       c.restore();
       memoryBubble(c, bx, by, r, '', t);
+      return true;
+    case 'gesture':
+      final name = (ex['who'] as String?) ?? 'Malli';
+      final lk = cast?.byName(name)?.look ?? CharLook.malli;
+      final g = gestureBook['${ex['action']}'];
+      drawPlace(cv, pl.get(place, false), 1.5, 640, 520);
+      final c = Cx(cv, _v(1.5, 640, 520));
+      final h = _height(lk);
+      softShadow(c, 640, 662, 52, 9, 0.35);
+      if (g == null) {
+        person(c, lk.body, 640, 660, h, charLook: lk, t: t, mouth: s.shot.speaker == name ? m : 0, blink: blinkAt(t, 1));
+      } else {
+        paintGesture(c, lk, g, 640, 660, h, t, talk: s.shot.speaker == name ? m : 0);
+      }
+      if (shop) shopCounter(c);
       return true;
     case 'cheer':
       final who = ((ex['who'] as List?) ?? const ['Malli']).cast<String>();

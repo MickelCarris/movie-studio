@@ -5,7 +5,9 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../golden/art.dart' show CharLook;
 import '../golden/cx.dart';
+import '../golden/gestures.dart';
 import '../golden/props.dart';
 import 'prop_library.dart';
 
@@ -60,6 +62,51 @@ class _PropPainter extends CustomPainter {
   bool shouldRepaint(_PropPainter old) => old.t != t || old.p != p;
 }
 
+/// Shows an action on Malli, moving.
+class GesturePreview extends StatefulWidget {
+  final GestureDef g;
+  final double height;
+  const GesturePreview(this.g, {super.key, this.height = 260});
+  @override
+  State<GesturePreview> createState() => _GesturePreviewState();
+}
+
+class _GesturePreviewState extends State<GesturePreview> with SingleTickerProviderStateMixin {
+  late final AnimationController _a = AnimationController(vsync: this, duration: const Duration(seconds: 60))..repeat();
+  @override
+  void dispose() {
+    _a.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+        height: widget.height,
+        child: AnimatedBuilder(
+          animation: _a,
+          builder: (_, __) => CustomPaint(painter: _GesturePainter(widget.g, _a.value * 60), size: Size.infinite),
+        ),
+      );
+}
+
+class _GesturePainter extends CustomPainter {
+  final GestureDef g;
+  final double t;
+  _GesturePainter(this.g, this.t);
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.drawRect(Offset.zero & size, Paint()..color = const Color(0xFFF3E9D6));
+    canvas.drawRect(Rect.fromLTWH(0, size.height * 0.88, size.width, size.height * 0.12),
+        Paint()..color = const Color(0xFFD9C3A0));
+    // a short pause between plays of a one-time action
+    final tt = g.loop ? t : t % (g.length + 1.0);
+    paintGesture(Cx(canvas), CharLook.malli, g, size.width / 2, size.height * 0.92, size.height * 0.62, tt);
+  }
+
+  @override
+  bool shouldRepaint(_GesturePainter old) => old.t != t || old.g != g;
+}
+
 class DrawingsPage extends StatefulWidget {
   const DrawingsPage({super.key});
   @override
@@ -69,10 +116,13 @@ class DrawingsPage extends StatefulWidget {
 class _DrawingsPageState extends State<DrawingsPage> {
   final _what = TextEditingController();
   List<PropDef> _all = [];
+  List<GestureDef> _acts = [];
   PropDef? _draft;
+  GestureDef? _draftAct;
   String? _error;
   bool _busy = false;
-  bool _place = false; // drawing a whole place (background) instead of a thing
+  int _mode = 0; // 0 a thing, 1 a place (background), 2 an action
+  bool get _place => _mode == 1;
 
   @override
   void initState() {
@@ -82,7 +132,13 @@ class _DrawingsPageState extends State<DrawingsPage> {
 
   Future<void> _load() async {
     final l = await PropLibrary.all();
-    if (mounted) setState(() => _all = l);
+    final a = await GestureLibrary.all();
+    if (mounted) {
+      setState(() {
+        _all = l;
+        _acts = a;
+      });
+    }
   }
 
   Future<void> _draw() async {
@@ -92,10 +148,16 @@ class _DrawingsPageState extends State<DrawingsPage> {
       _busy = true;
       _error = null;
       _draft = null;
+      _draftAct = null;
     });
     try {
-      final p = await drawWithGemini(thing, place: _place);
-      if (mounted) setState(() => _draft = p);
+      if (_mode == 2) {
+        final g = await gestureWithGemini(thing);
+        if (mounted) setState(() => _draftAct = g);
+      } else {
+        final p = await drawWithGemini(thing, place: _place);
+        if (mounted) setState(() => _draft = p);
+      }
     } catch (e) {
       if (mounted) setState(() => _error = '$e');
     }
@@ -103,6 +165,20 @@ class _DrawingsPageState extends State<DrawingsPage> {
   }
 
   Future<void> _approve() async {
+    final g = _draftAct;
+    if (g != null) {
+      await GestureLibrary.save(g);
+      setState(() {
+        _draftAct = null;
+        _what.clear();
+      });
+      await _load();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('✅ "${g.name}" saved. Write it in a script: [Bala ${g.name}]')));
+      }
+      return;
+    }
     final p = _draft;
     if (p == null) return;
     await PropLibrary.save(p);
@@ -143,13 +219,14 @@ class _DrawingsPageState extends State<DrawingsPage> {
           const Text('Teach the app to draw something new your script needs. Gemini draws it '
               '(free key from Settings), you check it, and it is kept for good.'),
           const SizedBox(height: 12),
-          SegmentedButton<bool>(
+          SegmentedButton<int>(
             segments: const [
-              ButtonSegment(value: false, label: Text('A thing'), icon: Icon(Icons.category_outlined)),
-              ButtonSegment(value: true, label: Text('A place'), icon: Icon(Icons.landscape_outlined)),
+              ButtonSegment(value: 0, label: Text('Thing'), icon: Icon(Icons.category_outlined)),
+              ButtonSegment(value: 1, label: Text('Place'), icon: Icon(Icons.landscape_outlined)),
+              ButtonSegment(value: 2, label: Text('Action'), icon: Icon(Icons.accessibility_new)),
             ],
-            selected: {_place},
-            onSelectionChanged: _busy ? null : (v) => setState(() => _place = v.first),
+            selected: {_mode},
+            onSelectionChanged: _busy ? null : (v) => setState(() => _mode = v.first),
           ),
           const SizedBox(height: 8),
           TextField(
@@ -157,7 +234,7 @@ class _DrawingsPageState extends State<DrawingsPage> {
             enabled: !_busy,
             decoration: const InputDecoration(
                 labelText: 'What should it draw?',
-                helperText: 'Thing: bullock cart, bicycle, clay pot. Place: school classroom, temple pond, bus stop.'),
+                helperText: 'Thing: bullock cart. Place: school classroom. Action: waves, shrugs, claps, bows.'),
             onSubmitted: (_) => _draw(),
           ),
           const SizedBox(height: 8),
@@ -172,6 +249,24 @@ class _DrawingsPageState extends State<DrawingsPage> {
               color: Theme.of(context).colorScheme.errorContainer,
               child: Padding(padding: const EdgeInsets.all(12), child: SelectableText(_error!)),
             ),
+          if (_draftAct != null) ...[
+            const SizedBox(height: 12),
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  Text('Does Malli do it right?', style: Theme.of(context).textTheme.titleMedium),
+                  const SizedBox(height: 8),
+                  GesturePreview(_draftAct!, height: 300),
+                  const SizedBox(height: 8),
+                  Wrap(spacing: 8, children: [
+                    FilledButton.icon(onPressed: _approve, icon: const Icon(Icons.check), label: const Text('Approve')),
+                    OutlinedButton.icon(onPressed: _draw, icon: const Icon(Icons.refresh), label: const Text('Try again')),
+                  ]),
+                ]),
+              ),
+            ),
+          ],
           if (_draft != null) ...[
             const SizedBox(height: 12),
             Card(
@@ -191,6 +286,20 @@ class _DrawingsPageState extends State<DrawingsPage> {
               ),
             ),
           ],
+          const Divider(height: 32),
+          Text('Your actions (${_acts.length})', style: Theme.of(context).textTheme.titleMedium),
+          for (final g in _acts)
+            Card(
+              child: ListTile(
+                leading: SizedBox(width: 70, child: GesturePreview(g, height: 70)),
+                title: Text(g.name),
+                subtitle: Text('In a script: [Malli ${g.name}]'),
+                onLongPress: () async {
+                  await GestureLibrary.delete(g.name);
+                  await _load();
+                },
+              ),
+            ),
           const Divider(height: 32),
           Text('Your drawings (${_all.length})', style: Theme.of(context).textTheme.titleMedium),
           for (final p in _all)
