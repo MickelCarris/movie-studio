@@ -2,13 +2,16 @@
 // (a bullock cart, a bicycle, a clay pot...), Gemini draws it, you check the
 // preview and approve it. From then on any script can show it by name.
 import 'dart:async';
+import 'dart:io';
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
 import '../golden/art.dart' show CharLook;
 import '../golden/cx.dart';
 import '../golden/gestures.dart';
 import '../golden/props.dart';
+import 'life_artist.dart';
 import 'prop_library.dart';
 
 /// Paints a drawing, moving (wheels spin, flags sway...).
@@ -55,6 +58,14 @@ class _PropPainter extends CustomPainter {
       return;
     }
     final h = (size.height * 0.78).clamp(10.0, (size.width * 0.9) / p.aspect).toDouble();
+    final mo = p.motion;
+    if (mo != null && mo.travels) {
+      // show it moving, as it will in the film
+      final w = h * p.aspect, small = (size.width * 0.55 / w).clamp(0.2, 1.0).toDouble();
+      final span = size.width + w * small, gone = t * mo.speed * w * small;
+      drawProp(Cx(canvas), p, gone % span - w * small / 2, size.height * 0.9, h * small, t, travel: gone, moving: true);
+      return;
+    }
     drawProp(Cx(canvas), p, size.width / 2, size.height * 0.9, h, t);
   }
 
@@ -121,6 +132,8 @@ class _DrawingsPageState extends State<DrawingsPage> {
   GestureDef? _draftAct;
   String? _error;
   bool _busy = false;
+  String _step = 'Drawing';
+  RefPhoto? _photo; // draw from this instead of photos found online
   int _mode = 0; // 0 a thing, 1 a place (background), 2 an action
   bool get _place => _mode == 1;
 
@@ -155,7 +168,9 @@ class _DrawingsPageState extends State<DrawingsPage> {
         final g = await gestureWithGemini(thing);
         if (mounted) setState(() => _draftAct = g);
       } else {
-        final p = await drawWithGemini(thing, place: _place);
+        final p = await drawFromLife(thing, place: _place, photo: _photo, onStep: (s) {
+          if (mounted) setState(() => _step = s);
+        });
         if (mounted) setState(() => _draft = p);
       }
     } catch (e) {
@@ -216,8 +231,8 @@ class _DrawingsPageState extends State<DrawingsPage> {
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(title: const Text('Drawings')),
         body: ListView(padding: const EdgeInsets.all(16), children: [
-          const Text('Teach the app to draw something new your script needs. Gemini draws it '
-              '(free key from Settings), you check it, and it is kept for good.'),
+          const Text('Teach the app to draw something new your script needs. The app looks at real '
+              'photos, draws it with Gemini (free key from Settings), you check it, and it is kept for good.'),
           const SizedBox(height: 12),
           SegmentedButton<int>(
             segments: const [
@@ -241,8 +256,27 @@ class _DrawingsPageState extends State<DrawingsPage> {
           FilledButton.icon(
             onPressed: _busy ? null : _draw,
             icon: const Icon(Icons.brush),
-            label: Text(_busy ? 'Drawing…' : 'Draw it'),
+            label: Text(_busy ? '$_step…' : 'Draw it'),
           ),
+          if (_mode != 2)
+            TextButton.icon(
+              onPressed: _busy
+                  ? null
+                  : () async {
+                      if (_photo != null) return setState(() => _photo = null);
+                      final r = await FilePicker.platform.pickFiles(type: FileType.image);
+                      final path = r?.files.single.path;
+                      if (path == null) return;
+                      try {
+                        final p = await ownPhoto(await File(path).readAsBytes());
+                        if (mounted) setState(() => _photo = p);
+                      } catch (_) {
+                        if (mounted) setState(() => _error = 'That picture could not be opened.');
+                      }
+                    },
+              icon: Icon(_photo == null ? Icons.photo_outlined : Icons.close),
+              label: Text(_photo == null ? 'Draw from my own photo' : 'Using your photo (tap to remove)'),
+            ),
           if (_busy) const Padding(padding: EdgeInsets.all(12), child: LinearProgressIndicator()),
           if (_error != null)
             Card(

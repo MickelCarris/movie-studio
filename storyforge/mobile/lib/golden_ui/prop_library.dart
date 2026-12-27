@@ -24,13 +24,21 @@ class PropLibrary {
   static String _file(String name) => '${name.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '_')}.json';
 
   static const starters = ['bicycle', 'bullock_cart', 'clay_water_pot'];
+  // detailed ones, added later: copied in once as well
+  static const starters2 = ['mango', 'banana_leaves', 'snake', 'fish', 'auto', 'light_post'];
 
   /// The starter drawings that come with the app, copied in once (a drawing
   /// Karthik deleted is not brought back).
   static Future<void> _seed(Directory d) async {
-    final mark = File('${d.path}/.seeded');
-    if (testDir != null || await mark.exists()) return;
-    for (final n in starters) {
+    if (testDir != null) return;
+    await _copyIn(d, starters, '.seeded');
+    await _copyIn(d, starters2, '.seeded2');
+  }
+
+  static Future<void> _copyIn(Directory d, List<String> names, String markName) async {
+    final mark = File('${d.path}/$markName');
+    if (await mark.exists()) return;
+    for (final n in names) {
       try {
         final f = File('${d.path}/$n.json');
         if (!await f.exists()) await f.writeAsString(await rootBundle.loadString('assets/golden/drawings/$n.json'));

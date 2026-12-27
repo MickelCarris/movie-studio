@@ -1,6 +1,9 @@
 // "New in this script": everything the script brings that the app does not have
 // yet. The app makes each one and shows it; Approve keeps it for every later
 // episode, Change asks for something different. Nothing is saved unseen.
+import 'dart:io';
+
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
 import '../golden/art.dart';
@@ -11,6 +14,7 @@ import '../golden/newcomers.dart';
 import '../golden/props.dart';
 import 'characters_page.dart';
 import 'drawings_page.dart';
+import 'life_artist.dart';
 import 'newcomer_maker.dart';
 import 'prop_library.dart';
 
@@ -95,6 +99,8 @@ class _Item {
   GestureDef? act;
   String? note;
   String change = '';
+  String? step; // what the app is doing now
+  RefPhoto? photo; // the user's own photo to draw from
   _Item(this.need);
   bool get decided => state == _State.approved || state == _State.skipped;
 }
@@ -152,8 +158,14 @@ class _NewcomersPageState extends State<NewcomersPage> {
               ..ch = c
               ..note = note;
           case NeedKind.place || NeedKind.thing:
-            i.prop = await drawWithGemini(i.need.name, place: i.need.kind == NeedKind.place, detail: i.change);
-            i.note = null;
+            i.prop = await drawFromLife(i.need.name,
+                place: i.need.kind == NeedKind.place,
+                detail: i.change,
+                photo: i.photo,
+                onStep: (s) {
+                  if (mounted) setState(() => i.step = s);
+                });
+            i.note = i.prop!.credits.isEmpty ? null : 'Learned from photos by ${i.prop!.credits.join('; ')}';
           case NeedKind.action:
             i.act = await gestureWithGemini(i.need.name, detail: i.change);
             i.note = null;
@@ -186,6 +198,22 @@ class _NewcomersPageState extends State<NewcomersPage> {
     } catch (e) {
       if (mounted) setState(() => i.note = 'Could not save it: $e');
     }
+  }
+
+  /// Draw it from a photo on this phone.
+  Future<void> _myPhoto(_Item i) async {
+    final r = await FilePicker.platform.pickFiles(type: FileType.image);
+    final path = r?.files.single.path;
+    if (path == null || !mounted) return;
+    try {
+      i.photo = await ownPhoto(await File(path).readAsBytes());
+    } catch (_) {
+      if (mounted) setState(() => i.note = 'That picture could not be opened.');
+      return;
+    }
+    if (!mounted) return;
+    setState(() => i.state = _State.waiting);
+    _work();
   }
 
   Future<void> _change(_Item i) async {
@@ -247,7 +275,13 @@ class _NewcomersPageState extends State<NewcomersPage> {
             Padding(padding: const EdgeInsets.only(top: 4), child: Text('From your script: ${n.about}', style: theme.textTheme.bodySmall)),
           if (i.state == _State.waiting) const Padding(padding: EdgeInsets.all(12), child: Text('Waiting…')),
           if (i.state == _State.making)
-            const Padding(padding: EdgeInsets.symmetric(vertical: 16), child: LinearProgressIndicator()),
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 16),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                const LinearProgressIndicator(),
+                if (i.step != null) Padding(padding: const EdgeInsets.only(top: 6), child: Text('${i.step}…')),
+              ]),
+            ),
           if (!i.decided && i.state != _State.making) ...[
             const SizedBox(height: 8),
             if (i.ch != null) CharacterPreview(i.ch!),
@@ -289,6 +323,9 @@ class _NewcomersPageState extends State<NewcomersPage> {
                     },
                     icon: const Icon(Icons.refresh),
                     label: const Text('Try again')),
+              if (n.kind == NeedKind.thing || n.kind == NeedKind.place)
+                OutlinedButton.icon(
+                    onPressed: () => _myPhoto(i), icon: const Icon(Icons.photo_outlined), label: const Text('Use my photo')),
               if (!n.required)
                 TextButton(onPressed: () => setState(() => i.state = _State.skipped), child: const Text('Skip')),
             ]),

@@ -19,6 +19,7 @@ import 'dart:math' as math;
 import 'art.dart' show fillStroke, glow, ink;
 import 'cx.dart';
 import 'places4.dart' show softShadow;
+import 'real.dart';
 
 class PropError implements Exception {
   final String message;
@@ -27,8 +28,8 @@ class PropError implements Exception {
   String toString() => message;
 }
 
-const propShapes = {'rect', 'ellipse', 'polygon', 'line'};
-const propMoves = {'spin', 'sway', 'bob', 'glow'};
+const propShapes = {'rect', 'ellipse', 'polygon', 'line', 'path', 'curve'}; // path and curve are smooth
+const propMoves = {'spin', 'sway', 'bob', 'glow', 'leg', 'flap', 'fin', 'flick'};
 
 class PropPart {
   final String shape;
@@ -38,6 +39,14 @@ class PropPart {
   final bool shade;
   final String? move;
   final double opacity; // 1 = solid; light beams, glass, mist are see-through
+  // detailed drawings only (real.dart):
+  final C3? color2, texColor; // blends into this colour; colour of the texture
+  final String blend, finish, texture; // blend: down | right | up | corner
+  final double bend, phase; // how much the wind moves it; its place in the step or wing beat (0-1)
+  final double? widthEnd; // a line that gets thinner
+  final bool inside; // painted only on the solid part before it (a blush, a stripe)
+  final double softEdge; // 0 = crisp; bigger = melts away at the edge
+  final (double, double)? pivot, ribFrom, ribMid, ribTo; // what it turns around; the middle rib of a leaf
   PropPart(this.shape,
       {this.x = 0,
       this.y = 0,
@@ -49,7 +58,21 @@ class PropPart {
       required this.color,
       this.shade = true,
       this.move,
-      this.opacity = 1});
+      this.opacity = 1,
+      this.color2,
+      this.texColor,
+      this.blend = 'down',
+      this.finish = 'matte',
+      this.texture = 'none',
+      this.bend = 1,
+      this.phase = 0,
+      this.widthEnd,
+      this.inside = false,
+      this.softEdge = 0,
+      this.pivot,
+      this.ribFrom,
+      this.ribMid,
+      this.ribTo});
 
   /// Centre of the part (spin and sway turn around it).
   (double, double) get centre {
@@ -67,7 +90,20 @@ class PropPart {
         if (points.isEmpty) ...{'x': x, 'y': y, 'w': w, 'h': h},
         if (points.isNotEmpty) 'points': [for (final (a, b) in points) [a, b]],
         if (round > 0) 'round': round,
-        if (shape == 'line') 'width': width,
+        if (shape == 'line' || shape == 'curve') 'width': width,
+        if (color2 != null) 'color2': hexOf(color2!),
+        if (texColor != null) 'texture_color': hexOf(texColor!),
+        if (blend != 'down') 'blend': blend,
+        if (finish != 'matte') 'finish': finish,
+        if (texture != 'none') 'texture': texture,
+        if (bend != 1) 'bend': bend,
+        if (phase != 0) 'phase': phase,
+        if (widthEnd != null) 'width_end': widthEnd,
+        if (inside) 'inside': true,
+        if (softEdge > 0) 'soft_edge': softEdge,
+        if (pivot != null) 'pivot': [pivot!.$1, pivot!.$2],
+        if (ribFrom != null && ribMid != null && ribTo != null)
+          'rib': [for (final (a, b) in [ribFrom!, ribMid!, ribTo!]) [a, b]],
         'color': hexOf(color),
         if (!shade) 'shade': false,
         if (move != null) 'move': move,
@@ -80,12 +116,33 @@ class PropDef {
   final double aspect;
   final List<PropPart> parts;
   final String kind; // thing (an object) | place (a whole background)
-  PropDef(this.name, this.aspect, this.parts, {this.kind = 'thing'});
+  final bool detailed; // painted by real.dart
+  final Motion? motion; // how the real thing moves
+  final double? sizeM, spine; // real height in metres; the line a body bends along
+  final List<String> credits; // whose photos it was drawn from
+  PropDef(this.name, this.aspect, this.parts,
+      {this.kind = 'thing', this.detailed = false, this.motion, this.sizeM, this.spine, this.credits = const []});
+
+  /// The same drawing under another name, or with its photo credits.
+  PropDef copy({String? name, List<String>? credits}) => PropDef(name ?? this.name, aspect, parts,
+      kind: kind, detailed: detailed, motion: motion, sizeM: sizeM, spine: spine, credits: credits ?? this.credits);
+
+  /// Its height beside Malli (1.3 m tall, 205 pixels), as in real life; very
+  /// small things are drawn a little bigger so they can be seen.
+  double heightBesideMalli() => sizeM == null
+      ? math.min(190.0, 700 / aspect)
+      : math.min((sizeM! * 158).clamp(34.0, 520.0), 900 / aspect).toDouble();
 
   bool get isPlace => kind == 'place';
 
   Map<String, Object?> toJson() =>
-      {'name': name, 'aspect': aspect, if (isPlace) 'kind': 'place', 'parts': [for (final p in parts) p.toJson()]};
+      {'name': name, 'aspect': aspect, if (isPlace) 'kind': 'place',
+        if (detailed) 'detailed': true,
+        if (motion != null) 'motion': motion!.toJson(),
+        if (sizeM != null) 'size_m': sizeM,
+        if (spine != null) 'spine': spine,
+        if (credits.isNotEmpty) 'credits': credits,
+        'parts': [for (final p in parts) p.toJson()]};
 
   /// Reads and checks a drawing; anything the app can't paint safely is refused.
   factory PropDef.fromJson(Object? j) {
@@ -93,11 +150,12 @@ class PropDef {
     final name = (j['name'] ?? '').toString().trim().toLowerCase();
     if (name.isEmpty || name.length > 40) throw PropError('The drawing needs a short name.');
     final aspect = _num(j['aspect'] ?? 1, 'aspect');
-    if (aspect < 0.2 || aspect > 5) throw PropError('aspect must be between 0.2 and 5.');
+    if (aspect < 0.1 || aspect > 14) throw PropError('aspect must be between 0.1 and 14.');
     final raw = j['parts'];
     if (raw is! List || raw.isEmpty) throw PropError('The drawing has no parts.');
     final kind = j['kind'] == 'place' ? 'place' : 'thing';
-    if (raw.length > (kind == 'place' ? 200 : 120)) throw PropError('Too many parts (${raw.length}).');
+    if (raw.length > (kind == 'place' ? 220 : 180)) throw PropError('Too many parts (${raw.length}).');
+    final detailed = j['detailed'] == true;
     final parts = <PropPart>[];
     for (var i = 0; i < raw.length; i++) {
       final p = raw[i];
@@ -106,6 +164,20 @@ class PropDef {
       if (!propShapes.contains(shape)) throw PropError('Part ${i + 1}: unknown shape "$shape".');
       final color = parseHex(p['color'], i);
       final move = p['move']?.toString();
+      (double, double)? pt(Object? v) =>
+          v is List && v.length == 2 && v[0] is num && v[1] is num ? ((v[0] as num).toDouble(), (v[1] as num).toDouble()) : null;
+      String one(String k, Set<String> ok, String d) => ok.contains(p[k]) ? p[k] as String : d;
+      double soft(String k, double d, double lo, double hi) => p[k] is num ? (p[k] as num).toDouble().clamp(lo, hi).toDouble() : d;
+      final color2 = p['color2'] == null ? null : parseHex(p['color2'], i);
+      final texColor = p['texture_color'] == null ? null : parseHex(p['texture_color'], i);
+      final blend = one('blend', const {'down', 'right', 'up', 'corner'}, 'down');
+      final finish = one('finish', realFinishes, 'matte'), texture = one('texture', realTextures, 'none');
+      final bend = soft('bend', 1, 0, 2), phase = soft('phase', 0, 0, 1), pivot = pt(p['pivot']);
+      final widthEnd = p['width_end'] is num ? soft('width_end', 1, 0.1, 40) : null;
+      final inside = p['inside'] == true;
+      final softEdge = soft('soft_edge', 0, 0, 30);
+      final rl = p['rib'];
+      final rib = rl is List && rl.length == 3 ? [for (final q in rl) pt(q)] : const [null, null, null];
       final op = _num(p['opacity'] ?? 1, 'opacity').clamp(0.05, 1.0).toDouble();
       if (move != null && move.isNotEmpty && !propMoves.contains(move)) {
         throw PropError('Part ${i + 1}: unknown move "$move".');
@@ -116,10 +188,10 @@ class PropDef {
         return v;
       }
 
-      if (shape == 'polygon' || shape == 'line') {
+      if (shape == 'polygon' || shape == 'line' || shape == 'path' || shape == 'curve') {
         final pts = p['points'];
-        final min = shape == 'polygon' ? 3 : 2;
-        if (pts is! List || pts.length < min || pts.length > 60) {
+        final min = shape == 'polygon' || shape == 'path' ? 3 : 2;
+        if (pts is! List || pts.length < min || pts.length > 80) {
           throw PropError('Part ${i + 1}: $shape needs $min to 60 points.');
         }
         final out = <(double, double)>[];
@@ -129,14 +201,28 @@ class PropDef {
           if (a < -30 || a > 130 || b < -30 || b > 130) throw PropError('Part ${i + 1}: a point is outside the drawing.');
           out.add((a, b));
         }
-        final width = _num(p['width'] ?? 2, 'width').clamp(0.3, 20.0).toDouble();
+        final width = _num(p['width'] ?? 2, 'width').clamp(0.3, 40.0).toDouble();
         parts.add(PropPart(shape,
             points: out,
             color: color,
             width: width,
             shade: p['shade'] != false,
             move: move?.isEmpty == true ? null : move,
-            opacity: op));
+            opacity: op,
+            color2: color2,
+            texColor: texColor,
+            blend: blend,
+            finish: finish,
+            texture: texture,
+            bend: bend,
+            phase: phase,
+            widthEnd: widthEnd,
+            inside: inside,
+            softEdge: softEdge,
+            pivot: pivot,
+            ribFrom: rib[0],
+            ribMid: rib[1],
+            ribTo: rib[2]));
       } else {
         final w = coord('w'), h = coord('h');
         if (w <= 0 || h <= 0) throw PropError('Part ${i + 1}: w and h must be more than 0.');
@@ -149,10 +235,31 @@ class PropDef {
             color: color,
             shade: p['shade'] != false,
             move: move?.isEmpty == true ? null : move,
-            opacity: op));
+            opacity: op,
+            color2: color2,
+            texColor: texColor,
+            blend: blend,
+            finish: finish,
+            texture: texture,
+            bend: bend,
+            phase: phase,
+            widthEnd: widthEnd,
+            inside: inside,
+            softEdge: softEdge,
+            pivot: pivot,
+            ribFrom: rib[0],
+            ribMid: rib[1],
+            ribTo: rib[2]));
       }
     }
-    return PropDef(name, kind == 'place' ? 16 / 9 : aspect, parts, kind: kind);
+    final size = j['size_m'], spine = j['spine'];
+    return PropDef(name, kind == 'place' ? 16 / 9 : aspect, parts,
+        kind: kind,
+        detailed: detailed,
+        motion: detailed && kind != 'place' ? Motion.fromJson(j['motion'], name) : null,
+        sizeM: size is num && size > 0 ? size.toDouble().clamp(0.005, 60).toDouble() : null,
+        spine: spine is num ? spine.toDouble().clamp(0, 100).toDouble() : null,
+        credits: [for (final x in (j['credits'] is List ? j['credits'] as List : const [])) '$x'].take(4).toList());
   }
 }
 
@@ -178,7 +285,11 @@ C3 _mix(C3 a, C3 b, double t) => C3(a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t
 /// Paints [p] standing on the ground at ([x], [groundY]), [height] pixels tall,
 /// at time [t] (for its motion). [flip] mirrors it left-right.
 void drawProp(Cx c, PropDef p, double x, double groundY, double height, double t,
-    {bool flip = false, bool shadow = true}) {
+    {bool flip = false, bool shadow = true, double travel = 0, bool moving = false, SceneLight? light}) {
+  if (p.detailed) {
+    return drawReal(c, p, x, groundY, height, t,
+        flip: flip, shadow: shadow, travel: travel, moving: moving, light: light ?? lightFor(null));
+  }
   // places are big: a thin ink line, and none around the backdrop parts
   final outline = p.isPlace ? 0.22 : 1.0;
   final u = height / 100; // one drawing unit in pixels (vertically)

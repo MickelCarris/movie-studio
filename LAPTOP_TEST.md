@@ -709,3 +709,11 @@ On the phone:
 5. If the free Tamil limit runs out, tap **Make everything** again later: the finished
    English film is kept and only the Tamil one is made.
 6. Next episode: Tiko is not asked for again and looks and sounds the same.
+
+## Golden Seed app: draws from real photos, moves like the real thing (2026-12-28)
+Checked in the cloud: tests, a 28 s film of six examples, Episode 5 shots unchanged.
+NOT checked there: Gemini's real drawings from photos, and the phone.
+On the phone:
+1. Drawings page: mango, banana leaves, snake, fish, auto and light-post are there, moving.
+2. Thing -> `peacock` -> Draw it: "Looking for photos", "Drawing", "Checking". Then try "Draw from my own photo".
+3. Script lines: `[An auto stops near Bala]`, `[A snake slithers past Malli]`, `[A fish swims across]`.

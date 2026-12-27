@@ -152,7 +152,7 @@ String placeName(String heading) {
 
 /// "[A small spaceship lands in the square]" -> "small spaceship".
 String thingName(String action) {
-  final words = action.toLowerCase().replaceAll(RegExp(r"[^a-z' ]"), ' ').split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
+  final words = action.toLowerCase().replaceAll(RegExp(r"[^a-z' -]"), ' ').split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
   const skip = {'a', 'an', 'the', 'some', 'two', 'three', 'many', 'suddenly', 'then', 'one', 'and'};
   const stop = {'in', 'on', 'at', 'over', 'under', 'near', 'beside', 'behind', 'above', 'from', 'into', 'with', 'by', 'to',
     'is', 'are', 'stand', 'fall', 'fly', 'appear', 'of', 'that', 'where', 'slowly', 'suddenly', 'full'};
@@ -216,9 +216,11 @@ const _spirits = 'ghost|ghosts|spirit|jinn|genie|slime|blob|jellyfish';
 const _biped = 'alien|aliens|robot|monster|goblin|demon|troll|dragon|creature|monkey|bear|frog|martian|extraterrestrial|gnome|yeti';
 const _birds = 'crow|bird|owl|parrot|hen|chicken|chick|rooster|cock|peacock|duck|eagle|pigeon|sparrow|swan|penguin|crane|vulture';
 const _quads = 'dog|puppy|cat|kitten|cow|calf|goat|sheep|buffalo|bull|ox|horse|pony|donkey|elephant|lion|tiger|fox|wolf|deer|rabbit|mouse|squirrel|mongoose|pig|turtle|lizard';
+const _snakes = 'snake|cobra|python|viper|worm|serpent|naga|eel';
+const _fishes = 'fish|shark|dolphin|whale|goldfish';
 const _humans = 'human|girl|boy|woman|man|lady|mother|father|grandmother|grandfather|grandma|grandpa|uncle|aunt|aunty|teacher|farmer|king|queen|prince|princess|doctor|villager|wife|husband|son|daughter|sister|brother|priest|policeman|merchant|fisherman|witch|wizard|child|kid';
 
-/// person | bird | quad | blob | biped | voice, from the description.
+/// person | bird | quad | snake | fish | blob | biped | voice, from the description.
 String speciesOf(String name, String about) {
   final d = about.toLowerCase(), n = name.toLowerCase();
   if (_w(d, 'human')) return 'person';
@@ -228,7 +230,7 @@ String speciesOf(String name, String about) {
   }
   var best = 'person', at = 1 << 20;
   final all = '$d | $n';
-  for (final (kind, words) in const [('person', _humans), ('blob', _spirits), ('biped', _biped), ('bird', _birds), ('quad', _quads)]) {
+  for (final (kind, words) in const [('person', _humans), ('blob', _spirits), ('biped', _biped), ('bird', _birds), ('snake', _snakes), ('fish', _fishes), ('quad', _quads)]) {
     for (final m in RegExp('\\b($words)\\b').allMatches(all)) {
       // "Kaakai's baby", "afraid of dogs": what they own or fear is not what they are
       if (RegExp(r"(of|like|with|loves?|her|his|their|the) (a |an |the )?$").hasMatch(all.substring(0, m.start))) continue;
@@ -320,6 +322,7 @@ CreatureLook _creature(String name, String about, String plan) {
     'hen': C3(0.75, 0.42, 0.22), 'chick': C3(0.97, 0.84, 0.35), 'duck': C3(0.95, 0.93, 0.85), 'elephant': C3(0.55, 0.56, 0.62),
     'cow': C3(0.92, 0.88, 0.82), 'goat': C3(0.86, 0.8, 0.72), 'lion': C3(0.86, 0.64, 0.3), 'tiger': C3(0.92, 0.55, 0.18),
     'fox': C3(0.88, 0.46, 0.18), 'robot': C3(0.66, 0.72, 0.78), 'ghost': C3(0.78, 0.84, 0.98), 'spirit': C3(0.98, 0.86, 0.55),
+    'snake': C3(0.45, 0.42, 0.2), 'cobra': C3(0.42, 0.32, 0.2), 'python': C3(0.55, 0.42, 0.24), 'fish': C3(0.94, 0.56, 0.2), 'shark': C3(0.5, 0.56, 0.62),
     'monkey': C3(0.5, 0.34, 0.22), 'frog': C3(0.42, 0.7, 0.28), 'buffalo': C3(0.3, 0.28, 0.3),
   };
   if (body == null) {
@@ -368,7 +371,7 @@ CreatureLook _creature(String name, String about, String plan) {
             ? (plan == 'bird' ? 0.4 : 0.45)
             : _w(all, 'giant|huge|tall|elephant')
                 ? 1.15
-                : const {'bird': 0.5, 'quad': 0.62, 'blob': 0.75}[plan] ?? 0.82)
+                : const {'bird': 0.5, 'quad': 0.62, 'snake': 0.62, 'fish': 0.55, 'blob': 0.75}[plan] ?? 0.82)
         .toDouble(),
     headSize: baby ? 1.35 : space ? 1.2 : 1.0,
     body: body,
@@ -486,7 +489,7 @@ String _style(String name, String about, String species, bool female, String age
   final a = about.replaceAll(RegExp(r'\s+'), ' ').replaceFirst(RegExp(r'^(female|male)?,?\s*(human)?\s*-?\s*', caseSensitive: false), '').trim();
   final who = species == 'person'
       ? '${age == 'old' ? 'an old' : 'a'} Tamil ${age == 'child' ? (female ? 'girl' : 'boy') : (female ? 'woman' : 'man')}'
-      : species == 'voice' ? 'a voice' : 'a ${age == 'child' ? 'small, cute ' : ''}talking ${const {'bird': 'bird', 'quad': 'animal', 'blob': 'spirit'}[species] ?? 'creature'}';
+      : species == 'voice' ? 'a voice' : 'a ${age == 'child' ? 'small, cute ' : ''}talking ${const {'bird': 'bird', 'quad': 'animal', 'blob': 'spirit', 'snake': 'snake', 'fish': 'fish'}[species] ?? 'creature'}';
   return '$who, natural and expressive${a.isEmpty ? '' : ' (${_cut(a, 90)})'}';
 }
 
@@ -589,7 +592,7 @@ ${now == null || change.isEmpty ? '' : 'The design now: ${now.look.creature == n
 - For a person give "person": {"skin","hair","top","bottom","accent" (colours; accent = scarf or border),
   "hair_style" (girl: braids|ponytail|bob|buns, boy: spiky|neat, man: balding|full), "face": round|oval|wide,
   "eyes": normal|big|small|almond, "brows": normal|thick, "glasses","bindi","moustache","stick","flower","earrings","dimples": true/false}
-- For a creature give "creature": {"plan": biped (stands like a person)|bird|quad (four legs)|blob (floating ghost),
+- For a creature give "creature": {"plan": biped (stands like a person)|bird|quad (four legs)|blob (floating ghost)|snake|fish,
   "head": round|egg|wide, "head_size": 0.7-1.6 (a baby 1.35), "size": 0.25-1.3 (1 = as tall as a grown-up, a baby bird 0.4),
   "body","belly","accent" (colours; accent = beak, horns, antennae tips, pattern),
   "eyes": 1 to 5 of {"kind": round|cat|star|spiral|glow|button, "color", "size": 0.5-1.6} from left to right (each may be different),

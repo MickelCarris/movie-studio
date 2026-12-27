@@ -16,6 +16,7 @@ import '../golden/ep1.dart';
 import '../golden/ep2.dart';
 import '../golden/episode.dart';
 import '../golden/film_maker.dart';
+import '../golden/props.dart';
 import '../golden/scenes.dart';
 import '../golden/thumbnail.dart';
 import 'branding.dart';
@@ -294,9 +295,18 @@ class _GoldenStudioPageState extends State<GoldenStudioPage> {
     final set = _set!;
     UploadText? text;
     var textNote = '';
+    await PropLibrary.load();
+    // whose photos the drawings in this film were learned from
+    final used = {
+      for (final s in r.episode.shots)
+        for (final v in s.ex.values)
+          for (final n in v is List ? v : v is Map ? v.values : [v])
+            for (final x in propBook['$n'.replaceFirst('drawn:', '')]?.credits ?? const <String>[]) x
+    };
     try {
       text = await writeUploadText(r.episode.title, r.script);
-      await File('$dir/$base - YouTube.txt').writeAsString(text.asText, flush: true);
+      await File('$dir/$base - YouTube.txt').writeAsString(
+          used.isEmpty ? text.asText : '${text.asText}\n\nDRAWING REFERENCES (add to the description)\n${used.join('\n')}', flush: true);
     } catch (e) {
       textNote = 'The YouTube text is not written yet: ${e is FormatException ? e.message : e}';
     }

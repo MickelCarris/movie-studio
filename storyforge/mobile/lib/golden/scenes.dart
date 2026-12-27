@@ -8,7 +8,8 @@ import 'bgs.dart';
 import 'cast.dart';
 import 'cx.dart';
 import 'episode.dart' show mouthShapes;
-import 'places4.dart' show shopCounter;
+import 'places4.dart' show shopCounter, softShadow;
+import 'real.dart';
 import 'props.dart';
 import 'pyrandom.dart';
 import 'scenes_more.dart';
@@ -104,6 +105,8 @@ Set<(String, bool)> placesFor(Shot s) {
       out.add(('square_eve', false));
     case 'establish' || 'walk':
       out.add(((s.ex['place'] as String?) ?? 'square', false));
+    case 'prop_move':
+      out.add(((s.ex['place'] as String?) ?? 'square', false));
     case 'prop_cu':
       out.add((bg ?? 'square', true));
     default:
@@ -116,7 +119,7 @@ Set<(String, bool)> placesFor(Shot s) {
 const sceneKinds = {
   ...moreSceneKinds,
   ...scenes5Kinds,
-  'cu', 'establish', 'walk', 'prop_cu', 'well_cu', 'village_night', 'forest_walk', 'forest_kneel', 'crow_land', 'stone_cu',
+  'cu', 'establish', 'walk', 'prop_cu', 'prop_move', 'well_cu', 'village_night', 'forest_walk', 'forest_kneel', 'crow_land', 'stone_cu',
   'seed_cu', 'lane_run', 'pot_cu', 'kitchen_stir', 'photo_cu', 'bury', 'window_open',
   'crow_sill', 'plant_kneel', 'soil_cu', 'square_tree', 'tree_sway', 'tree_cu', 'leaf_fall',
   'square_leaves', 'leaf_glasses', 'crow_wall', 'photo_up', 'photo_full', 'anklet_cu',
@@ -988,7 +991,7 @@ void paintScene(ui.Canvas cv, Planned s, double t, PlaceImages pl, [CastBook? ca
           if (held != null) {
             final (hx, hy) = handPos[1] ?? (x + 40, 560.0);
             final ph = math.min(h * 0.42, h * 0.8 / held.aspect);
-            drawProp(c, held, hx, hy + ph * 0.45, ph, t, shadow: false);
+            drawProp(c, held, hx, hy + ph * 0.45, ph, t, shadow: false, light: lightFor(place));
           }
         }
       }
@@ -996,8 +999,9 @@ void paintScene(ui.Canvas cv, Planned s, double t, PlaceImages pl, [CastBook? ca
       for (var i = 0; i < props.length; i++) {
         // drawings stand beside the people, about as tall as a child
         final px = i.isEven ? 230.0 + 60 * i : 1050.0 - 60 * i;
-        final ph = math.min(190.0, 700 / props[i].aspect);
-        drawProp(c, props[i], px, 662, ph, t);
+        final ph = props[i].heightBesideMalli();
+        drawProp(c, props[i], px, 662, ph, t, light: lightFor(place));
+        if (props[i].detailed) lampOnScene(c, props[i], px, 662, ph, lightFor(place));
       }
       if (place == 'shop') shopCounter(c); // people stand behind the counter
       for (var i = 0; i < n; i++) {
@@ -1015,7 +1019,80 @@ void paintScene(ui.Canvas cv, Planned s, double t, PlaceImages pl, [CastBook? ca
       final pd = propBook['${ex['prop']}'];
       if (pd != null) {
         final ph = math.min(440.0, 1000 / pd.aspect);
-        drawProp(c, pd, 640, 360 + ph / 2 + 40, ph, t);
+        drawProp(c, pd, 640, 360 + ph / 2 + 40, ph, t, light: lightFor(bg));
+      }
+    case 'prop_move':
+      // a drawing travels through the place the way the real thing does
+      final place = (ex['place'] as String?) ?? 'square';
+      final pd = propBook['${ex['prop']}'];
+      final light = lightFor(place);
+      final who = [
+        for (final n in (ex['who'] as List?) ?? const [])
+          if (cast?.byName('$n') case final ch? when ch.kind == 'person') ch
+      ];
+      final water = pd?.motion?.type == 'swim' && who.isEmpty; // a fish is seen where it lives
+      final ph = pd == null ? 100.0 : water ? math.min(230.0, 560 / pd.aspect) : pd.heightBesideMalli() * (pd.sizeM != null && pd.sizeM! < 0.5 ? 1.5 : 1.0);
+      final wide = ph * (pd?.aspect ?? 1);
+      final small = ph < 90;
+      final z = small ? 1.5 + 0.03 * p : 1.0 + 0.03 * p, vy = small ? 520.0 : 380.0;
+      final half = 640 / z;
+      final dirn = s.num_('dir', 1) >= 0 ? 1.0 : -1.0;
+      final mo = pd?.motion ?? const Motion('drive');
+      // how far it gets at its real speed; it always gets far enough to be seen
+      final stops = s.flag('stops');
+      final from = -half - wide * 0.5, to = stops ? (who.isEmpty ? 0.0 : -90 - wide * 0.45) : half + wide * 0.5;
+      final need = (to - from).abs();
+      final own = math.max(mo.speed * wide * d, need * (stops ? 1.0 : 0.75));
+      final going = math.min(own, need);
+      // speeds up, travels, and brakes smoothly when it stops
+      final q = stops ? 1 - math.pow(1 - (p / 0.78).clamp(0.0, 1.0), 2.2).toDouble() : p;
+      final gone = going * q;
+      final moving = !stops || p < 0.76;
+      if (water) {
+        paintUnderwater(cv, t);
+        final x = 640 + dirn * (from + going * q) , y = 400 + 40 * math.sin(p * 5) + ph / 2;
+        drawProp(Cx(cv), pd!, x, y, ph, t, flip: dirn < 0, travel: gone, moving: true, light: underwaterLight, shadow: false);
+        paintBubbles(cv, x + dirn * wide * 0.5, y - ph * 0.55, t);
+        return;
+      }
+      drawPlace(cv, pl.get(place, false), z, 640, vy);
+      final c = Cx(cv, _view(z, 640, vy));
+      if (place == 'village_night' || place == 'square_eve') _fog(c, t, a: 0.08, y: 600);
+      for (var i = 0; i < who.length; i++) {
+        final lk = who[i].look;
+        final h = lk.body == 'bala' ? 215.0 : lk.body == 'malli' ? 205.0 : 250.0;
+        final hx = 640 + dirn * (150 + 120.0 * i);
+        // their eyes follow it; something scary close by makes them step back and lift their arms
+        final itX = 640 + dirn * ((!stops && going < need ? -going / 2 : from) + gone);
+        final near = s.flag('scary') ? ease((1 - (itX + dirn * wide * 0.3 - hx).abs() / 330).clamp(0.0, 1.0)) : 0.0;
+        person(c, lk.body, hx + dirn * 34 * near, (small ? 632 : 652) - 10 * math.sin(near * pi), h,
+            t: t,
+            blink: near > 0.1 ? 0 : blinkAt(t, i + 1),
+            expr: s.flag('scary') ? 'surprised' : 'smile',
+            mouth: near * 0.5,
+            charLook: lk,
+            look: (((itX - hx) / 260).clamp(-0.9, 0.9), small ? 0.6 : 0.2),
+            arm: near > 0.02 ? {1: 0.25 + 1.5 * near, -1: 0.25 + 1.5 * near} : null);
+      }
+      if (pd != null) {
+        final start = !stops && going < need ? -going / 2 : from; // slow things are already in the picture
+        final x = 640 + dirn * (start + gone);
+        // coming down from the sky, or in the air, or on the ground
+        final down = s.flag('lands') ? 420 * math.pow(1 - (p / 0.75).clamp(0.0, 1.0), 2).toDouble() : 0.0;
+        final air = s.flag('lands') ? 0.0 : mo.type == 'fly' ? 190.0 : mo.type == 'swim' ? 60.0 : 0.0;
+        final gx = s.flag('lands') ? 640.0 - (who.isEmpty ? 0 : dirn * (90 + wide * 0.45)) : x;
+        final gy = small ? 694.0 : 676.0; // small things pass in front of people's feet
+        drawProp(c, pd, gx, gy - air - down, ph, t,
+            flip: dirn < 0, travel: gone, moving: moving, light: light, shadow: down < 30 && air == 0);
+        if (air + down > 0) softShadow(c, gx, gy, wide * 0.4, 9, 0.28 * (1 - (air + down) / 700));
+        if (pd.detailed) lampOnScene(c, pd, gx, gy - air - down, ph, light);
+        if (mo.type == 'drive' && moving) {
+          // a little dust behind the wheels
+          for (var i = 0; i < 6; i++) {
+            final a = (t * 1.6 + i / 6) % 1;
+            glow(c, gx - dirn * (wide * 0.42 + a * 80), gy - 6 - a * 22, 10 + 34 * a, const C3(0.75, 0.66, 0.52), 0.16 * (1 - a));
+          }
+        }
       }
     case 'walk':
       // A character walks (or runs, or the crow flies) across a place.

@@ -9,7 +9,7 @@ import 'dart:ui' as ui;
 import 'art.dart';
 import 'cx.dart';
 
-const creaturePlans = {'biped', 'bird', 'quad', 'blob'};
+const creaturePlans = {'biped', 'bird', 'quad', 'blob', 'snake', 'fish'};
 const creatureHeads = {'round', 'egg', 'wide'};
 const creatureEyes = {'round', 'cat', 'star', 'spiral', 'glow', 'button'};
 const creatureEars = {'none', 'cat', 'floppy', 'pointed', 'round'};
@@ -61,7 +61,7 @@ class CreatureLook {
     this.scarf,
   });
 
-  bool get flies => wings || plan == 'blob';
+  bool get flies => wings || plan == 'blob' || plan == 'fish';
 
   Map<String, Object> toJson() => {
         'plan': plan,
@@ -158,6 +158,8 @@ void _limb(Cx c, double x0, double y0, double x1, double y1, double w0, double w
     'bird' => (0, -50 - 14 * hs, 17 * hs),
     'quad' => (24, -48 - 11 * hs, 15 * hs),
     'blob' => (0, -58, 25 * math.sqrt(hs)),
+    'snake' => (9, -58 - 10 * hs, 13.5 * hs),
+    'fish' => (6, -46, 23 * math.sqrt(hs)),
     _ => (0, -60 - 15 * hs, 17 * hs),
   };
 }
@@ -188,16 +190,16 @@ void drawCreature(Cx c, CreatureLook k, double x, double y, double h,
     ox = x - hx * s * flip;
     oy = y - (0.76 - (1 - tall) * 0.22) * h - hy * s;
   }
-  final floatUp = k.plan == 'blob' ? 5 + 2.5 * math.sin(t * 2) : 0.0;
+  final floatUp = k.plan == 'blob' || k.plan == 'fish' ? 5 + 2.5 * math.sin(t * 2) : 0.0;
   final step = phase == null ? 0.0 : math.sin(phase * 2 * pi);
   final bob = phase == null ? math.sin(t * 2.2) * 0.5 : step.abs() * (run ? 3.5 : 1.8);
   final up = floatUp + bob;
   final tw = (turn * flip).clamp(-1.0, 1.0).toDouble() * flip;
 
   // hands and shoulders for the scene (things held, handed over)
-  final shoulderY = switch (k.plan) { 'bird' => -40.0, 'quad' => -34.0, 'blob' => -40.0, _ => -54.0 };
-  final shoulderX = switch (k.plan) { 'bird' => 19.0, 'quad' => 20.0, 'blob' => 20.0, _ => 12.0 };
-  final reach = switch (k.plan) { 'bird' => 20.0, 'quad' => 18.0, 'blob' => 15.0, _ => 25.0 };
+  final shoulderY = switch (k.plan) { 'bird' => -40.0, 'quad' => -34.0, 'blob' => -40.0, 'snake' => -44.0, 'fish' => -40.0, _ => -54.0 };
+  final shoulderX = switch (k.plan) { 'bird' => 19.0, 'quad' => 20.0, 'blob' => 20.0, 'snake' => 8.0, 'fish' => 20.0, _ => 12.0 };
+  final reach = switch (k.plan) { 'bird' => 20.0, 'quad' => 18.0, 'blob' => 15.0, 'snake' => 8.0, 'fish' => 14.0, _ => 25.0 };
   double ang(int side) {
     final a = arm?[side];
     if (a == null) return 0.28 + 0.05 * math.sin(t * 1.7 + side);
@@ -227,6 +229,10 @@ void drawCreature(Cx c, CreatureLook k, double x, double y, double h,
         _quad(c, k, t, up, phase, run);
       case 'blob':
         _blob(c, k, t, up, ang);
+      case 'snake':
+        _snake(c, k, t, up, phase);
+      case 'fish':
+        _fish(c, k, t, up);
       default:
         _biped(c, k, t, up, phase, run, ang, flap);
     }
@@ -434,6 +440,90 @@ void _quad(Cx c, CreatureLook k, double t, double up, double? phase, bool run) {
   leg(14, pi, k.body);
   _limb(c, 16, -40 - up, 23, -52 - up, 15, 12, k.body);
   _scarf(c, k, 20, -46 - up, 10, t);
+}
+
+/// A talking snake: the neck stands up in a slow S, the rest lies in curves on
+/// the ground; when it moves, the curves run back along the body.
+void _snake(Cx c, CreatureLook k, double t, double up, double? phase) {
+  final run = phase == null ? t * 0.35 : phase * 2 * pi;
+  final pts = <(double, double, double)>[]; // x, y, half width
+  for (var i = 0; i <= 44; i++) {
+    final u = i / 44; // 0 tail tip, 1 where the neck leaves the ground
+    final a = 5.0 * math.sin(u * 9.5 + run) * (0.5 + 0.5 * u);
+    pts.add((-62 + 66 * u, -6 + a, 1 + 5.6 * math.pow(u, 0.6)));
+  }
+  for (var i = 1; i <= 20; i++) {
+    final u = i / 20;
+    pts.add((4 + 9 * math.sin(u * 3.6) + 2.4 * u + math.sin(t * 1.3 + u * 2) * 1.6 * u, -6 - (52 + 6 * k.headSize) * u - up * u, 6.6 - 1.2 * u));
+  }
+  void body(double grow, C3 col, [double dx = 0]) {
+    for (var i = 1; i < pts.length; i++) {
+      final a = pts[i - 1], b = pts[i];
+      taper(c, a.$1 + dx, a.$2, b.$1 + dx, b.$2, a.$3 * 2 + grow, b.$3 * 2 + grow, col, out: 0);
+    }
+  }
+
+  body(1.8, _line(k.body));
+  body(0, k.body);
+  // light along the back, the pale belly up the front of the neck
+  for (var i = 1; i < pts.length; i++) {
+    final a = pts[i - 1], b = pts[i], neck = i > 45;
+    taper(c, a.$1 + (neck ? 1.6 : 0), a.$2 + (neck ? 0 : a.$3 * 0.45), b.$1 + (neck ? 1.6 : 0), b.$2 + (neck ? 0 : b.$3 * 0.45),
+        a.$3 * (neck ? 1.1 : 0.8), b.$3 * (neck ? 1.1 : 0.8), k.belly, out: 0);
+    if (i.isEven && i < 45 && i > 6) {
+      rgb(c, k.pattern == 'none' ? _dark(k.body, 0.62) : k.accent, 0.75);
+      ell(c, b.$1, b.$2 - b.$3 * 0.42, 1.25, b.$3 * 0.42);
+      c.fill();
+    }
+    if (neck && i.isEven) {
+      rgb(c, _dark(k.belly, 0.7), 0.6);
+      c.setLineWidth(0.6);
+      c.moveTo(b.$1 - 2.2, b.$2);
+      c.lineTo(b.$1 + 5, b.$2);
+      c.stroke();
+    }
+  }
+  _scarf(c, k, 11, -44 - up, 9, t);
+}
+
+/// A talking fish: the head and body are one, the tail and fins keep it afloat.
+void _fish(Cx c, CreatureLook k, double t, double up) {
+  final y = -46.0 - up, sw = math.sin(t * 5);
+  c.save();
+  c.translate(-22, y);
+  c.scale(0.8 + 0.2 * sw, 1); // the tail swings to us and away
+  c.moveTo(3, 0);
+  c.curveTo(-12, -6, -20, -22, -30, -24);
+  c.curveTo(-25, -10, -25, 10, -30, 24);
+  c.curveTo(-20, 22, -12, 6, 3, 0);
+  c.closePath();
+  fillStroke(c, k.accent, line: _line(k.body), lw: 0.9);
+  c.restore();
+  c.moveTo(-14, y - 17);
+  c.curveTo(-10, y - 36, 8, y - 38, 16, y - 20);
+  c.closePath();
+  fillStroke(c, k.accent, line: _line(k.body), lw: 0.9);
+  for (final (x, d) in [(-6.0, 1.0), (14.0, 0.8)]) {
+    c.save();
+    c.translate(x, y + 19);
+    c.rotate(0.35 * math.sin(t * 4 + x));
+    c.moveTo(-5 * d, 0);
+    c.curveTo(-9 * d, 10 * d, -4 * d, 16 * d, 3 * d, 15 * d);
+    c.curveTo(5 * d, 8 * d, 5 * d, 4 * d, 5 * d, 0);
+    c.closePath();
+    fillStroke(c, k.accent, line: _line(k.body), lw: 0.8);
+    c.restore();
+  }
+  _ball(c, -6, y, 25, 18, k.body);
+  rgb(c, _dark(k.body, 0.7), 0.5);
+  c.setLineWidth(0.7);
+  for (var r = -2; r <= 2; r++) {
+    for (var i = 0; i < 4; i++) {
+      c.newPath();
+      c.arc(-26 + i * 5.0 + (r.isOdd ? 2.5 : 0), y + r * 5.0, 2.8, -1.2, 1.2);
+      c.stroke();
+    }
+  }
 }
 
 void _blob(Cx c, CreatureLook k, double t, double up, double Function(int) ang) {

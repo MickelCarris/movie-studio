@@ -17,6 +17,7 @@ import 'episode.dart';
 import 'gestures.dart' show gestureBook;
 import 'props.dart' show propBook;
 import 'scenes.dart';
+import 'real.dart' show Motion;
 import 'scenes5.dart' show giveThings;
 
 class ScriptItem {
@@ -473,9 +474,30 @@ Shot _seeShot(String id, String text, String place, bool night, CastBook cast, L
   }
   // a drawing from the library (longest name first: "bullock cart" before "cart")
   final propNames = props.toList()..sort((a, b) => b.length.compareTo(a.length));
-  final prop = propNames.firstWhere((n) => RegExp('\\b${RegExp.escape(n)}', caseSensitive: false).hasMatch(text),
+  final plain = text.replaceAll('-', ' '); // "light post" and "light-post" are the same thing
+  final prop = propNames.firstWhere(
+      (n) => RegExp('\\b${RegExp.escape(n.replaceAll('-', ' '))}', caseSensitive: false).hasMatch(plain),
       orElse: () => '');
   if (prop.isNotEmpty) {
+    // it goes somewhere by itself: "a snake slithers across", "an auto stops near Bala"
+    final first = inOrder.isEmpty ? -1 : posIn(inOrder.first);
+    final at0 = plain.toLowerCase().indexOf(prop.toLowerCase().replaceAll('-', ' '));
+    final mo = propBook[prop]?.motion ?? const Motion('still');
+    final stops = _has(text, ['stops', 'stop', 'arrives', 'arrive', 'parks', 'comes to', 'reaches', 'pulls up', 'waits']);
+    final lands = _has(text, ['lands', 'land', 'comes down', 'descends']);
+    if ((first < 0 || at0 < first) && propBook[prop]?.isPlace != true &&
+        (lands || stops || _has(text, ['slither', 'slithers', 'crawls', 'crawl', 'swims', 'swim', 'drives', 'drive', 'goes', 'moves', 'comes',
+          'passes', 'runs', 'rolls', 'roll', 'hops', 'jumps', 'flies', 'fly', 'walks', 'speeds', 'races', 'rushes', 'floats', 'sails', 'crosses', 'enters', 'leaves']))) {
+      if (mo.type == 'drive') at(0, 'rumble', 0.35, d: stops ? 2.8 : 4.0);
+      if (mo.type == 'slither') at(0, 'rustle', 0.5, d: 4.0);
+      if (mo.type == 'swim') at(0.6, 'drip', 0.5);
+      if (mo.type == 'fly') at(0, 'whoosh', 0.4, d: 2.0);
+      return Shot(id, 'prop_move', dur: 4.2, ex: {
+        'prop': prop, 'place': place, if (person.isNotEmpty) 'who': inOrder.take(2).toList(),
+        if (stops) 'stops': 1, if (lands) 'lands': 1,
+        if (mo.type == 'slither' || _has(text, ['scared', 'afraid', 'shocked', 'towards', 'chases'])) 'scary': 1,
+      });
+    }
     if (person.isNotEmpty) {
       if (_has(text, ['holds', 'holding', 'hold', 'carries', 'carrying', 'lifts', 'shows', 'with a', 'with the', 'with his', 'with her'])) {
         return Shot(id, 'establish', dur: 3.2, ex: {'place': place, 'who': person.take(3).toList(), 'hold': {person.first: prop}});
@@ -682,6 +704,7 @@ String describeShot(Shot s) {
     'cu' => '${s.speaker} close-up · $place · ${s.ex['expr'] ?? ''}',
     'establish' => 'Wide shot · $place${whoText.isEmpty ? '' : ' · $whoText'}',
     'walk' => '$whoText ${s.ex['run'] != null ? 'runs' : 'walks'} · $place',
+    'prop_move' => '${s.ex['prop']} ${s.ex['stops'] != null ? 'arrives' : s.ex['lands'] != null ? 'lands' : 'moves'} · $place${whoText.isEmpty ? '' : ' · $whoText'}',
     'prop_cu' => '${s.ex['prop']} (from your drawings) · $place',
     _ => s.kind.replaceAll('_', ' '),
   };
