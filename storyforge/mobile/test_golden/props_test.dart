@@ -74,6 +74,38 @@ void main() {
     expect(propBook['bullock cart']!.parts.length, 16);
   });
 
+  test('a drawn place is used as a scene background', () async {
+    final j = jsonDecode(File('/tmp/live_village_school_classroom.json').existsSync()
+        ? File('/tmp/live_village_school_classroom.json').readAsStringSync()
+        : File('test/fixtures/classroom.json').readAsStringSync()) as Map;
+    j['name'] = 'school classroom';
+    j['parts'] = [...(j['parts'] as List), {'shape': 'polygon', 'points': [[60, 0], [100, 0], [100, 60]], 'color': '#fff8e0', 'opacity': 0.3}];
+    final p = PropDef.fromJson(j);
+    expect(p.isPlace, isTrue);
+    expect(p.parts.last.opacity, closeTo(0.3, 1e-9));
+    propBook['school classroom'] = p;
+    expect(placeFor('Morning. The school classroom.'), 'drawn:school classroom');
+    expect(placeKnown('Morning. The school classroom.'), isTrue);
+    const script = 'TITLE: S\nSCENE 1 - Morning. The school classroom.\n[Malli and Bala stand in the classroom]\nMalli: Who wrote this on the board?';
+    final ep = planEpisode(parseScript(script), CastBook(builtInCast())).episode;
+    expect(ep.shots.first.ex['place'], 'drawn:school classroom');
+    expect(ep.check(), isEmpty);
+    final f = FontLoader(subtitleFont)
+      ..addFont(Future.value(File('/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf').readAsBytesSync().buffer.asByteData()));
+    await f.load();
+    final voices = {for (final s in ep.shots) if (s.talks) s.id: Wav(Float64List(36000), 24000)};
+    final tl = planTimeline(ep.shots, voices);
+    final pl = await loadPlaces(Places(), ep.shots);
+    for (final s in tl.shots) {
+      final b = await renderFrame(tl, s.t0 + s.d * 0.5, pl, cast: ep.cast);
+      final c = Completer<ui.Image>();
+      ui.decodeImageFromPixels(Uint8List.fromList(b), 1280, 720, ui.PixelFormat.rgba8888, c.complete);
+      final img = await c.future;
+      File('/tmp/class_${s.id}.png').writeAsBytesSync((await img.toByteData(format: ui.ImageByteFormat.png))!.buffer.asUint8List());
+    }
+    propBook.remove('school classroom');
+  });
+
   test('Gemini busy (503): waits, tries again, then the lighter model', () async {
     final models = <String>[];
     final client = MockClient((r) async {

@@ -12,6 +12,7 @@
 //   Malli: A seed...
 import 'cast.dart';
 import 'episode.dart';
+import 'props.dart' show propBook;
 import 'scenes.dart';
 import 'scenes5.dart' show giveThings;
 
@@ -90,6 +91,12 @@ bool _isNight(String s) => _has(s, ['night', 'midnight', 'moon', 'dark', 'evenin
 String placeFor(String heading) {
   final h = heading;
   final night = _isNight(h);
+  // a place from the Drawings library, named in the heading (longest name first)
+  final drawn = propBook.values.where((p) => p.isPlace).map((p) => p.name).toList()
+    ..sort((a, b) => b.length.compareTo(a.length));
+  for (final n in drawn) {
+    if (h.toLowerCase().contains(n)) return 'drawn:$n';
+  }
   // the detailed places (Episode 4 on)
   if (_has(h, ['tree world', 'inside the tree', 'world inside', 'in the tree'])) return 'tree_world';
   if (_has(h, ['tree door', 'door in the tree', 'trunk door', 'door of the tree'])) return night ? 'tree_door_night' : 'tree_door';
@@ -113,7 +120,7 @@ String placeFor(String heading) {
 
 /// True when a scene heading names a place the app can draw (otherwise
 /// [placeFor] falls back on the village square or the village at night).
-bool placeKnown(String heading) => _has(heading, [
+bool placeKnown(String heading) => placeFor(heading).startsWith('drawn:') || _has(heading, [
       'tree world', 'inside the tree', 'world inside', 'in the tree', 'tree door', 'door in the tree', 'trunk door',
       'door of the tree', 'shop', 'store', 'stall', 'moneylender', 'kandasamy', "murugan's", 'murugan house',
       "headman's", 'headman house', 'office', "malli's house", "malli's home", 'outside the house', 'doorstep',

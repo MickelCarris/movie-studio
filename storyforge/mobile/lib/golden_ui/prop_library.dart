@@ -76,13 +76,15 @@ class PropLibrary {
 /// Asks Gemini (the free key in Settings) to draw [thing]. If the drawing has a
 /// mistake, Gemini is told what is wrong and asked once more.
 Future<PropDef> drawWithGemini(String thing,
-    {http.Client? client, String? key, String? model, Future<void> Function(Duration) wait = Future.delayed}) async {
+    {bool place = false,
+    http.Client? client, String? key, String? model, Future<void> Function(Duration) wait = Future.delayed}) async {
   final s = key == null ? await AppSettings.load() : null;
   final k = key ?? s!.firstGeminiKey;
   if (k.isEmpty) throw PropError('Add your Gemini key in Settings first (it is free).');
   final m = model ?? ((s?.geminiModel.trim().isEmpty ?? true) ? 'gemini-flash-latest' : s!.geminiModel.trim());
   final h = client ?? http.Client();
-  var prompt = propPrompt(thing);
+  String ask(String t) => place ? placePrompt(t) : propPrompt(t);
+  var prompt = ask(thing);
   var why = '';
   for (var attempt = 0; attempt < 2; attempt++) {
     http.Response? r;
@@ -140,14 +142,14 @@ Future<PropDef> drawWithGemini(String thing,
       try {
         final p = PropDef.fromJson(jsonDecode(text));
         // keep the name Karthik typed, so scripts find it
-        return PropDef(thing.trim().toLowerCase(), p.aspect, p.parts);
+        return PropDef(thing.trim().toLowerCase(), place ? 16 / 9 : p.aspect, p.parts, kind: place ? 'place' : 'thing');
       } on PropError catch (e) {
         why = e.message;
       } on FormatException catch (e) {
         why = 'the JSON is broken (${e.message})';
       }
     }
-    prompt = '${propPrompt(thing)}\n\nYour last answer had a mistake: $why. Answer again with correct JSON only.';
+    prompt = '${ask(thing)}\n\nYour last answer had a mistake: $why. Answer again with correct JSON only.';
   }
   throw PropError('Gemini\'s drawing had a mistake twice ($why). Try again or describe it differently.');
 }

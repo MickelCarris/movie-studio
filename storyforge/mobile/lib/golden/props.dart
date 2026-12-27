@@ -37,6 +37,7 @@ class PropPart {
   final C3 color;
   final bool shade;
   final String? move;
+  final double opacity; // 1 = solid; light beams, glass, mist are see-through
   PropPart(this.shape,
       {this.x = 0,
       this.y = 0,
@@ -47,7 +48,8 @@ class PropPart {
       this.points = const [],
       required this.color,
       this.shade = true,
-      this.move});
+      this.move,
+      this.opacity = 1});
 
   /// Centre of the part (spin and sway turn around it).
   (double, double) get centre {
@@ -69,6 +71,7 @@ class PropPart {
         'color': hexOf(color),
         if (!shade) 'shade': false,
         if (move != null) 'move': move,
+        if (opacity < 1) 'opacity': opacity,
       };
 }
 
@@ -76,10 +79,13 @@ class PropDef {
   final String name;
   final double aspect;
   final List<PropPart> parts;
-  PropDef(this.name, this.aspect, this.parts);
+  final String kind; // thing (an object) | place (a whole background)
+  PropDef(this.name, this.aspect, this.parts, {this.kind = 'thing'});
+
+  bool get isPlace => kind == 'place';
 
   Map<String, Object?> toJson() =>
-      {'name': name, 'aspect': aspect, 'parts': [for (final p in parts) p.toJson()]};
+      {'name': name, 'aspect': aspect, if (isPlace) 'kind': 'place', 'parts': [for (final p in parts) p.toJson()]};
 
   /// Reads and checks a drawing; anything the app can't paint safely is refused.
   factory PropDef.fromJson(Object? j) {
@@ -90,7 +96,8 @@ class PropDef {
     if (aspect < 0.2 || aspect > 5) throw PropError('aspect must be between 0.2 and 5.');
     final raw = j['parts'];
     if (raw is! List || raw.isEmpty) throw PropError('The drawing has no parts.');
-    if (raw.length > 120) throw PropError('Too many parts (${raw.length}, at most 120).');
+    final kind = j['kind'] == 'place' ? 'place' : 'thing';
+    if (raw.length > (kind == 'place' ? 200 : 120)) throw PropError('Too many parts (${raw.length}).');
     final parts = <PropPart>[];
     for (var i = 0; i < raw.length; i++) {
       final p = raw[i];
@@ -99,6 +106,7 @@ class PropDef {
       if (!propShapes.contains(shape)) throw PropError('Part ${i + 1}: unknown shape "$shape".');
       final color = parseHex(p['color'], i);
       final move = p['move']?.toString();
+      final op = _num(p['opacity'] ?? 1, 'opacity').clamp(0.05, 1.0).toDouble();
       if (move != null && move.isNotEmpty && !propMoves.contains(move)) {
         throw PropError('Part ${i + 1}: unknown move "$move".');
       }
@@ -123,7 +131,12 @@ class PropDef {
         }
         final width = _num(p['width'] ?? 2, 'width').clamp(0.3, 20.0).toDouble();
         parts.add(PropPart(shape,
-            points: out, color: color, width: width, shade: p['shade'] != false, move: move?.isEmpty == true ? null : move));
+            points: out,
+            color: color,
+            width: width,
+            shade: p['shade'] != false,
+            move: move?.isEmpty == true ? null : move,
+            opacity: op));
       } else {
         final w = coord('w'), h = coord('h');
         if (w <= 0 || h <= 0) throw PropError('Part ${i + 1}: w and h must be more than 0.');
@@ -135,10 +148,11 @@ class PropDef {
             round: _num(p['round'] ?? 0, 'round').clamp(0.0, 50.0).toDouble(),
             color: color,
             shade: p['shade'] != false,
-            move: move?.isEmpty == true ? null : move));
+            move: move?.isEmpty == true ? null : move,
+            opacity: op));
       }
     }
-    return PropDef(name, aspect, parts);
+    return PropDef(name, kind == 'place' ? 16 / 9 : aspect, parts, kind: kind);
   }
 }
 
@@ -165,11 +179,13 @@ C3 _mix(C3 a, C3 b, double t) => C3(a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t
 /// at time [t] (for its motion). [flip] mirrors it left-right.
 void drawProp(Cx c, PropDef p, double x, double groundY, double height, double t,
     {bool flip = false, bool shadow = true}) {
+  // places are big: a thin ink line, and none around the backdrop parts
+  final outline = p.isPlace ? 0.22 : 1.0;
   final u = height / 100; // one drawing unit in pixels (vertically)
   final wpx = height * p.aspect;
   final ux = wpx / 100; // horizontally
   if (shadow) softShadow(c, x, groundY, wpx * 0.55, height * 0.06, 0.35);
-  final lw = math.max(1.2, height * 0.012);
+  final lw = math.max(p.isPlace ? 0.8 : 1.2, height * 0.012 * outline);
   c.save();
   c.translate(x - (flip ? -wpx / 2 : wpx / 2), groundY - height);
   c.scale(flip ? -ux : ux, u);
@@ -194,6 +210,7 @@ void drawProp(Cx c, PropDef p, double x, double groundY, double height, double t
     if (part.move == 'glow') {
       glow(c, cx, cy, math.max(part.w, 12) * (1.2 + 0.15 * math.sin(t * 3)), part.color, 0.45);
     }
+    if (part.opacity < 1) c.pushOpacity(part.opacity);
     _shape(c, part);
     if (part.shape == 'line') {
       rgb(c, part.color);
@@ -208,13 +225,20 @@ void drawProp(Cx c, PropDef p, double x, double groundY, double height, double t
         ..stopRgb(0.55, part.color.r, part.color.g, part.color.b)
         ..stopRgb(1, (part.color * 0.62).r, (part.color * 0.62).g, (part.color * 0.62).b);
       c.setSource(g);
-      c.fillPreserve();
-      rgb(c, ink);
-      c.setLineWidth(lwU);
-      c.stroke();
+      final (bx0, by0, bx1, by1) = _bounds(part);
+      final backdrop = p.isPlace && (bx1 - bx0) * (by1 - by0) > 100 * 100 * 0.3;
+      if (backdrop) {
+        c.fill();
+      } else {
+        c.fillPreserve();
+        rgb(c, ink);
+        c.setLineWidth(lwU);
+        c.stroke();
+      }
     } else {
       fillStroke(c, part.color, lw: 0);
     }
+    if (part.opacity < 1) c.popOpacity();
     c.restore();
   }
   c.restore();
@@ -279,3 +303,19 @@ Rules:
 - Optional "shade": false for small flat details (stripes, spokes).
 - No text, no faces, no people.
 Answer with ONLY the JSON: {"name": "...", "aspect": 1.0, "parts": [ ... ]}''';
+
+/// The prompt that asks Gemini for a whole place (a background) called [place].
+String placePrompt(String place) => '''You draw backgrounds (places) for a 2D cartoon (an Indian village mystery story, warm colours, soft light) as JSON.
+Draw the place: "$place"
+Rules:
+- The picture is a 16:9 frame mapped to a 100 x 100 box, x to the right, y DOWN. Cover the WHOLE box, edge to edge.
+- Sky or ceiling at the top, walls or far scenery in the middle, the ground or floor from about y = 80 to y = 100.
+  People will stand on the ground at y = 90, in the middle (x 30 to 70): keep that area clear (no big objects there).
+- "aspect" must be 1.78.
+- Shapes: "rect" (x, y, w, h, optional "round"), "ellipse" (x, y, w, h), "polygon" (points: [[x,y], ...]), "line" (points, "width").
+- Every part has "color" as "#rrggbb". Draw back to front: the first part is the sky/back wall covering everything.
+- 40 to 150 parts: enough detail to recognise the place at once (windows, doors, shelves, trees, lamps, textures).
+- Optional "move": "sway" (leaves, cloth), "glow" (lamps, fire, magic), "spin" (fans, wheels), "bob".
+- Optional "shade": false for flat details. Optional "opacity" (0.1-0.5) for light beams, mist, glass.
+  No text, no people, no animals.
+Answer with ONLY the JSON: {"name": "...", "kind": "place", "aspect": 1.78, "parts": [ ... ]}''';

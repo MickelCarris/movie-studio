@@ -46,6 +46,12 @@ class _PropPainter extends CustomPainter {
     canvas.drawRect(Offset.zero & size, Paint()..color = const Color(0xFFF3E9D6));
     canvas.drawRect(Rect.fromLTWH(0, size.height * 0.86, size.width, size.height * 0.14),
         Paint()..color = const Color(0xFFD9C3A0));
+    if (p.isPlace) {
+      // a whole place fills the frame
+      final h = size.width / p.aspect;
+      drawProp(Cx(canvas), p, size.width / 2, (size.height + h) / 2, h, t, shadow: false);
+      return;
+    }
     final h = (size.height * 0.78).clamp(10.0, (size.width * 0.9) / p.aspect).toDouble();
     drawProp(Cx(canvas), p, size.width / 2, size.height * 0.9, h, t);
   }
@@ -66,6 +72,7 @@ class _DrawingsPageState extends State<DrawingsPage> {
   PropDef? _draft;
   String? _error;
   bool _busy = false;
+  bool _place = false; // drawing a whole place (background) instead of a thing
 
   @override
   void initState() {
@@ -87,7 +94,7 @@ class _DrawingsPageState extends State<DrawingsPage> {
       _draft = null;
     });
     try {
-      final p = await drawWithGemini(thing);
+      final p = await drawWithGemini(thing, place: _place);
       if (mounted) setState(() => _draft = p);
     } catch (e) {
       if (mounted) setState(() => _error = '$e');
@@ -106,7 +113,9 @@ class _DrawingsPageState extends State<DrawingsPage> {
     await _load();
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text('✅ "${p.name}" saved. Write [${p.name}] in a script to show it.')));
+          content: Text(p.isPlace
+              ? '✅ "${p.name}" saved. Write it in a SCENE line to use it: SCENE 1 - Day. ${p.name}.'
+              : '✅ "${p.name}" saved. Write [${p.name}] in a script to show it.')));
     }
   }
 
@@ -134,11 +143,21 @@ class _DrawingsPageState extends State<DrawingsPage> {
           const Text('Teach the app to draw something new your script needs. Gemini draws it '
               '(free key from Settings), you check it, and it is kept for good.'),
           const SizedBox(height: 12),
+          SegmentedButton<bool>(
+            segments: const [
+              ButtonSegment(value: false, label: Text('A thing'), icon: Icon(Icons.category_outlined)),
+              ButtonSegment(value: true, label: Text('A place'), icon: Icon(Icons.landscape_outlined)),
+            ],
+            selected: {_place},
+            onSelectionChanged: _busy ? null : (v) => setState(() => _place = v.first),
+          ),
+          const SizedBox(height: 8),
           TextField(
             controller: _what,
             enabled: !_busy,
             decoration: const InputDecoration(
-                labelText: 'What should it draw?', helperText: 'e.g. bullock cart, bicycle, clay pot, village well'),
+                labelText: 'What should it draw?',
+                helperText: 'Thing: bullock cart, bicycle, clay pot. Place: school classroom, temple pond, bus stop.'),
             onSubmitted: (_) => _draw(),
           ),
           const SizedBox(height: 8),
@@ -179,7 +198,7 @@ class _DrawingsPageState extends State<DrawingsPage> {
               child: ListTile(
                 leading: SizedBox(width: 90, child: PropPreview(p, height: 60)),
                 title: Text(p.name),
-                subtitle: Text('In a script: [${p.name}]'),
+                subtitle: Text(p.isPlace ? 'Place - in a script: SCENE 1 - Day. ${p.name}.' : 'In a script: [${p.name}]'),
                 onLongPress: () => _delete(p),
               ),
             ),

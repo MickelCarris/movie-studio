@@ -5,6 +5,7 @@ import 'dart:math' as math;
 
 import 'art.dart' show glow, leaf;
 import 'cx.dart';
+import 'props.dart' show drawProp, propBook;
 import 'pyrandom.dart';
 
 const places4 = ['murugan_room', 'shop', 'tree_world', 'malli_night', 'tree_door', 'tree_door_night'];
@@ -639,6 +640,9 @@ void paintPlace4(Cx c, String name) {
       }
       glow(c, 640, 60, 600, const C3(1, 0.85, 0.4), 0.3);
     default:
-      throw ArgumentError('Unknown place: $name');
+      // a place from the Drawings library (made by Gemini, approved by Karthik)
+      final d = name.startsWith('drawn:') ? propBook[name.substring(6)] : null;
+      if (d == null) throw ArgumentError('Unknown place: $name');
+      drawProp(c, d, 640, 720, 720, 0, shadow: false);
   }
 }

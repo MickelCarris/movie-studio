@@ -142,6 +142,11 @@ class Cx {
     cv.restore();
   }
 
+  /// Everything drawn until [popOpacity] is see-through ([a] = 0..1).
+  void pushOpacity(double a) =>
+      cv.saveLayer(null, ui.Paint()..color = ui.Color.fromRGBO(0, 0, 0, a.clamp(0.0, 1.0)));
+  void popOpacity() => cv.restore();
+
   void translate(double x, double y) => s.ctm = s.ctm.translate(x, y);
   void scale(double x, double y) => s.ctm = s.ctm.scale(x, y);
   void rotate(double r) => s.ctm = s.ctm.rotate(r);
