@@ -48,7 +48,7 @@ http.Response audio(List<double> x) => http.Response(
 List<String> linesOf(http.Request r) {
   final t = (((jsonDecode(r.body) as Map)['contents'] as List).first['parts'] as List).first['text'] as String;
   final ls = t.substring(t.indexOf(':\n') + 2).split('\n\n');
-  heardLines[ls.length] = ls;
+  heardLines[heardLines.length] = ls;
   return ls;
 }
 
@@ -87,20 +87,36 @@ Future<void> noWait(Duration d) async {}
 bool isHearBack(http.Request r) => r.url.path.contains('gemini-flash-lite-latest');
 
 /// A hear-back answer that heard every line right ([wrong]: lines heard as something else).
+/// Each clip is matched back to its line by its length (the fake voices are 0.06 s a letter).
 http.Response heardRight(http.Request r, {Set<int> wrong = const {}}) {
   final parts = ((jsonDecode(r.body) as Map)['contents'] as List).first['parts'] as List;
-  final n = parts.where((p) => (p as Map).containsKey('inlineData')).length;
-  final lines = heardLines[n] ?? List.filled(n, '');
-  final out = [for (var i = 0; i < n; i++) wrong.contains(i) ? 'முற்றிலும் வேறு' : lines[i]];
+  final clips = [for (final p in parts) if ((p as Map).containsKey('inlineData')) readWav(base64Decode(p['inlineData']['data'] as String))];
+  final all = heardLines.values.expand((l) => l).toSet().toList();
+  String lineFor(Wav w) {
+    var best = '';
+    var gap = 1e9;
+    for (final l in all) {
+      final letters = l.replaceAll(RegExp(r'\s'), '').length;
+      final d = (w.seconds - 0.12 - letters * 0.06).abs();
+      if (d < gap) {
+        gap = d;
+        best = l;
+      }
+    }
+    return best;
+  }
+  final out = [for (var i = 0; i < clips.length; i++) wrong.contains(i) ? 'முற்றிலும் வேறு' : lineFor(clips[i])];
   return http.Response.bytes(utf8.encode(jsonEncode({'candidates': [{'content': {'parts': [{'text': jsonEncode(out)}]}}]})), 200);
 }
+
+/// Every line sent so far, by batch size.
+final heardLines = <int, List<String>>{};
 
 /// A fake Gemini: voices from [f], hear-back answered as heard right.
 MockClient mock(Future<http.Response> Function(http.Request r) f) =>
     MockClient((r) async => isHearBack(r) ? heardRight(r) : await f(r));
 
-/// The lines last sent for each batch size (the fake hear-back repeats them).
-final heardLines = <int, List<String>>{};
+
 
 void main() {
   test('one request per character, split into lines, same model locked, cached', () async {
@@ -284,7 +300,8 @@ void main() {
         // the first character's second line comes back as other words
         final parts = ((jsonDecode(r.body) as Map)['contents'] as List).first['parts'] as List;
         final n = parts.where((p) => (p as Map).containsKey('inlineData')).length;
-        return heardRight(r, wrong: n > 1 && heard == 1 ? {1} : {});
+        // wrong in the batch AND when heard alone (heard == 2)
+        return heardRight(r, wrong: (n > 1 && heard == 1) ? {1} : (n == 1 && heard == 2 ? {0} : {}));
       }
       final ls = linesOf(r);
       if (voiceOf(r) == first.taVoice) asked.add(ls.length);
@@ -295,6 +312,28 @@ void main() {
     expect(asked.first, greaterThan(1));
     expect(asked.last, 1); // the wrong line, once more on its own
     expect(gm.notes.any((n) => n.contains('did not match the script')), isTrue);
+  });
+
+  test('hear-back: a line mixed up only in the batch is checked alone and kept', () async {
+    final ep = small();
+    final first = ep.cast.byName(ep.shots.first.speaker)!;
+    final asked = <int>[];
+    var heard = 0;
+    final client = MockClient((r) async {
+      if (isHearBack(r)) {
+        heard++;
+        final parts = ((jsonDecode(r.body) as Map)['contents'] as List).first['parts'] as List;
+        final n = parts.where((p) => (p as Map).containsKey('inlineData')).length;
+        return heardRight(r, wrong: n > 1 && heard == 1 ? {1} : {}); // alone it is heard right
+      }
+      final ls = linesOf(r);
+      if (voiceOf(r) == first.taVoice) asked.add(ls.length);
+      return audio(fakeBatch(ls));
+    });
+    final gm = GeminiVoiceMaker(client: client, cacheDir: Directory.systemTemp.createTempSync('gv'), key: 'k', wait: noWait, known: const {});
+    await gm.make(ep);
+    expect(asked.length, 1); // no voice request wasted
+    expect(gm.notes.where((n) => n.contains('did not match')), isEmpty);
   });
 
   test('text similarity', () {

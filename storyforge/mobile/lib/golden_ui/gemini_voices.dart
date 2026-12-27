@@ -425,7 +425,11 @@ class GeminiVoiceMaker {
     // a line whose words don't match the script is recorded again (once)
     final heard = await hearBack(segs, lines);
     for (var i = 0; i < segs.length; i++) {
-      final sim = heard[i];
+      var sim = heard[i];
+      if (sim != null && sim < 0.45 && !redone.contains(i)) {
+        // many clips in one request can get mixed up: listen to this one alone before recording again
+        sim = (await hearBack([segs[i]], [lines[i]])).first;
+      }
       if (sim != null && sim < 0.45 && !redone.contains(i)) {
         notes.add('$name line ${i + 1}: the words did not match the script (heard back ${(sim * 100).round()}%), recorded again');
         segs[i] = await _speak(lines[i], voice, style);
