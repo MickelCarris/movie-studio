@@ -835,6 +835,74 @@ class Sfx {
     return fade(norm(x, 0.22), 0.3, 1.0);
   }
 
+  /// Soft chord pads (the idea from ReelForge's music made by code): [mood]
+  /// 0 = warm (major, happy endings), 1 = sad (minor, slow), 2 = wonder (bright, magical).
+  Float64List pads(double d, [int mood = 0]) {
+    const prog = [
+      [[130.8, 261.6, 329.6, 392.0], [98.0, 246.9, 293.7, 392.0], [110.0, 220.0, 261.6, 329.6], [87.3, 220.0, 261.6, 349.2]],
+      [[110.0, 220.0, 261.6, 329.6], [87.3, 174.6, 220.0, 261.6], [130.8, 196.0, 261.6, 329.6], [98.0, 196.0, 246.9, 293.7]],
+      [[146.8, 293.7, 370.0, 440.0, 554.4], [123.5, 246.9, 293.7, 370.0, 493.9], [98.0, 293.7, 392.0, 493.9, 587.3], [110.0, 277.2, 329.6, 440.0, 554.4]],
+    ];
+    final chords = prog[mood.clamp(0, 2)];
+    final step = mood == 1 ? 5.0 : 4.0;
+    final n = _n(d);
+    final x = Float64List(n);
+    for (var k = 0; k * step < d; k++) {
+      final c = chords[k % chords.length];
+      final s0 = _n(k * step), len = math.min(_n(step + 1.5), n - s0);
+      for (var j = 0; j < c.length; j++) {
+        final f = c[j], amp = j == 0 ? 0.7 : 0.45;
+        for (var i = 0; i < len; i++) {
+          final t = i / sr;
+          final env = math.min(1.0, t / 0.9) * math.min(1.0, math.max(0.0, (step + 1.5 - t) / 1.5));
+          x[s0 + i] += (math.sin(_tau * f * t) + 0.35 * _saw(f, t, 0.003) + 0.35 * _saw(f, t, -0.003)) * amp * env;
+        }
+      }
+    }
+    final y = lp(x, mood == 2 ? 1800 : 1100);
+    if (mood == 2) {
+      // sparkling arpeggio on top
+      final top = chords.expand((c) => c.skip(1)).toList();
+      for (var k = 0; k * 0.25 < d; k++) {
+        final f = top[(k * 3) % top.length] * 2;
+        final b = Float64List(_n(0.9));
+        for (var i = 0; i < b.length; i++) {
+          final tt = i / sr;
+          b[i] = math.sin(_tau * f * tt) * math.exp(-tt * 5) * 0.25;
+        }
+        addAt(y, b, _n(k * 0.25));
+      }
+    }
+    return fade(norm(y, mood == 1 ? 0.28 : 0.3), 1.5, 1.8);
+  }
+
+  /// Bouncy comedy music: plucked bass on the beat, marimba notes in between.
+  Float64List pluck(double d, [double bpm = 104]) {
+    final x = Float64List(_n(d));
+    final beat = 60 / bpm;
+    const bass = [130.8, 196.0, 174.6, 196.0];
+    const mar = [523.3, 587.3, 659.3, 784.0, 880.0, 784.0, 659.3, 587.3];
+    for (var k = 0; k * beat < d; k++) {
+      final fb = bass[(k ~/ 2) % bass.length] / 2;
+      final b = Float64List(_n(0.4));
+      for (var i = 0; i < b.length; i++) {
+        final tt = i / sr;
+        b[i] = (math.sin(_tau * fb * tt) + 0.4 * math.sin(_tau * fb * 2 * tt)) * math.exp(-tt * 9);
+      }
+      addAt(x, b, _n(k * beat));
+      if (k % 2 == 1 || k % 4 == 2) {
+        final fm = mar[(k * 5) % mar.length];
+        final m = Float64List(_n(0.5));
+        for (var i = 0; i < m.length; i++) {
+          final tt = i / sr;
+          m[i] = (math.sin(_tau * fm * tt) + 0.25 * math.sin(_tau * fm * 4 * tt) * math.exp(-tt * 30)) * math.exp(-tt * 11) * 0.6;
+        }
+        addAt(x, m, _n(k * beat + beat / 2));
+      }
+    }
+    return fade(norm(x, 0.3), 0.4, 1.2);
+  }
+
   /// Makes effect [name] with duration [d] (seconds) and options [a].
   Float64List make(String name, double d, Map<String, num> a) {
     double g(String k, double def) => a[k]?.toDouble() ?? def;
@@ -897,6 +965,10 @@ class Sfx {
         return hit();
       case 'musicbox':
         return musicbox(d);
+      case 'pads':
+        return pads(d, g('mood', 0).round());
+      case 'pluck':
+        return pluck(d, g('bpm', 104));
       default:
         throw ArgumentError('Unknown sound "$name"');
     }
@@ -907,4 +979,5 @@ const soundNames = {
   'jingle', 'step', 'scrape', 'flap', 'hum', 'shimmer', 'drip', 'ripple_wash', 'crickets',
   'birds', 'wind', 'crackle', 'bubbles', 'click', 'thud', 'crunch', 'creak', 'chimes', 'rustle',
   'whoosh', 'sparkle', 'rumble', 'drone', 'cluster', 'glass', 'pulse', 'riser', 'hit', 'musicbox',
+  'pads', 'pluck',
 };

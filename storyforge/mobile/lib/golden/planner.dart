@@ -122,6 +122,28 @@ bool placeKnown(String heading) => _has(heading, [
       'grandma', 'well', 'square', 'golden tree', 'tree', 'temple', 'market', 'crowd', 'headman', 'village',
     ]);
 
+/// The mood of a scene, for its music: eerie | funny | sad | happy | magic.
+String sceneMood(String heading, List<String> lines, bool night) {
+  final all = '${heading.toLowerCase()} ${lines.join(' ').toLowerCase()}';
+  int count(List<String> ws) => ws.where((w) => all.contains(w)).length;
+  final score = {
+    'funny': count(['snack', 'murukku', 'who is', 'forgot', 'genius', 'debt', 'rupees', 'ladle', 'pays', 'paid', 'obviously', 'joke', 'laugh', 'silly', 'again?']),
+    'sad': count(['tear', 'cry', 'cries', 'miss you', 'forget', 'lost', 'alone', 'sorry', 'goodbye', 'never see']),
+    'happy': count(['jump for joy', 'celebrate', 'hug', 'happy', 'together', 'welcome back', 'remember', 'thank you', 'half for you']),
+    'magic': count(['glow', 'golden', 'magic', 'sparkle', 'tree world', 'inside the tree', 'lights', 'shimmer']),
+    'eerie': count(['shadow', 'dark', 'eye', 'whisper', 'trapped', 'nobody', 'strange', 'wrong', 'scream', 'afraid', 'frightened']) + (night ? 1 : 0),
+  };
+  var best = 'eerie';
+  var top = score['eerie']!;
+  for (final e in score.entries) {
+    if (e.value > top) {
+      best = e.key;
+      top = e.value;
+    }
+  }
+  return top == 0 ? 'eerie' : best;
+}
+
 /// Words the English voices can't say well (they belong in the Tamil version).
 const notEnglish = ['ayyo', 'anna', 'akka', 'paati', 'thatha', 'appa', 'amma', 'macha', 'machan', 'crore', 'lakh', 'aiyo', 'enna', 'seri'];
 
@@ -273,8 +295,21 @@ PlanResult planEpisode(ParsedScript script, CastBook cast, {Set<String> props = 
         sound.add(_amb(a, b, 'crickets', 0.8));
         sound.add(_amb(a, b, 'wind', 0.5, {'amt': 0.06}));
     }
-    // Eerie score under the scene: darker at night, a music box in homes.
-    final layers = <Map<String, Object>>[
+    // Music under the scene follows its mood: eerie (the channel's sound),
+    // funny, sad, happy or magical.
+    final mood = sceneMood(sc.heading, [for (final it in sc.items) it.text], night);
+    final layers = mood != 'eerie'
+        ? <Map<String, Object>>[
+            if (mood == 'funny') {'fx': 'pluck', 'g': 0.45, 'args': <String, num>{'bpm': 104}},
+            if (mood == 'sad') {'fx': 'pads', 'g': 0.5, 'args': <String, num>{'mood': 1}},
+            if (mood == 'happy') {'fx': 'pads', 'g': 0.45, 'args': <String, num>{'mood': 0}},
+            if (mood == 'magic') ...[
+              {'fx': 'pads', 'g': 0.45, 'args': <String, num>{'mood': 2}},
+              {'fx': 'glass', 'g': 0.35, 'args': <String, num>{}},
+            ],
+            if (si == script.scenes.length - 1) {'fx': 'pulse', 'g': 0.5, 'args': <String, num>{'bpm': 72}},
+          ]
+        : <Map<String, Object>>[
       if (place == 'kitchen' || place == 'kitchen_day')
         {'fx': 'musicbox', 'g': 0.7, 'args': <String, num>{}}
       else
