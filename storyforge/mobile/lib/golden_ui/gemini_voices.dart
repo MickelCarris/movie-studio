@@ -263,6 +263,23 @@ Wav stretchSpeech(Wav w, double factor) {
   return Wav(out, w.rate);
 }
 
+/// How alike two lines are (0-1), letter by letter, ignoring spaces and punctuation.
+double textSimilarity(String a, String b) {
+  String clean(String s) => s.replaceAll(RegExp(r'[\s\p{P}]', unicode: true), '');
+  final x = clean(a).runes.toList(), y = clean(b).runes.toList();
+  if (x.isEmpty && y.isEmpty) return 1;
+  if (x.isEmpty || y.isEmpty) return 0;
+  var prev = List<int>.generate(y.length + 1, (j) => j);
+  for (var i = 1; i <= x.length; i++) {
+    final cur = List<int>.filled(y.length + 1, 0)..[0] = i;
+    for (var j = 1; j <= y.length; j++) {
+      cur[j] = math.min(math.min(cur[j - 1] + 1, prev[j] + 1), prev[j - 1] + (x[i - 1] == y[j - 1] ? 0 : 1));
+    }
+    prev = cur;
+  }
+  return 1 - prev[y.length] / math.max(x.length, y.length);
+}
+
 /// Each character's voice in their first episode, measured from the finished
 /// Tamil episodes (median pitch in Hz, letters per second; 0 = not measured).
 /// Episode 1: Narrator, Malli, Bala, Grandma, Murugan, Kaakai, Tree.
@@ -396,13 +413,83 @@ class GeminiVoiceMaker {
       if (segs == null) throw _Blocked('Gemini did not leave pauses between the lines twice');
     }
     final r = lengthRatios(segs, lines);
+    final redone = <int>{};
     for (var i = 0; i < segs.length; i++) {
       if (!lineLooksRight(r[i])) {
         notes.add('$name line ${i + 1}: length looked wrong (${r[i].toStringAsFixed(2)}), recorded again on its own');
         segs[i] = await _speak(lines[i], voice, style);
+        redone.add(i);
+      }
+    }
+    // hear-back: Gemini listens to every line and writes down what it hears;
+    // a line whose words don't match the script is recorded again (once)
+    final heard = await hearBack(segs, lines);
+    for (var i = 0; i < segs.length; i++) {
+      final sim = heard[i];
+      if (sim != null && sim < 0.45 && !redone.contains(i)) {
+        notes.add('$name line ${i + 1}: the words did not match the script (heard back ${(sim * 100).round()}%), recorded again');
+        segs[i] = await _speak(lines[i], voice, style);
       }
     }
     return segs;
+  }
+
+  /// [hearBack] outside [make] (tests): uses the first key.
+  Future<List<double?>> testHearBack(List<Wav> segs, List<String> lines) {
+    _keys = splitKeys(key);
+    return hearBack(segs, lines);
+  }
+
+  /// Model that listens back to the lines (a text model: its free limit is separate from the voices').
+  String hearModel = 'gemini-flash-lite-latest';
+
+  /// How well each line matches its script (0-1), heard back by Gemini in one
+  /// request; null for a line when the check could not be done (the line is kept).
+  Future<List<double?>> hearBack(List<Wav> segs, List<String> lines) async {
+    final none = List<double?>.filled(segs.length, null);
+    if (segs.length != lines.length || segs.isEmpty) return none;
+    final parts = <Map<String, Object>>[
+      {
+        'text': 'You will hear ${segs.length} short Tamil audio clips, in order. Write down exactly what is said in each, '
+            'in Tamil script. Answer with ONLY a JSON list of ${segs.length} strings.'
+      },
+      for (var i = 0; i < segs.length; i++) ...[
+        {'text': 'Clip ${i + 1}:'},
+        {
+          'inlineData': {'mimeType': 'audio/wav', 'data': base64Encode(wavBytes(segs[i].data, segs[i].rate))}
+        },
+      ],
+    ];
+    try {
+      final r = await _http
+          .post(Uri.parse('https://generativelanguage.googleapis.com/v1beta/models/$hearModel:generateContent'),
+              headers: {'Content-Type': 'application/json', 'x-goog-api-key': _keys[_k]},
+              body: jsonEncode({
+                'contents': [
+                  {'role': 'user', 'parts': parts}
+                ],
+                'generationConfig': {'responseMimeType': 'application/json', 'temperature': 0},
+              }))
+          .timeout(const Duration(minutes: 4));
+      if (r.statusCode != 200) {
+        notes.add('Hear-back check skipped (HTTP ${r.statusCode}); the lines were checked by length only');
+        return none;
+      }
+      final d = jsonDecode(utf8.decode(r.bodyBytes)) as Map;
+      final text = (((((d['candidates'] as List?)?.firstOrNull as Map?)?['content'] as Map?)?['parts'] as List?) ?? const [])
+          .map((p) => (p as Map)['text'] ?? '')
+          .join();
+      final i = text.indexOf('['), j = text.lastIndexOf(']');
+      final got = (jsonDecode(text.substring(i, j + 1)) as List).map((e) => '$e').toList();
+      if (got.length != lines.length) {
+        notes.add('Hear-back check skipped (it heard ${got.length} clips, not ${lines.length})');
+        return none;
+      }
+      return [for (var k = 0; k < lines.length; k++) textSimilarity(lines[k], got[k])];
+    } catch (e) {
+      notes.add('Hear-back check skipped ($e); the lines were checked by length only');
+      return none;
+    }
   }
 
   /// Compares a character's voice with their first appearance (kept on the

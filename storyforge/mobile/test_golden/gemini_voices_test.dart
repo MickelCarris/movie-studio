@@ -47,7 +47,9 @@ http.Response audio(List<double> x) => http.Response(
 
 List<String> linesOf(http.Request r) {
   final t = (((jsonDecode(r.body) as Map)['contents'] as List).first['parts'] as List).first['text'] as String;
-  return t.substring(t.indexOf(':\n') + 2).split('\n\n');
+  final ls = t.substring(t.indexOf(':\n') + 2).split('\n\n');
+  heardLines[ls.length] = ls;
+  return ls;
 }
 
 String voiceOf(http.Request r) =>
@@ -81,12 +83,31 @@ Episode small({int take = 8}) {
 
 Future<void> noWait(Duration d) async {}
 
+/// True for a hear-back request (it sends audio clips to a text model).
+bool isHearBack(http.Request r) => r.url.path.contains('gemini-flash-lite-latest');
+
+/// A hear-back answer that heard every line right ([wrong]: lines heard as something else).
+http.Response heardRight(http.Request r, {Set<int> wrong = const {}}) {
+  final parts = ((jsonDecode(r.body) as Map)['contents'] as List).first['parts'] as List;
+  final n = parts.where((p) => (p as Map).containsKey('inlineData')).length;
+  final lines = heardLines[n] ?? List.filled(n, '');
+  final out = [for (var i = 0; i < n; i++) wrong.contains(i) ? 'முற்றிலும் வேறு' : lines[i]];
+  return http.Response.bytes(utf8.encode(jsonEncode({'candidates': [{'content': {'parts': [{'text': jsonEncode(out)}]}}]})), 200);
+}
+
+/// A fake Gemini: voices from [f], hear-back answered as heard right.
+MockClient mock(Future<http.Response> Function(http.Request r) f) =>
+    MockClient((r) async => isHearBack(r) ? heardRight(r) : await f(r));
+
+/// The lines last sent for each batch size (the fake hear-back repeats them).
+final heardLines = <int, List<String>>{};
+
 void main() {
   test('one request per character, split into lines, same model locked, cached', () async {
     final ep = small();
     final speakers = {for (final s in ep.shots) ep.cast.byName(s.speaker)!.name};
     final calls = <String>[];
-    final client = MockClient((r) async {
+    final client = mock((r) async {
       calls.add(r.url.pathSegments.last.split(':').first);
       expect(r.headers['x-goog-api-key'], 'k');
       return audio(fakeBatch(linesOf(r)));
@@ -114,7 +135,7 @@ void main() {
     final blocked = ep.cast.byName(ep.shots.first.speaker)!.taVoice;
     final calls = <String>[];
     var block = true;
-    final client = MockClient((r) async {
+    final client = mock((r) async {
       final v = voiceOf(r);
       calls.add(v);
       if (v == blocked && block) {
@@ -142,7 +163,7 @@ void main() {
     final keys = <String>[];
     var minute = true;
     final waits = <Duration>[];
-    final client = MockClient((r) async {
+    final client = mock((r) async {
       final k = r.headers['x-goog-api-key']!;
       keys.add(k);
       if (k == 'k1') return http.Response('{"error":{"message":"Quota exceeded: requests per day"}}', 429);
@@ -167,7 +188,7 @@ void main() {
   test('every key at its daily limit: stops at once and says so', () async {
     final ep = small(take: 3);
     var n = 0;
-    final client = MockClient((r) async {
+    final client = mock((r) async {
       n++;
       return http.Response('{"error":{"message":"Quota exceeded: requests per day"}}', 429);
     });
@@ -182,7 +203,7 @@ void main() {
     final mine = [for (final s in ep.shots) if (ep.cast.byName(s.speaker)!.name == first.name) s];
     expect(mine.length, greaterThan(1));
     final asked = <int>[];
-    final client = MockClient((r) async {
+    final client = mock((r) async {
       final ls = linesOf(r);
       if (voiceOf(r) == first.taVoice) asked.add(ls.length);
       // the first batch of this character says line 2 far too fast
@@ -200,7 +221,7 @@ void main() {
   test('a voice that differs from the first appearance is reported', () async {
     final ep = small();
     var hz = 220.0;
-    final client = MockClient((r) async => audio(fakeBatch(linesOf(r), hz: hz)));
+    final client = mock((r) async => audio(fakeBatch(linesOf(r), hz: hz)));
     final dir = Directory.systemTemp.createTempSync('gv');
     await GeminiVoiceMaker(client: client, cacheDir: dir, key: 'k', wait: noWait, known: const {}).make(ep);
     // a new episode (different lines), the voices come back higher
@@ -216,7 +237,7 @@ void main() {
   test('a character who speaks faster than in their first episode is slowed back', () async {
     final ep = small();
     var speed = 1.0;
-    final client = MockClient((r) async {
+    final client = mock((r) async {
       final ls = linesOf(r);
       // the same lines said faster: tones shorter by [speed]
       final x = fakeBatch(ls);
@@ -241,7 +262,7 @@ void main() {
 
   test('Episode 1 characters are compared with their Episode 1 voice from the start', () async {
     final ep = small();
-    final client = MockClient((r) async => audio(fakeBatch(linesOf(r), hz: 150)));
+    final client = mock((r) async => audio(fakeBatch(linesOf(r), hz: 150)));
     final gm = GeminiVoiceMaker(client: client, cacheDir: Directory.systemTemp.createTempSync('gv'), key: 'k', wait: noWait);
     final v = await gm.make(ep);
     // the fake voices are far faster and lower than Episode 1: reported and slowed (at most 1.5x)
@@ -250,6 +271,36 @@ void main() {
     final s = ep.shots.first;
     final letters = s.line!.replaceAll(RegExp(r'\s'), '').length;
     expect(v[s.id]!.seconds, closeTo((letters * 0.06 + 0.12) * 1.5, 0.15));
+  });
+
+  test('hear-back: a line whose words are wrong is recorded again', () async {
+    final ep = small();
+    final first = ep.cast.byName(ep.shots.first.speaker)!;
+    final asked = <int>[];
+    var heard = 0;
+    final client = MockClient((r) async {
+      if (isHearBack(r)) {
+        heard++;
+        // the first character's second line comes back as other words
+        final parts = ((jsonDecode(r.body) as Map)['contents'] as List).first['parts'] as List;
+        final n = parts.where((p) => (p as Map).containsKey('inlineData')).length;
+        return heardRight(r, wrong: n > 1 && heard == 1 ? {1} : {});
+      }
+      final ls = linesOf(r);
+      if (voiceOf(r) == first.taVoice) asked.add(ls.length);
+      return audio(fakeBatch(ls));
+    });
+    final gm = GeminiVoiceMaker(client: client, cacheDir: Directory.systemTemp.createTempSync('gv'), key: 'k', wait: noWait, known: const {});
+    await gm.make(ep);
+    expect(asked.first, greaterThan(1));
+    expect(asked.last, 1); // the wrong line, once more on its own
+    expect(gm.notes.any((n) => n.contains('did not match the script')), isTrue);
+  });
+
+  test('text similarity', () {
+    expect(textSimilarity('மல்லி எங்கே?', 'மல்லி எங்கே'), 1.0);
+    expect(textSimilarity('abcd', 'abxd'), 0.75);
+    expect(textSimilarity('abc', ''), 0);
   });
 
   test('stretching speech keeps the pitch', () {
