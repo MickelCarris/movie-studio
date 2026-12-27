@@ -44,6 +44,8 @@ double _e(double x) => ease(x.clamp(0.0, 1.0));
 
 /// A bent arm drawn by the scene (salute, hands on hips): shoulder → elbow → hand.
 void bentArm(Cx c, CharLook lk, int side, (double, double) elbow, (double, double) handAt, double u) {
+  // wings, paws and spirits have no bending arm: they keep their own pose
+  if (lk.creature != null && lk.creature!.plan != 'biped') return;
   final (sx, sy) = shoulderPos[side] ?? (0.0, 0.0);
   taper(c, sx, sy, elbow.$1, elbow.$2, 6.0 * u, 5 * u, lk.skin);
   taper(c, elbow.$1, elbow.$2, handAt.$1, handAt.$2, 5 * u, 4 * u, lk.skin);

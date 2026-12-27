@@ -2,6 +2,7 @@
 // episode (same face, same voice, every time). The Episode 1 characters are
 // built in with their approved looks and voices.
 import 'art.dart';
+import 'creature.dart';
 import 'cx.dart';
 
 /// Kokoro English voices (name -> description shown in the app).
@@ -78,9 +79,11 @@ Map<String, Object> lookToJson(CharLook l) => {
       'flower': l.flower,
       'earrings': l.earrings,
       'dimples': l.dimples,
+      if (l.creature != null) 'creature': l.creature!.toJson(),
     };
 
 CharLook lookFromJson(Map j) {
+  if (j['creature'] is Map) return CharLook.ofCreature(CreatureLook.fromJson(j['creature'] as Map));
   final base = CharLook.preset((j['body'] as String?) ?? 'malli');
   C3 c(String k, C3 d) => j[k] is String ? c3Of(j[k] as String) : d;
   final side = j['side'];
@@ -129,6 +132,7 @@ CharLook recolour(CharLook b,
     bool? flower,
     bool? earrings,
     bool? dimples}) {
+  if (b.creature != null) return b;
   final nt = top ?? b.top, nb = bottom ?? b.bottom;
   final changedClothes = top != null || bottom != null;
   final sk = skin ?? b.skin;

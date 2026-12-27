@@ -12,6 +12,7 @@ import 'dart:ui' as ui;
 import 'art.dart';
 import 'bgs.dart' show drawPlace;
 import 'cast.dart';
+import 'creature.dart';
 import 'cx.dart';
 import 'places4.dart' show shopCounter, softShadow;
 import 'gestures.dart';
@@ -131,9 +132,11 @@ bool paint5(ui.Canvas cv, Planned s, double t, PlaceImages pl, CastBook? cast) {
     case 'faint_any':
       final name = (ex['who'] as String?) ?? 'Murugan';
       final lk = cast?.byName(name)?.look ?? CharLook.murugan;
-      drawPlace(cv, pl.get(place, false), 1.55, 600, 530);
-      final c = Cx(cv, _v(1.55, 600, 530));
-      final gy = 660.0, h = _height(lk);
+      final z = shop ? 1.15 : 1.55, cy = shop ? 400.0 : 530.0;
+      drawPlace(cv, pl.get(place, false), z, 600, cy);
+      final c = Cx(cv, _v(z, 600, cy));
+      // nearer behind the shop counter, so the fall can be seen
+      final gy = shop ? 700.0 : 660.0, h = _height(lk) * (shop ? 1.6 : 1.0);
       final f = _e((t - 0.9) / 0.7);
       softShadow(c, 640 - 60 * f, gy + 2, 55 + 60 * f, 10, 0.35);
       c.save();
@@ -163,9 +166,14 @@ bool paint5(ui.Canvas cv, Planned s, double t, PlaceImages pl, CastBook? cast) {
       c.arc(bx, by, r * 0.96, 0, 2 * math.pi);
       c.clip();
       // inside the bubble: the person, head and shoulders, laughing
-      person(c, lk.body, bx, by + 300, 380,
-          charLook: lk, t: t, mouth: 0.45 + 0.35 * math.sin(t * 9).abs(), blink: blinkAt(t, 3),
-          expr: 'smile', look: (0, 0));
+      if (lk.creature != null) {
+        drawCreature(c, lk.creature!, bx, by + 300, 380,
+            t: t, mouth: 0.45 + 0.35 * math.sin(t * 9).abs(), blink: blinkAt(t, 3), bust: true);
+      } else {
+        person(c, lk.body, bx, by + 300, 380,
+            charLook: lk, t: t, mouth: 0.45 + 0.35 * math.sin(t * 9).abs(), blink: blinkAt(t, 3),
+            expr: 'smile', look: (0, 0));
+      }
       c.restore();
       memoryBubble(c, bx, by, r, '', t);
       return true;

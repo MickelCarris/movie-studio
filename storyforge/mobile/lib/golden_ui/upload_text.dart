@@ -16,12 +16,21 @@ class UploadText {
   final List<String> titlesTa;
   final String descriptionTa;
   final String shortTitle;
-  UploadText(this.titles, this.description, this.tags, this.titlesTa, this.descriptionTa, this.shortTitle);
+  final String thumbWords, thumbWordsTa; // up to 3 big words for the thumbnail
+  UploadText(this.titles, this.description, this.tags, this.titlesTa, this.descriptionTa, this.shortTitle,
+      {this.thumbWords = '', this.thumbWordsTa = ''});
+
+  /// Everything as one text file, ready to copy into YouTube.
+  String get asText => [
+        'TITLES', ...titles, '', 'DESCRIPTION', description, '', 'TAGS', tags.join(', '), '', //
+        'தலைப்புகள்', ...titlesTa, '', 'விளக்கம்', descriptionTa, '', 'SHORT TITLE', shortTitle,
+      ].join('\n');
 
   factory UploadText.fromJson(Map j) {
     List<String> list(Object? v) => [for (final x in (v as List? ?? const [])) '$x'.trim()].where((x) => x.isNotEmpty).toList();
     final t = UploadText(list(j['titles']), '${j['description'] ?? ''}'.trim(), list(j['tags']), list(j['titles_ta']),
-        '${j['description_ta'] ?? ''}'.trim(), '${j['short_title'] ?? ''}'.trim());
+        '${j['description_ta'] ?? ''}'.trim(), '${j['short_title'] ?? ''}'.trim(),
+        thumbWords: '${j['thumbnail'] ?? ''}'.trim(), thumbWordsTa: '${j['thumbnail_ta'] ?? ''}'.trim());
     if (t.titles.isEmpty || t.description.isEmpty) throw const FormatException('titles or description missing');
     return t;
   }
@@ -39,7 +48,8 @@ Write:
 - "titles_ta": 3 Tamil titles (spoken Tamil, Tamil script).
 - "description_ta": the description in natural spoken Tamil.
 - "short_title": a title for the Short, under 50 characters, ending with a question.
-Answer with ONLY JSON: {"titles": [...], "description": "...", "tags": [...], "titles_ta": [...], "description_ta": "...", "short_title": "..."}''';
+- "thumbnail": 1 to 3 short, strange English words for the thumbnail; "thumbnail_ta": the same idea in Tamil script, 1 to 3 words.
+Answer with ONLY JSON: {"titles": [...], "description": "...", "tags": [...], "titles_ta": [...], "description_ta": "...", "short_title": "...", "thumbnail": "...", "thumbnail_ta": "..."}''';
 
 Future<UploadText> writeUploadText(String title, String script,
     {http.Client? client, String? key, String? model, Future<void> Function(Duration) wait = Future.delayed}) async {

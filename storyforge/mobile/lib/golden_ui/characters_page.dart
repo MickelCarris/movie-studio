@@ -10,6 +10,7 @@ import 'package:path_provider/path_provider.dart';
 import '../golden/ep4.dart' show ep4Characters;
 import '../golden/art.dart';
 import '../golden/cast.dart';
+import '../golden/creature.dart';
 import '../golden/cx.dart';
 
 class CastStore {
@@ -61,7 +62,9 @@ class PortraitPainter extends CustomPainter {
     canvas.clipRect(Offset.zero & size);
     final k = size.width / 300;
     final c = Cx(canvas, Aff.identity.scale(k, k));
-    if (ch.kind == 'crow') {
+    if (ch.look.creature != null && ch.kind == 'person') {
+      drawCreature(c, ch.look.creature!, 150, 500, 440, bust: true);
+    } else if (ch.kind == 'crow') {
       crow(c, 130, 270, 240, 0);
     } else if (ch.kind == 'voice') {
       glow(c, 150, 150, 120, const C3(1, 0.8, 0.3), 0.7);
@@ -301,7 +304,7 @@ class _CharacterEditorState extends State<CharacterEditor> {
 
   @override
   Widget build(BuildContext context) {
-    final isPerson = ch.kind == 'person';
+    final isPerson = ch.kind == 'person' && ch.look.creature == null;
     return Scaffold(
       appBar: AppBar(
         title: Text(widget.original == null ? 'New character' : ch.name),
@@ -355,6 +358,11 @@ class _CharacterEditorState extends State<CharacterEditor> {
                 onSelected: (_) => setState(() => ch.kind = 'voice')),
           ]),
         ],
+        if (ch.kind == 'person' && ch.look.creature != null)
+          const Padding(
+            padding: EdgeInsets.only(top: 8),
+            child: Text('An alien, bird, animal or spirit made from your script. To make it again, delete it here and open the episode.'),
+          ),
         if (isPerson && !_locked) ...[
           _swatches('Skin', _skins, ch.look.skin, (c) => ch.look = recolour(ch.look, skin: c)),
           _swatches('Hair', _hairs, ch.look.hair, (c) => ch.look = recolour(ch.look, hair: c)),

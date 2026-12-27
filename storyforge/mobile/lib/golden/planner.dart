@@ -35,12 +35,14 @@ class ParsedScript {
   final String title;
   final List<ScriptScene> scenes;
   final List<String> problems;
-  ParsedScript(this.title, this.scenes, this.problems);
+  final Map<String, String> characters; // from the CHARACTERS list: name -> how they look
+  ParsedScript(this.title, this.scenes, this.problems, [this.characters = const {}]);
 }
 
 ParsedScript parseScript(String text, {String title = 'New episode'}) {
   final scenes = <ScriptScene>[];
   final problems = <String>[];
+  final characters = <String, String>{};
   var inCharacters = false;
   for (var raw in text.split('\n')) {
     final line = raw.trim().replaceAll(RegExp(r'^\*+|\*+$'), '').trim();
@@ -59,7 +61,19 @@ ParsedScript parseScript(String text, {String title = 'New episode'}) {
       scenes.add(ScriptScene(sm.group(2)!.trim()));
       continue;
     }
-    if (inCharacters && line.startsWith('-')) continue;
+    if (inCharacters) {
+      // "- Ravi - male, human - 12-year-old boy...", "Ravi: a boy", "Ravi (a boy)"
+      final cm = RegExp(r"^[-•*]?\s*([A-Za-z][A-Za-z0-9 .'’]{0,30}?)\s*(?:\s[-–—]\s*|:\s*|\((?=.*\)$))(.+?)\)?$").firstMatch(line);
+      if (cm != null && (line.startsWith('-') || scenes.isEmpty)) {
+        characters[cm.group(1)!.trim().replaceAll('’', "'")] = cm.group(2)!.trim();
+        continue;
+      }
+      if (line.startsWith('-')) {
+        final only = line.replaceFirst(RegExp(r'^-\s*'), '').trim();
+        if (only.isNotEmpty && only.length <= 30) characters[only] = '';
+        continue;
+      }
+    }
     if (line.startsWith('[') || line.startsWith('(')) {
       inCharacters = false;
       final t = line.replaceAll(RegExp(r'^[\[(]+|[\])]+$'), '').trim();
@@ -67,7 +81,7 @@ ParsedScript parseScript(String text, {String title = 'New episode'}) {
       if (t.isNotEmpty) scenes.last.items.add(ScriptItem(null, t));
       continue;
     }
-    final dm = RegExp(r"^([A-Za-z][A-Za-z .'\-]{0,30}?)\s*(\([^)]*\))?\s*:\s*(.+)$").firstMatch(line);
+    final dm = RegExp(r"^([A-Za-z][A-Za-z0-9 .'\-]{0,30}?)\s*(\([^)]*\))?\s*:\s*(.+)$").firstMatch(line);
     if (dm != null) {
       inCharacters = false;
       if (scenes.isEmpty) scenes.add(ScriptScene(''));
@@ -80,7 +94,7 @@ ParsedScript parseScript(String text, {String title = 'New episode'}) {
     if (!inCharacters) problems.add('Not understood (skipped): "$line"');
   }
   if (scenes.every((s) => s.items.isEmpty)) problems.add('No scenes or lines found in the script.');
-  return ParsedScript(title, scenes, problems);
+  return ParsedScript(title, scenes, problems, characters);
 }
 
 bool _has(String s, List<String> words) {
@@ -121,9 +135,18 @@ String placeFor(String heading) {
   return night ? 'village_night' : 'square';
 }
 
+/// Places that need their own drawing even when a general word (inside, room,
+/// house, stone) would match: "Inside the alien ship" is not a kitchen.
+final _newPlace = RegExp(
+    r'\b(ships?|spaceships?|outer space|planet|school|classroom|palace|castle|beach|river|sea|ocean|lake|waterfall|hospital|clinic|'
+    r'train|bus|cave|mountain|laborator(y|ies)|lab|farm|field|boat|island|desert|city|airport|police|station|cinema|'
+    r'theatre|restaurant|hotel|park|playground|library|museum|bridge|rooftop|roof|cellar|basement|tunnel|prison|jail|moon base|'
+    r'nest)\b',
+    caseSensitive: false);
+
 /// True when a scene heading names a place the app can draw (otherwise
 /// [placeFor] falls back on the village square or the village at night).
-bool placeKnown(String heading) => placeFor(heading).startsWith('drawn:') || _has(heading, [
+bool placeKnown(String heading) => placeFor(heading).startsWith('drawn:') || !_newPlace.hasMatch(heading) && _has(heading, [
       'tree world', 'inside the tree', 'world inside', 'in the tree', 'tree door', 'door in the tree', 'trunk door',
       'door of the tree', 'shop', 'store', 'stall', 'moneylender', 'kandasamy', "murugan's", 'murugan house',
       "headman's", 'headman house', 'office', "malli's house", "malli's home", 'outside the house', 'doorstep',
@@ -163,7 +186,9 @@ String cuBackground(String place) => place == 'village_night' ? 'lane' : place;
 class PlanResult {
   final Episode episode;
   final List<String> notes; // things the user should know (missing characters...)
-  PlanResult(this.episode, this.notes);
+  final List<String> newPlaces; // scene headings the app has no drawing for
+  final List<String> newActions; // [what we see] lines it can't act yet
+  PlanResult(this.episode, this.notes, {this.newPlaces = const [], this.newActions = const []});
 }
 
 String _exprFor(String line, GoldenCharacter ch) {
@@ -187,6 +212,7 @@ String _exprFor(String line, GoldenCharacter ch) {
 PlanResult planEpisode(ParsedScript script, CastBook cast, {Set<String> props = const {}}) {
   final shots = <Shot>[];
   final notes = <String>[...script.problems];
+  final newPlaces = <String>[], newActions = <String>[];
   final sound = <Map<String, Object>>[];
   var n = 0;
   String id() => 'g${(++n).toString().padLeft(3, '0')}';
@@ -229,13 +255,15 @@ PlanResult planEpisode(ParsedScript script, CastBook cast, {Set<String> props = 
       shots.add(Shot(id(), 'establish', dur: 3.0, ex: {'place': place, 'who': present.take(3).toList()}));
     }
     if (!placeKnown(sc.heading)) {
+      newPlaces.add(sc.heading);
       notes.add('Scene ${si + 1} ("${sc.heading}"): the app has no drawing of this place yet, so it uses '
           '${place == 'square' ? 'the village square' : 'the village at night'}. Name a known place, or add one.');
     }
     for (final it in sc.items) {
       if (it.speaker == null) {
-        final shot = _seeShot(id(), it.text, place, night, cast, present, sound, props);
+        final shot = _forCreatures(_seeShot(id(), it.text, place, night, cast, present, sound, props), place, cast);
         if (shot.ex['generic'] == 1 && !_has(it.text, ['stand', 'stands', 'standing', 'look around', 'looks around', 'wait', 'waits'])) {
+          newActions.add(it.text);
           notes.add('Scene ${si + 1}: "[${it.text}]" has no acting in the app yet: it will be a wide shot with the '
               'characters standing. Reword it with a known action (walks, gives, holds, scratches his head, faints...) '
               'or add a drawing.');
@@ -343,11 +371,24 @@ PlanResult planEpisode(ParsedScript script, CastBook cast, {Set<String> props = 
     sound.add({'type': 'riser', 'shot': last.id, 'dt': last.talks ? 'lead+0.1' : 0.6, 'd': 2.2, 'g': 0.6});
     sound.add({'type': 'hit', 'shot': last.id, 'dt': last.talks ? 'lead+0.1' : 0.6, 'g': 0.9});
   }
-  return PlanResult(Episode(script.title, shots, sound, cast: cast), notes);
+  return PlanResult(Episode(script.title, shots, sound, cast: cast), notes, newPlaces: newPlaces, newActions: newActions);
 }
 
 Map<String, Object> _amb(String a, String b, String fx, double g, [Map<String, num> args = const {}]) =>
     {'type': 'amb', 'shot': a, 'to': b, 'fx': fx, 'g': g, 'args': args};
+
+/// Close work made for human arms (hugs, beds, palms) looks wrong on a bird or
+/// an alien: those moments become a close-up or a wide shot of them instead.
+Shot _forCreatures(Shot s, String place, CastBook cast) {
+  const human = {'wake', 'window_peek', 'palm_cu', 'reflection_cu', 'two_shot', 'kneel_tree', 'leaf_on'};
+  if (!human.contains(s.kind)) return s;
+  final w = s.ex['who'];
+  final who = [for (final n in w is List ? w : [w]) '$n'];
+  if (!who.any((n) => cast.byName(n)?.look.creature != null)) return s;
+  return who.length == 1
+      ? Shot(s.id, 'cu', dur: s.dur, ex: {'who': who.first, 'bg': cuBackground(place), 'expr': s.kind == 'kneel_tree' ? 'worried' : 'surprised'})
+      : Shot(s.id, 'establish', dur: s.dur, ex: {'place': place, 'who': who.take(3).toList()});
+}
 
 /// A [what we see] line as a shot, plus its sound effects.
 Shot _seeShot(String id, String text, String place, bool night, CastBook cast, List<String> present,
@@ -390,6 +431,13 @@ Shot _seeShot(String id, String text, String place, bool night, CastBook cast, L
     final inside = inOrder.firstWhere((n) => posIn(n) > b, orElse: () => inOrder.first);
     at(0, 'shimmer', 0.6, d: 3.4);
     return Shot(id, 'memory_bubble', dur: 3.4, ex: {'place': place, 'who': inside});
+  }
+  // a winged creature or a spirit flies across
+  if (inOrder.isNotEmpty &&
+      cast.byName(inOrder.first)?.look.creature?.flies == true &&
+      _has(text, ['fly', 'flies', 'flying', 'floats', 'glides', 'swoops', 'flutters'])) {
+    at(0, 'flap', 0.7, d: 'd*0.9', args: {'beats': 8});
+    return Shot(id, 'walk', dur: 2.8, ex: {'place': place, 'who': inOrder.first, 'fly': 1});
   }
   final heldThing = giveThings.firstWhere((w) => _has(text, [w]), orElse: () => '');
   if (person.isNotEmpty && heldThing.isNotEmpty && _has(text, ['holds', 'holding', 'lifts', 'shows', 'carries'])) {
@@ -594,7 +642,8 @@ Shot _seeShot(String id, String text, String place, bool night, CastBook cast, L
     at(0, 'flap', 0.9, d: 'd*0.9', args: {'beats': 8});
     return Shot(id, 'walk', dur: 2.6, ex: {'place': place, 'who': crowName});
   }
-  if (mover.isNotEmpty && _has(text, ['walk', 'walks', 'walking', 'run', 'runs', 'running', 'rush', 'goes', 'enter', 'leave', 'leaves'])) {
+  if (mover.isNotEmpty && _has(text, ['walk', 'walks', 'walking', 'run', 'runs', 'running', 'rush', 'goes', 'enter', 'leave', 'leaves',
+      'hop', 'hops', 'crawls', 'sneaks', 'marches'])) {
     final mover = inOrder.first; // whoever the sentence starts with walks first
     final run = _has(text, ['run', 'runs', 'running', 'rush']);
     final step = run ? 0.21 : 0.38;

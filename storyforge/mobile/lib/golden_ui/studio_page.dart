@@ -17,6 +17,7 @@ import '../golden/ep2.dart';
 import '../golden/episode.dart';
 import '../golden/film_maker.dart';
 import '../golden/scenes.dart';
+import '../golden/thumbnail.dart';
 import 'branding.dart';
 import 'characters_page.dart';
 import 'device_guard.dart';
@@ -26,6 +27,7 @@ import 'ffkit_runner.dart';
 import 'gemini_voices.dart';
 import 'prop_library.dart';
 import 'thumbnail_page.dart';
+import 'upload_text.dart';
 import 'voice_maker.dart';
 
 class GoldenSettings {
@@ -150,7 +152,7 @@ class _GoldenStudioPageState extends State<GoldenStudioPage> {
   }
 
   Future<void> _make(Episode ep, String voiceFolder, String fileName,
-      {bool kaggleVoices = false, bool tamil = false, bool short = false, bool ownCast = false, Map<String, String>? tamilScript, Map<String, String> tamilHow = const {}}) async {
+      {bool kaggleVoices = false, bool tamil = false, bool short = false, bool ownCast = false, String? thumbWords, Map<String, String>? tamilScript, Map<String, String> tamilHow = const {}}) async {
     final set = _set!;
     setState(() {
       _error = null;
@@ -233,6 +235,14 @@ class _GoldenStudioPageState extends State<GoldenStudioPage> {
           await body.delete();
         } catch (_) {}
       }
+      if (thumbWords != null) {
+        if (mounted) setState(() => _progress = const FilmProgress('Making the thumbnail', 0.99));
+        try {
+          await _autoThumbnail(maker, ep, voices, f, thumbWords);
+        } catch (e) {
+          _voiceNotes = [..._voiceNotes, 'The film is ready, but its thumbnail could not be made: $e'];
+        }
+      }
       if (mounted) setState(() => _justMade = f);
     } on GeminiVoiceError catch (e) {
       if (mounted) setState(() => _error = e.message);
@@ -261,6 +271,52 @@ class _GoldenStudioPageState extends State<GoldenStudioPage> {
       }
       await _loadFilms();
     }
+  }
+
+  /// The most surprising moment of the film with big words on it, saved beside it.
+  Future<void> _autoThumbnail(FilmMaker maker, Episode ep, Map<String, Wav> voices, File film, String words) async {
+    final tl = planTimeline(ep.shots, voices);
+    final pl = await loadPlaces(maker.places, ep.shots);
+    final rgba = await renderFrame(tl, thumbnailMoment(tl), pl, subtitles: false, cast: ep.cast);
+    final done = Completer<ui.Image>();
+    ui.decodeImageFromPixels(rgba, 1280, 720, ui.PixelFormat.rgba8888, done.complete);
+    final still = await done.future;
+    await File(film.path.replaceAll(RegExp(r'\.mp4$'), ' - thumbnail.png'))
+        .writeAsBytes(await composeThumbnail(still, words), flush: true);
+    still.dispose();
+  }
+
+  /// Script in, everything out: both films, their thumbnails and the YouTube
+  /// text. A film already made from exactly this script is kept, so after a
+  /// stop (the free Tamil limit, a flat battery) the same tap carries on.
+  Future<void> _makeEverything(FilmRequest r, String base) async {
+    final dir = (await _filmsDir()).path;
+    final set = _set!;
+    UploadText? text;
+    var textNote = '';
+    try {
+      text = await writeUploadText(r.episode.title, r.script);
+      await File('$dir/$base - YouTube.txt').writeAsString(text.asText, flush: true);
+    } catch (e) {
+      textNote = 'The YouTube text is not written yet: ${e is FormatException ? e.message : e}';
+    }
+    final from = jsonEncode([
+      r.episode.title, set.subtitles, set.grade, set.grain, set.fades, set.evenLoudness, //
+      [for (final s in r.episode.shots) s.toJson()],
+      [for (final c in r.episode.cast.all) if (!c.builtIn) c.toJson()],
+    ]);
+    for (final ta in const [false, true]) {
+      if (!mounted) return;
+      final path = '$dir/$base${ta ? ' (Tamil)' : ''}.mp4';
+      final mark = File('$path.from');
+      if (await File(path).exists() && await mark.exists() && await mark.readAsString() == from) continue;
+      final en = text?.thumbWords ?? '', tamil = text?.thumbWordsTa ?? '';
+      final words = ta && tamil.isNotEmpty ? tamil : en.isNotEmpty ? en : r.episode.title.split(':').last;
+      await _make(r.episode, '', path.substring(dir.length + 1), kaggleVoices: !ta, tamil: ta, thumbWords: words);
+      if (_error != null || !mounted) break;
+      await mark.writeAsString(from, flush: true);
+    }
+    if (textNote.isNotEmpty && mounted) setState(() => _voiceNotes = [..._voiceNotes, textNote]);
   }
 
   Future<void> _makeEp2(int part, {required bool tamil}) async {
@@ -329,8 +385,17 @@ class _GoldenStudioPageState extends State<GoldenStudioPage> {
     await _loadFilms();
   }
 
+  /// What was made with a film: its thumbnail and the YouTube text.
+  List<File> _with(File f) {
+    final base = f.path.replaceAll(RegExp(r'\.mp4$'), '');
+    return [
+      File('$base - thumbnail.png'),
+      File('${base.replaceAll(RegExp(r' \(Tamil\)$'), '')} - YouTube.txt'),
+    ].where((x) => x.existsSync()).toList();
+  }
+
   Future<void> _share(File f) async {
-    await Share.shareXFiles([XFile(f.path, mimeType: 'video/mp4')],
+    await Share.shareXFiles([XFile(f.path, mimeType: 'video/mp4'), for (final x in _with(f)) XFile(x.path)],
         text: f.uri.pathSegments.last.replaceAll('.mp4', ''));
   }
 
@@ -348,6 +413,9 @@ class _GoldenStudioPageState extends State<GoldenStudioPage> {
     );
     if (ok == true) {
       await f.delete();
+      for (final x in [File('${f.path}.from'), File(f.path.replaceAll(RegExp(r'\.mp4$'), ' - thumbnail.png'))]) {
+        if (await x.exists()) await x.delete();
+      }
       if (_justMade?.path == f.path) _justMade = null;
       await _loadFilms();
     }
@@ -401,6 +469,7 @@ class _GoldenStudioPageState extends State<GoldenStudioPage> {
                 onMake: (r) async {
                   final name = r.episode.title.replaceAll(RegExp(r'[^A-Za-z0-9 _.\-]'), '').trim();
                   final base = name.isEmpty ? 'Golden Seed episode' : name;
+                  if (r.all) return _makeEverything(r, base);
                   for (final ta in r.both ? const [false, true] : [r.tamil]) {
                     final file = '$base${ta ? ' (Tamil)' : ''}${r.short ? ' - Short' : ''}.mp4';
                     await _make(r.episode, '', file, kaggleVoices: !ta, tamil: ta, short: r.short);
@@ -421,7 +490,7 @@ class _GoldenStudioPageState extends State<GoldenStudioPage> {
                 Card(
                   child: Padding(
                     padding: const EdgeInsets.all(16),
-                    child: SelectableText('Tamil voice check:\n${_voiceNotes.map((n) => '• $n').join('\n')}'),
+                    child: SelectableText('Notes:\n${_voiceNotes.map((n) => '• $n').join('\n')}'),
                   ),
                 ),
               if (_justMade != null)

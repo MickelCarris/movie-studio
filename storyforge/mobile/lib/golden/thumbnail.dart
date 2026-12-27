@@ -7,7 +7,9 @@ import 'dart:ui' as ui;
 import 'package:flutter/painting.dart';
 
 import 'encoder.dart';
+import 'episode.dart' show Timeline;
 import 'film_maker.dart' show subtitleFont;
+import 'scenes.dart' show blinkAt;
 
 const thumbW = 1280, thumbH = 720;
 
@@ -15,6 +17,28 @@ const thumbW = 1280, thumbH = 720;
 String thumbnailWords(String s) {
   final w = s.trim().split(RegExp(r'\s+')).where((x) => x.isNotEmpty).take(3).join(' ');
   return RegExp(r'[A-Za-z]').hasMatch(w) ? w.toUpperCase() : w;
+}
+
+/// The most surprising moment of a film, for its thumbnail (seconds). The
+/// ending is left out, so the thumbnail does not give the cliffhanger away.
+double thumbnailMoment(Timeline tl) {
+  const kinds = {'tree_eye': 6, 'sky_eye': 6, 'memory_bubble': 4, 'faint_any': 4, 'cu': 3, 'door_open': 3, 'give': 1};
+  const faces = {'surprised': 3, 'worried': 2, 'angry': 2, 'confused': 1};
+  var best = tl.shots.first, top = -1.0;
+  for (var i = 0; i < tl.shots.length; i++) {
+    final s = tl.shots[i];
+    if (tl.shots.length > 4 && i >= tl.shots.length - 2) break;
+    final score = (kinds[s.kind] ?? 0) + (faces[s.ex['expr']] ?? 0) + s.d.clamp(0, 5) * 0.05;
+    if (score > top) {
+      top = score;
+      best = s;
+    }
+  }
+  final seed = (best.shot.speaker ?? '').length;
+  for (final f in const [0.5, 0.6, 0.4, 0.7]) {
+    if (blinkAt(best.d * f, seed) == 0) return best.t0 + best.d * f; // eyes open
+  }
+  return best.t0 + best.d * 0.5;
 }
 
 /// One still of [film] at [seconds] as a PNG file (FFmpeg).

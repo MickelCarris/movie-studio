@@ -6,10 +6,13 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:path_provider/path_provider.dart';
 
+import '../golden/cast.dart';
 import '../golden/episode.dart';
+import '../golden/newcomers.dart';
 import '../golden/planner.dart';
 import '../golden/scenes.dart';
 import 'characters_page.dart';
+import 'newcomers_page.dart';
 import 'prop_library.dart';
 import 'script_editor.dart';
 import 'upload_text.dart';
@@ -18,6 +21,7 @@ class SavedEpisode {
   final String id;
   String title, script;
   DateTime updated;
+  Set<String> skipped = {}; // new things the user chose to do without
   SavedEpisode(this.id, this.title, this.script, this.updated);
 
   static Future<Directory> dir() async {
@@ -32,7 +36,8 @@ class SavedEpisode {
       try {
         final j = jsonDecode(await f.readAsString()) as Map;
         out.add(SavedEpisode(j['id'] as String, j['title'] as String? ?? 'Episode', j['script'] as String? ?? '',
-            DateTime.tryParse(j['updated'] as String? ?? '') ?? DateTime(2000)));
+            DateTime.tryParse(j['updated'] as String? ?? '') ?? DateTime(2000))
+          ..skipped = {for (final x in (j['skipped'] as List?) ?? const []) '$x'});
       } catch (_) {}
     }
     out.sort((a, b) => b.updated.compareTo(a.updated));
@@ -44,7 +49,8 @@ class SavedEpisode {
     final f = File('${(await dir()).path}/$id.json');
     final tmp = File('${f.path}.tmp');
     await tmp.writeAsString(
-        jsonEncode({'id': id, 'title': title, 'script': script, 'updated': updated.toIso8601String()}));
+        jsonEncode({'id': id, 'title': title, 'script': script, 'updated': updated.toIso8601String(),
+          'skipped': skipped.toList()}));
     await tmp.rename(f.path);
   }
 
@@ -56,11 +62,15 @@ class SavedEpisode {
 
 const _formatHelp = '''How to write the script:
 TITLE: The Deal
+CHARACTERS
+- Zyn - female alien, green skin, three purple eyes, curious
 SCENE 1 - Night. Grandma's kitchen, lamp light.
 [Kaakai flies in and lands on the window]
 Grandma: Sit down, Malli. I have to tell you about the deal.
 Malli: What deal, Grandma?
 
+• CHARACTERS: only needed for new people, animals or aliens. Say what they look like; the app makes
+  them and shows you first.
 • SCENE line: time + place (forest, kitchen, bedroom, lane, village square, well, Golden Tree,
   Kandasamy's shop, Murugan's house, the tree door, the world inside the tree, outside Malli's house at night…).
 • [ … ] = what we see (walks, runs, the crow flies in, leaves fall, the seed glows, the sky eye,
@@ -75,8 +85,10 @@ class FilmRequest {
   final Episode episode;
   final bool short;
   final bool tamil; // Tamil voices and subtitles (Gemini), same pictures
+  final bool all; // both films, thumbnails and the YouTube text
+  final String script; // for the YouTube text
   final bool both; // the English film, then the Tamil film, one after the other
-  const FilmRequest(this.episode, {this.short = false, this.tamil = false, this.both = false});
+  const FilmRequest(this.episode, {this.short = false, this.tamil = false, this.both = false, this.all = false, this.script = ''});
 }
 
 /// Opens an episode; pops with a [FilmRequest] when the user taps Make.
@@ -93,6 +105,7 @@ class _EpisodePageState extends State<EpisodePage> {
   PlanResult? _plan;
   Timeline? _rough;
   bool _planning = false;
+  List<Need> _needs = const []; // new in the script, not approved or skipped yet
   int? _shortFrom, _shortTo; // shots of the Short (inclusive)
 
   @override
@@ -125,13 +138,50 @@ class _EpisodePageState extends State<EpisodePage> {
         planned.add(Planned(s, t, d, 0, null));
         t += d;
       }
+      final needs = await _findNeeds(cast);
+      if (!mounted) return;
       setState(() {
+        _needs = needs;
         _plan = r;
         _rough = Timeline(planned, t);
       });
     } finally {
       if (mounted) setState(() => _planning = false);
     }
+  }
+
+  Future<List<Need>> _findNeeds(CastBook cast) async => [
+        for (final n in findNeeds(parseScript(_script.text), cast, props: await PropLibrary.load()))
+          if (n.required || !widget.ep.skipped.contains(n.key)) n
+      ];
+
+  /// Shows what is new in the script. True when everything is approved or skipped.
+  Future<bool> _approveNew() async {
+    final res = await Navigator.push<NewcomersResult>(
+        context, MaterialPageRoute(builder: (_) => NewcomersPage(needs: _needs)));
+    if (!mounted) return false;
+    if (res != null) {
+      widget.ep.skipped.addAll(res.skipped);
+      var t = _script.text;
+      for (final e in res.rename.entries) {
+        t = t.replaceAll(RegExp('\\b${RegExp.escape(e.key)}\\b'), e.value);
+      }
+      if (t != _script.text) _script.text = t;
+    }
+    await _planIt(); // also when they left early: what was approved is saved
+    return res != null && _needs.isEmpty;
+  }
+
+  /// The one button: check, approve what is new, then make everything.
+  Future<void> _makeAll() async {
+    await _planIt();
+    if (!mounted) return;
+    if (_needs.isNotEmpty && !await _approveNew()) return;
+    final plan = _plan;
+    if (!mounted || plan == null) return;
+    if (plan.episode.shots.isEmpty || plan.episode.check().isNotEmpty) return; // the red cards say why
+    await _save();
+    if (mounted) Navigator.pop(context, FilmRequest(plan.episode, all: true, script: _script.text));
   }
 
   Widget _shortPicker(String label, int? value, void Function(int?) set, Episode ep) => DropdownButtonFormField<int>(
@@ -151,7 +201,7 @@ class _EpisodePageState extends State<EpisodePage> {
   @override
   Widget build(BuildContext context) {
     final plan = _plan;
-    final canMake = plan != null && plan.episode.shots.isNotEmpty && plan.episode.check().isEmpty;
+    final canMake = plan != null && plan.episode.shots.isNotEmpty && plan.episode.check().isEmpty && !_needs.any((n) => n.required);
     return PopScope(
       onPopInvokedWithResult: (_, __) => _save(),
       child: Scaffold(
@@ -170,7 +220,8 @@ class _EpisodePageState extends State<EpisodePage> {
               border: OutlineInputBorder(),
             ),
             onChanged: (_) {
-              if (_plan != null) setState(() => _plan = null);
+              // the button wakes up with the first letter; an old plan no longer fits
+              setState(() => _plan = null);
             },
           ),
           ExpansionTile(
@@ -199,9 +250,20 @@ class _EpisodePageState extends State<EpisodePage> {
             ),
           ),
           FilledButton.icon(
+            style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 16)),
+            onPressed: _planning || _script.text.trim().isEmpty ? null : _makeAll,
+            icon: const Icon(Icons.auto_awesome),
+            label: Text(_planning ? 'Reading the script…' : 'Make everything'),
+          ),
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 6),
+            child: Text('English and Tamil films, thumbnails and the YouTube text. Anything new in the script is shown to you first.',
+                textAlign: TextAlign.center),
+          ),
+          OutlinedButton.icon(
             onPressed: _planning ? null : _planIt,
             icon: const Icon(Icons.movie_filter),
-            label: Text(_planning ? 'Planning…' : 'Plan the shots'),
+            label: const Text('Only plan the shots'),
           ),
           if (plan != null) ...[
             const SizedBox(height: 12),
@@ -210,6 +272,16 @@ class _EpisodePageState extends State<EpisodePage> {
               Card(
                 color: Theme.of(context).colorScheme.errorContainer,
                 child: Padding(padding: const EdgeInsets.all(10), child: Text(p)),
+              ),
+            if (_needs.isNotEmpty)
+              Card(
+                child: ListTile(
+                  leading: const Icon(Icons.fiber_new),
+                  title: Text('${_needs.length} new in this script'),
+                  subtitle: Text(_needs.map((n) => n.name).join(', ')),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: _approveNew,
+                ),
               ),
             if (plan.notes.isNotEmpty)
               Text('Script check (${plan.notes.length})', style: Theme.of(context).textTheme.titleSmall),

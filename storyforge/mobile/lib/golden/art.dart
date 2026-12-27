@@ -4,6 +4,7 @@
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'creature.dart';
 import 'cx.dart';
 import 'pyrandom.dart';
 
@@ -482,6 +483,8 @@ class CharLook {
   final String eyes; // normal|big|small|almond
   final String brows; // normal|thick
   final bool flower, earrings, dimples;
+  /// Not a person: an alien, a bird, an animal... drawn by creature.dart.
+  final CreatureLook? creature;
   const CharLook({
     required this.body,
     this.skin = const C3(0.66, 0.45, 0.32),
@@ -506,7 +509,14 @@ class CharLook {
     this.flower = false,
     this.earrings = false,
     this.dimples = false,
+    this.creature,
   });
+
+  /// A creature as a look, so every scene can use it like a person.
+  factory CharLook.ofCreature(CreatureLook k) => CharLook(
+      body: 'murugan', skin: k.body, skinD: k.body * 0.79, hair: k.body, top: k.body, bottom: k.body,
+      sleeve: k.body, accent: k.accent, creature: k);
+
   (C3, C3) get sideCloth => side ?? (top, bottom);
 
   static const malli = CharLook(
@@ -581,6 +591,9 @@ void _shadeLayer(Cx c, double x, double y, double h, double flip, void Function(
   c.cv.restore();
 }
 
+/// The soft light on a figure, for drawings outside this file.
+void shadeFigure(Cx c, double x, double y, double h, void Function() draw) => _shadeLayer(c, x, y, h, 1, draw);
+
 void person(Cx c, String who, double x, double y, double h,
     {CharLook? charLook, double t = 0,
     double mouth = 0,
@@ -595,6 +608,12 @@ void person(Cx c, String who, double x, double y, double h,
     bool stick = true,
     bool back = false,
     double turn = 0}) {
+  final cr = charLook?.creature;
+  if (cr != null) {
+    drawCreature(c, cr, x, y, h,
+        t: t, mouth: mouth, blink: blink, expr: expr, look: look, arm: arm, flip: flip, turn: turn);
+    return;
+  }
   final lb = (charLook ?? CharLook.preset(who)).body;
   faceTurn = turn * flip;
   eyeLashes = lb == 'malli' || lb == 'grandma';
@@ -1262,6 +1281,9 @@ void crow(Cx c, double x, double y, double s, double t,
 }
 
 // ---------------- side view (walking / running) ----------------
+/// Wing beat while a creature flies across (set by the scene; 0 = on foot).
+double creatureFlap = 0;
+
 void personSide(Cx c, String who, double x, double y, double h,
     {double t = 0,
     double phase = 0.0,
@@ -1275,6 +1297,13 @@ void personSide(Cx c, String who, double x, double y, double h,
     CharLook? charLook}) {
   // carry = where the near hand holds something, in body units from (x, y)
   // (forward, up is negative), palm up with the fingers curled round it.
+  final cr = charLook?.creature;
+  if (cr != null) {
+    drawCreature(c, cr, x, y, h,
+        t: t, mouth: mouth, blink: blink, expr: expr, flip: dirn, turn: 0.6, phase: phase, run: run,
+        flap: creatureFlap);
+    return;
+  }
   final lk = charLook ?? CharLook.preset(who);
   final body = lk.body;
   final u = h / 100, lw = u * 0.7, ph = phase * 2 * pi;
@@ -1654,6 +1683,10 @@ void personSit(Cx c, String who, double x, double y, double h,
     Look look = (0, 0),
     Map<int, double>? arm,
     CharLook? charLook}) {
+  if (charLook?.creature case final cr?) {
+    drawCreature(c, cr, x, y, h, t: t, mouth: mouth, blink: blink, expr: expr, look: look, arm: arm);
+    return;
+  }
   final lk = charLook ?? CharLook.preset(who);
   final u = h / 100;
   final bot = lk.sideCloth.$2;
@@ -1687,6 +1720,10 @@ void personSit(Cx c, String who, double x, double y, double h,
 
 /// Seen from behind (facing into the picture). arms 0..1 raise.
 void personBack(Cx c, String who, double x, double y, double h, {double t = 0, double arms = 0.0, CharLook? charLook}) {
+  if (charLook?.creature case final cr?) {
+    drawCreature(c, cr, x, y, h, t: t, arm: {1: 0.2 + arms, -1: 0.2 + arms});
+    return;
+  }
   final lk = charLook ?? CharLook.preset(who);
   final u = h / 100;
   final top = lk.sideCloth.$1, bot = lk.sideCloth.$2;

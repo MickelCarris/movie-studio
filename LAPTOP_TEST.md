@@ -696,3 +696,16 @@ If a Kaggle render is running (kernel pushed from Make Film step 4):
 
 **Expect: flutter test passes (voiceover_test.dart 7 tests).  
 Backend test_voice.py 15 tests pass (mocked — no network needed).**
+
+## Golden Seed app: everything from the script (branch `script-alone`, 2026-12-27)
+Checked in the cloud: 48 tests, a 38 s test film, and all 78 Episode 5 shots
+identical to before. NOT checked there: real Gemini answers, real voices, a phone.
+On the phone:
+1. Your episodes -> New episode. Paste a script with a CHARACTERS line for someone
+   new, e.g. `- Zyn - female alien, green skin, three purple eyes`. Tap **Make everything**.
+2. "New in this script" opens and shows Zyn. Try **Change** ("red scarf"), then **Approve**.
+3. A new place (`SCENE 1 - Day. School classroom.`) is drawn by Gemini; approve or skip it.
+4. After **Continue**: English film, Tamil film, two thumbnails, `... - YouTube.txt`.
+5. If the free Tamil limit runs out, tap **Make everything** again later: the finished
+   English film is kept and only the Tamil one is made.
+6. Next episode: Zyn is not asked for again and looks and sounds the same.

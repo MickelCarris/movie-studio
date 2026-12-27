@@ -78,13 +78,15 @@ class PropLibrary {
 /// mistake, Gemini is told what is wrong and asked once more.
 Future<PropDef> drawWithGemini(String thing,
     {bool place = false,
+    String detail = '', // what should be different, or more about it
     http.Client? client, String? key, String? model, Future<void> Function(Duration) wait = Future.delayed}) async {
   final s = key == null ? await AppSettings.load() : null;
   final k = key ?? s!.firstGeminiKey;
   if (k.isEmpty) throw PropError('Add your Gemini key in Settings first (it is free).');
   final m = model ?? ((s?.geminiModel.trim().isEmpty ?? true) ? 'gemini-flash-latest' : s!.geminiModel.trim());
   final h = client ?? http.Client();
-  String ask(String t) => place ? placePrompt(t) : propPrompt(t);
+  String ask(String t) =>
+      '${place ? placePrompt(t) : propPrompt(t)}${detail.isEmpty ? '' : '\nImportant, it must be like this: $detail'}';
   var prompt = ask(thing);
   var why = '';
   for (var attempt = 0; attempt < 2; attempt++) {
@@ -218,13 +220,14 @@ class GestureLibrary {
 
 /// Asks Gemini to animate the action [name] (one more try if the answer has a mistake).
 Future<GestureDef> gestureWithGemini(String name,
-    {http.Client? client, String? key, String? model, Future<void> Function(Duration) wait = Future.delayed}) async {
+    {String detail = '', http.Client? client, String? key, String? model, Future<void> Function(Duration) wait = Future.delayed}) async {
   final s = key == null ? await AppSettings.load() : null;
   final k = key ?? s!.firstGeminiKey;
   if (k.isEmpty) throw GestureError('Add your Gemini key in Settings first (it is free).');
   final m = model ?? 'gemini-flash-lite-latest';
   final h = client ?? http.Client();
-  var prompt = gesturePrompt(name);
+  final ask = '${gesturePrompt(name)}${detail.isEmpty ? '' : '\nImportant, it must be like this: $detail'}';
+  var prompt = ask;
   var why = '';
   for (var attempt = 0; attempt < 3; attempt++) {
     http.Response r;
@@ -277,7 +280,7 @@ Future<GestureDef> gestureWithGemini(String name,
         why = 'the JSON is broken (${e.message})';
       }
     }
-    prompt = '${gesturePrompt(name)}\n\nYour last answer had a mistake: $why. Answer again with correct JSON only.';
+    prompt = '$ask\n\nYour last answer had a mistake: $why. Answer again with correct JSON only.';
   }
   throw GestureError('Gemini could not make the action ($why). Try again or describe it differently.');
 }

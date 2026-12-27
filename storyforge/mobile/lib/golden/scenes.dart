@@ -960,8 +960,11 @@ void paintScene(ui.Canvas cv, Planned s, double t, PlaceImages pl, [CastBook? ca
           if (cast?.byName(n) case final ch? when ch.kind != 'voice') GoldenCharacterRef(n, ch.kind, ch.look)
       ];
       final n = people.length;
+      // small animals can't be seen behind the shop counter: they stand in front of it
+      bool low(GoldenCharacterRef r) => place == 'shop' && (r.look.creature?.size ?? 1) < 0.75;
       for (var i = 0; i < n; i++) {
         final ch = people[i];
+        if (low(ch)) continue;
         final x = n == 1 ? 640.0 : 420 + 440 * i / (n - 1);
         if (ch.kind == 'crow') {
           crow(c, x, 640, 150, t, blink: blinkAt(t, i + 2), look: x > 640 ? -1 : 1);
@@ -997,6 +1000,12 @@ void paintScene(ui.Canvas cv, Planned s, double t, PlaceImages pl, [CastBook? ca
         drawProp(c, props[i], px, 662, ph, t);
       }
       if (place == 'shop') shopCounter(c); // people stand behind the counter
+      for (var i = 0; i < n; i++) {
+        if (!low(people[i])) continue;
+        final x = n == 1 ? 640.0 : 420 + 440 * i / (n - 1);
+        person(c, people[i].look.body, x, 704, 330,
+            t: t + i * 0.7, blink: blinkAt(t, i + 1), expr: (ex['expr'] as String?) ?? 'smile', charLook: people[i].look);
+      }
       if (s.flag('glow')) glow(c, 640, 600, 220, const C3(1, 0.8, 0.3), 0.3 + 0.1 * math.sin(t * 3));
     case 'prop_cu':
       // a drawing from the library, big, in front of the blurred place
@@ -1056,7 +1065,12 @@ void paintScene(ui.Canvas cv, Planned s, double t, PlaceImages pl, [CastBook? ca
               dirn: dirn,
               charLook: mk);
         }
-        personSide(c, lk.body, x, shop ? 700 : 650, (run ? 300 : 260) * (shop ? 1.55 : 1.0),
+        if (shop && (lk.creature?.size ?? 1) < 0.75) shopCounter(c); // a small animal walks in front of it
+        // a creature with wings can fly across instead
+        final fly = s.flag('fly') && lk.creature != null;
+        creatureFlap = fly ? 0.5 + 0.5 * math.sin(t * 20) : 0;
+        personSide(c, lk.body, x, (shop ? 700 : 650) - (fly ? 200 + 30 * math.sin(p * pi * 2) : 0),
+            (run && !fly ? 300 : 260) * (shop ? 1.55 : 1.0),
             t: t,
             phase: p < stopAt ? t * (run ? 2.0 : 0.95) : pyRound(stopAt * d * (run ? 2.0 : 0.95) * 2) / 2,
             run: run,
@@ -1064,7 +1078,8 @@ void paintScene(ui.Canvas cv, Planned s, double t, PlaceImages pl, [CastBook? ca
             dirn: dirn,
             carry: s.flag('lamp') ? (18, -46) : null,
             charLook: lk);
-        if (place == 'shop') shopCounter(c); // walking behind the counter
+        creatureFlap = 0;
+        if (place == 'shop' && (lk.creature?.size ?? 1) >= 0.75) shopCounter(c); // walking behind the counter
         if (s.flag('lamp')) {
           // a clay oil lamp sitting in the palm, the flame flickering
           final hh = run ? 300.0 : 260.0, u = hh / 100;
