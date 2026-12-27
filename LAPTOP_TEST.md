@@ -724,3 +724,10 @@ NOT checked in the cloud: real Gemini answers, real voices, the phone.
 2. Each film also gets `... - Short.mp4` (20-50 s, vertical), made from the same voices.
 3. `- Kili - a green parrot, naughty` in CHARACTERS: "Looking for a photo of a real parrot bird".
 4. `[Grandma chases Bala]`, `[Bala rides the bicycle]`.
+
+## Golden Seed app: new look and exact acting (2026-12-28, night)
+Checked in the cloud: 57 tests, a 51 s film (test tones, no voices). NOT checked: the phone (speed, heat, memory), real voices.
+1. Re-plan an old episode: conversations show both people, then over the shoulder; hugs, bites and 55+ other actions are acted.
+2. "Script check" lists any part of a line that is left out. Nothing is dropped silently.
+3. Notes beside a name: `Bala (shocked, zoom in): ...`, `Malli (whispers): ...` (also used for the Tamil voice).
+4. Backgrounds are painted in layers (2.5D). Note how long a 1-minute film takes and the phone's temperature.

@@ -64,6 +64,94 @@ void _shine(ui.Canvas cv, double x, double y, double r, C3 k, double a, [ui.Blen
       ..blendMode = m
       ..shader = ui.Gradient.radial(ui.Offset(x, y), r, [_c(k, a), _c(k, a * 0.35), _c(k, 0)], [0, 0.4, 1]));
 
+/// Places painted in layers, for depth (2.5D): the further away, the slower a
+/// layer moves with the camera.
+const layeredPlaces = {'square', 'square_eve', 'village_night', 'lane', 'forest', 'malli_night'};
+
+/// How much each layer follows the camera: sky, far, near.
+const layerDepth = [0.3, 0.58, 1.0];
+
+int? _only; // the layer being painted; null = the whole picture
+bool _on(int layer) => _only == null || _only == layer;
+
+void paintRichLayer(Cx c, String name, int layer) {
+  _only = layer;
+  try {
+    paintRichPlace(c, name);
+  } finally {
+    _only = null;
+  }
+}
+
+/// Small life in the air, over the painted layers and behind the people.
+void paintAir(ui.Canvas cv, String name, double t, double z, double cx, double cy) {
+  double rnd(int a, int b) {
+    final v = math.sin(a * 127.1 + b * 311.7) * 43758.5453;
+    return v - v.floorToDouble();
+  }
+
+  cv.save();
+  cv.translate(640, 360);
+  cv.scale(z);
+  cv.translate(-cx, -cy);
+  switch (name) {
+    case 'square' || 'square_eve':
+      // a few birds going home
+      for (var i = 0; i < 5; i++) {
+        final x = (rnd(i, 1) * 1500 + t * (26 + 9 * rnd(i, 2))) % 1500 - 100, y = 150 + 120 * rnd(i, 3) + 8 * math.sin(t * 0.8 + i), s = 6.0 + 5 * rnd(i, 4);
+        final f = math.sin(t * 7 + i * 2) * 0.6;
+        cv.drawPath(
+            ui.Path()
+              ..moveTo(x - s, y - s * f)
+              ..quadraticBezierTo(x - s * 0.4, y - s * 0.5 * f - s * 0.25, x, y)
+              ..quadraticBezierTo(x + s * 0.4, y - s * 0.5 * f - s * 0.25, x + s, y - s * f),
+            _pen(name == 'square' ? const C3(0.22, 0.24, 0.32) : const C3(0.12, 0.08, 0.16), 1.6, 0.75));
+      }
+      if (name == 'square') {
+        for (var i = 0; i < 26; i++) {
+          // dust shining in the sun
+          final x = (rnd(i, 5) * 1300 + t * 7) % 1300, y = 380 + 300 * rnd(i, 6) + 10 * math.sin(t * 0.7 + i);
+          cv.drawCircle(ui.Offset(x, y), 0.8 + 1.2 * rnd(i, 7), _fill(const C3(1, 0.96, 0.8), 0.25 + 0.3 * math.sin(t * 1.3 + i * 2).abs()));
+        }
+      }
+    case 'village_night' || 'malli_night':
+      for (var i = 0; i < 22; i++) {
+        final a = math.max(0.0, math.sin(t * 1.4 + i * 1.7));
+        final x = rnd(i, 1) * 1280 + 30 * math.sin(t * 0.5 + i), y = 470 + 220 * rnd(i, 2) + 18 * math.sin(t * 0.8 + i * 2);
+        cv.drawCircle(ui.Offset(x, y), 7, _fill(const C3(0.75, 1, 0.35), 0.22 * a, 4));
+        cv.drawCircle(ui.Offset(x, y), 1.7, _fill(const C3(0.95, 1, 0.65), a));
+      }
+    case 'forest':
+      for (var i = 0; i < 14; i++) {
+        // leaves coming down, rocking as they fall
+        final q = (rnd(i, 1) + t * (0.05 + 0.04 * rnd(i, 2))) % 1, sw = math.sin(t * 1.6 + i * 2.1);
+        cv.save();
+        cv.translate(rnd(i, 3) * 1280 + 46 * sw + 40 * q, -20 + 740 * q);
+        cv.rotate(sw * 0.9 + i);
+        cv.scale(1, 0.35 + 0.6 * math.cos(t * 2 + i).abs());
+        cv.drawOval(ui.Rect.fromCenter(center: ui.Offset.zero, width: 15, height: 7), _fill(const [C3(0.8, 0.5, 0.18), C3(0.7, 0.62, 0.2), C3(0.45, 0.55, 0.2)][i % 3], 0.95));
+        cv.restore();
+      }
+      for (var i = 0; i < 40; i++) {
+        final x = (rnd(i, 5) * 1300 + t * 6) % 1300, y = 150 + 480 * rnd(i, 6) - 8 * math.sin(t * 0.6 + i);
+        cv.drawCircle(ui.Offset(x, y), 0.9 + 1.5 * rnd(i, 7), _fill(const C3(1, 0.95, 0.65), 0.55 * math.sin(t * 1.1 + i * 2).abs()));
+      }
+  }
+  cv.restore();
+}
+
+/// The dark edge and wash of light, over all layers.
+void paintRichFinish(ui.Canvas cv, String name) {
+  final (h, e) = switch (name) {
+    'square' => (_morning, 0.42),
+    'square_eve' => (_dusk, 0.42),
+    'lane' => (_lane, 0.5),
+    'forest' => (_wood, 0.6),
+    _ => (_night, 0.6),
+  };
+  _finish(cv, h, edge: e);
+}
+
 void paintRichPlace(Cx c, String name) {
   final cv = c.cv;
   cv.save();
@@ -93,6 +181,7 @@ void paintRichPlace(Cx c, String name) {
 // ------------------------------------------------------------------ outdoors
 
 void _sky(ui.Canvas cv, _Hour h, PyRandom r) {
+  if (!_on(0)) return;
   cv.drawRect(_r(0, 0, 1280, 720), _down(_r(0, 0, 1280, 560), h.sky, [0, 0.5, 1]));
   if (h.stars) {
     for (var i = 0; i < 230; i++) {
@@ -127,6 +216,7 @@ void _sky(ui.Canvas cv, _Hour h, PyRandom r) {
 }
 
 void _hills(ui.Canvas cv, _Hour h, PyRandom r) {
+  if (!_on(1)) return;
   for (final (y, amp, d, s) in const [(452.0, 46.0, 1.2, 1.7), (484.0, 30.0, 0.95, 4.2), (512.0, 16.0, 0.7, 9.1)]) {
     final p = ui.Path()..moveTo(0, 720);
     for (var x = 0; x <= 1280; x += 10) {
@@ -470,6 +560,7 @@ void _kolam(ui.Canvas cv, _Hour h, double x, double y, double s) {
 
 /// The last wash of light: warm towards the sun, deeper at the edges.
 void _finish(ui.Canvas cv, _Hour h, {double edge = 0.42}) {
+  if (_only != null) return; // laid over everything afterwards
   _shine(cv, h.sx, h.sy, 760, h.light, 0.08);
   cv.drawRect(
       _r(0, 0, 1280, 720),
@@ -481,6 +572,7 @@ void _square(ui.Canvas cv, _Hour h) {
   final r = PyRandom(31);
   _sky(cv, h, r);
   _hills(cv, h, r);
+  if (!_on(2)) return;
   _coconut(cv, h, r, 402, 552, 170, 16, d: 0.35);
   _coconut(cv, h, r, 890, 550, 190, -18, d: 0.32);
   _ground(cv, h, r, 540, const C3(0.76, 0.58, 0.42));
@@ -504,6 +596,7 @@ void _wellYard(ui.Canvas cv, _Hour h, {bool home = false}) {
   final r = PyRandom(home ? 58 : 47);
   _sky(cv, h, r);
   _hills(cv, h, r);
+  if (!_on(2)) return;
   _coconut(cv, h, r, 330, 566, 250, 26, d: 0.2);
   _coconut(cv, h, r, 890, 566, 262, -30, d: 0.2);
   _ground(cv, h, r, 560, const C3(0.6, 0.5, 0.4));
@@ -562,9 +655,12 @@ void _well(ui.Canvas cv, _Hour h, PyRandom r) {
 void _street(ui.Canvas cv, _Hour h) {
   final r = PyRandom(64);
   _sky(cv, h, r);
-  _coconut(cv, h, r, 60, 420, 260, 20, d: 0.25);
-  _coconut(cv, h, r, 720, 420, 240, 24, d: 0.3);
-  _coconut(cv, h, r, 1190, 420, 270, -34, d: 0.25);
+  if (_on(1)) {
+    _coconut(cv, h, r, 60, 420, 260, 20, d: 0.25);
+    _coconut(cv, h, r, 720, 420, 240, 24, d: 0.3);
+    _coconut(cv, h, r, 1190, 420, 270, -34, d: 0.25);
+  }
+  if (!_on(2)) return;
   _ground(cv, h, r, 515, const C3(0.6, 0.5, 0.45), grass: false);
   const walls = [C3(0.86, 0.74, 0.58), C3(0.62, 0.76, 0.78), C3(0.93, 0.82, 0.62), C3(0.86, 0.66, 0.58), C3(0.76, 0.8, 0.66)];
   final xs = [-60.0, 200.0, 470.0, 740.0, 1010.0];
@@ -599,8 +695,9 @@ void _street(ui.Canvas cv, _Hour h) {
 void _forest(ui.Canvas cv, _Hour h) {
   final r = PyRandom(12);
   _sky(cv, h, r);
-  _shine(cv, h.sx, h.sy, 420, const C3(1, 0.85, 0.45), 0.55);
+  if (_on(0)) _shine(cv, h.sx, h.sy, 420, const C3(1, 0.85, 0.45), 0.55);
   for (var layer = 0; layer < 3; layer++) {
+    if (!_on(layer == 2 ? 2 : 1)) continue;
     // far trunks pale in the mist, near ones dark and full of bark
     final d = const [0.92, 0.6, 0.12][layer], n = const [22, 11, 5][layer], base = const [548.0, 566.0, 640.0][layer];
     final near = layer == 2 ? const [40.0, 200.0, 1060.0, 1180.0, 1290.0] : null;
@@ -634,6 +731,7 @@ void _forest(ui.Canvas cv, _Hour h) {
     }
     if (layer < 2) cv.drawRect(_r(0, 380, 1280, 200), ui.Paint()..shader = ui.Gradient.linear(const ui.Offset(0, 380), const ui.Offset(0, 580), [_c(h.sky[2], 0), _c(h.sky[2], 0.3)]));
   }
+  if (!_on(2)) return;
   _ground(cv, h, r, 545, const C3(0.36, 0.42, 0.2), grass: false);
   final path = ui.Path()
     ..moveTo(250, 720)

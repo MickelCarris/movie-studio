@@ -203,6 +203,7 @@ void paintScene(ui.Canvas cv, Planned s, double t, PlaceImages pl, [CastBook? ca
   final place = (s.ex['place'] ?? s.ex['bg']) as String?;
   figureLight = place == null ? null : lightFor(place);
   figureShadow = !const {'cheer', 'faint_any', 'memory_bubble'}.contains(s.kind);
+  airTime = s.t0 + t; // the clouds go on moving from shot to shot
   final cam = s.ex['cam'] as String?;
   cv.save();
   if (cam != null) applyCamera(cv, cam, t, s.d);

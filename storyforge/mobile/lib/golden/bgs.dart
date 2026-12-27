@@ -429,6 +429,12 @@ const placeNames = [
 ];
 
 /// Cache of painted places (sharp and blurred), as GPU images.
+/// Seconds into the shot, for what moves in the background (set by the scene).
+double airTime = 0;
+
+/// The layers behind a painted place, kept with its picture.
+final _layers = Expando<(String, List<ui.Image>)>();
+
 class Places {
   final Map<String, ui.Image> _cache = {};
 
@@ -459,6 +465,17 @@ class Places {
       pic.dispose();
     }
     _cache[key] = img;
+    if (!blur && richPlaces && layeredPlaces.contains(name)) {
+      final l = <ui.Image>[];
+      for (var i = 0; i < 3; i++) {
+        final rec = ui.PictureRecorder();
+        paintRichLayer(Cx(ui.Canvas(rec, ui.Rect.fromLTWH(0, 0, bw.toDouble(), bh.toDouble())), Aff.identity.scale(ss, ss)), name, i);
+        final pic = rec.endRecording();
+        l.add(_cache['$key|$i'] = await pic.toImage(bw, bh));
+        pic.dispose();
+      }
+      _layers[img] = (name, l);
+    }
     return img;
   }
 
@@ -472,6 +489,22 @@ class Places {
 
 /// cam_bg: shows the place zoomed by [z] around world point (cx,cy); edges mirror.
 void drawPlace(ui.Canvas cv, ui.Image img, double z, double cx, double cy) {
+  final deep = _layers[img];
+  if (deep != null) {
+    final (name, l) = deep;
+    for (var i = 0; i < 3; i++) {
+      final f = layerDepth[i], zz = 1 + (z - 1) * f;
+      // the clouds drift; every layer moves less the further away it is
+      final x = 640 + (cx - 640) * f - (i == 0 ? airTime * 2.2 : 0), y = 540 - (540 - cy) * z / zz; // all meet at the horizon
+      _drawFlat(cv, l[i], zz, x, y);
+    }
+    paintAir(cv, name, airTime, z, cx, cy);
+    return paintRichFinish(cv, name);
+  }
+  _drawFlat(cv, img, z, cx, cy);
+}
+
+void _drawFlat(ui.Canvas cv, ui.Image img, double z, double cx, double cy) {
   final m = Aff.identity.translate(640, 360).scale(z, z).translate(-cx, -cy).scale(1 / ss, 1 / ss);
   final p = ui.Paint()
     ..filterQuality = ui.FilterQuality.medium
