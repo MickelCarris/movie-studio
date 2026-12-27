@@ -543,7 +543,7 @@ void _drawHead(Cx c, CreatureLook k, double x, double y, double r, double t, dou
   final n = k.eyes.length;
   final base = switch (n) { 1 => 0.38, 2 => 0.3, 3 => 0.25, _ => 0.2 } * r;
   final wide = expr == 'surprised' ? 1.16 : 1.0;
-  final lid = switch (expr) { 'smug' || 'dazed' => 0.42, 'angry' => 0.22, _ => 0.0 };
+  final lid = switch (expr) { 'dazed' => 0.42, 'smug' => 0.2, 'angry' => 0.22, _ => 0.0 };
   final shut = math.max(blink, 0.0);
   for (var i = 0; i < n; i++) {
     final e = k.eyes[i];
