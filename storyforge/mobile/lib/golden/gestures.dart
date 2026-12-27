@@ -62,7 +62,7 @@ class GestureDef {
     final name = (j['name'] ?? '').toString().trim().toLowerCase();
     if (name.isEmpty || name.length > 40) throw GestureError('The action needs a short name.');
     final length = _n(j['length'] ?? 2.5, 'length');
-    if (length < 0.5 || length > 6) throw GestureError('length must be 0.5 to 6 seconds.');
+    if (length < 0.3 || length > 6) throw GestureError('length must be 0.3 to 6 seconds.');
     final raw = j['keys'];
     if (raw is! List || raw.length < 2 || raw.length > 24) throw GestureError('An action needs 2 to 24 key poses.');
     final keys = <GestureKey>[];

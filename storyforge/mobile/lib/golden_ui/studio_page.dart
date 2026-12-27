@@ -192,7 +192,8 @@ class _GoldenStudioPageState extends State<GoldenStudioPage> {
         }
         ep = await tamilEpisode(ep, given: tamilScript, onProgress: say);
         try {
-          voices = await gm.make(ep, how: tamilHow, onProgress: say);
+          // "(whispers)" beside a name in the script is how the line is spoken
+          voices = await gm.make(ep, how: {for (final s in ep.shots) if (s.ex['how'] != null) s.id: '${s.ex['how']}', ...tamilHow}, onProgress: say);
         } finally {
           if (mounted) setState(() => _voiceNotes = List.of(gm.notes));
         }

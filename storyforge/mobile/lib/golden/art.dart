@@ -6,6 +6,7 @@ import 'dart:ui' as ui;
 
 import 'creature.dart';
 import 'cx.dart';
+import 'real.dart' show SceneLight;
 import 'pyrandom.dart';
 
 const skin = C3(0.66, 0.45, 0.32);
@@ -558,8 +559,52 @@ bool shadeFigures = true;
 /// so a scene can put a ladle, a book or a snack in them. Shoulders too.
 final Map<int, (double, double)> handPos = {}, shoulderPos = {};
 
+/// The light of the place, set by the scene: people take its colour and throw
+/// their shadow on the ground. Null = plain studio light (pictures, previews).
+SceneLight? figureLight;
+
+/// Off while someone jumps, sits or lies (their feet are not on the ground).
+bool figureShadow = true;
+
+/// A colour as it looks in the air of the place (for arms drawn on top of a figure).
+C3 inAir(C3 k) {
+  final l = figureLight;
+  if (l == null || l.tint == 0) return k;
+  final t = l.tint * 0.62, a = l.ambient;
+  return C3(k.r + (a.r - k.r) * t, k.g + (a.g - k.g) * t, k.b + (a.b - k.b) * t);
+}
+
+void _groundShadow(Cx c, double x, double y, double h, SceneLight l) {
+  c.save();
+  c.cv.save();
+  c.cv.transform(c.ctm.m4());
+  c.cv.translate(x, y);
+  // the body as a few soft shapes, laid on the ground away from the light
+  c.cv.save();
+  c.cv.transform(Aff(1, 0, l.dx * l.shadowLength, 0.24, 0, 0).m4());
+  final p = ui.Paint()
+    ..color = ui.Color.fromRGBO(14, 6, 14, l.shadow * 0.85)
+    ..maskFilter = ui.MaskFilter.blur(ui.BlurStyle.normal, h * 0.022);
+  final body = ui.Path()
+    ..addOval(ui.Rect.fromCenter(center: ui.Offset(0, -h * 0.78), width: h * 0.3, height: h * 0.32))
+    ..addRRect(ui.RRect.fromRectAndRadius(ui.Rect.fromLTWH(-h * 0.13, -h * 0.64, h * 0.26, h * 0.4), ui.Radius.circular(h * 0.08)))
+    ..addRect(ui.Rect.fromLTWH(-h * 0.1, -h * 0.3, h * 0.08, h * 0.3))
+    ..addRect(ui.Rect.fromLTWH(h * 0.02, -h * 0.3, h * 0.08, h * 0.3));
+  c.cv.drawPath(body, p);
+  c.cv.restore();
+  c.cv.drawOval(
+      ui.Rect.fromCenter(center: ui.Offset(0, h * 0.004), width: h * 0.36, height: h * 0.05),
+      ui.Paint()
+        ..color = ui.Color.fromRGBO(14, 6, 12, math.min(0.8, l.shadow * 1.5))
+        ..maskFilter = ui.MaskFilter.blur(ui.BlurStyle.normal, h * 0.012));
+  c.cv.restore();
+  c.restore();
+}
+
 void _shadeLayer(Cx c, double x, double y, double h, double flip, void Function() draw) {
   if (!shadeFigures) return draw();
+  final light = figureLight;
+  if (light != null && figureShadow && h < 480) _groundShadow(c, x, y, h, light);
   final m = c.ctm;
   final x0 = m.tx(x - h * 0.5, y - h * 1.02), y0 = m.ty(x - h * 0.5, y - h * 1.02);
   final x1 = m.tx(x + h * 0.5, y + h * 0.02), y1 = m.ty(x + h * 0.5, y + h * 0.02);
@@ -588,6 +633,20 @@ void _shadeLayer(Cx c, double x, double y, double h, double flip, void Function(
           ui.Color(0x00000000),
           ui.Color(0x38140803),
         ], const [0.0, 0.3, 0.7, 1.0]));
+  if (light != null) {
+    // the air of the place: its shade over everyone, its light on the side it comes from
+    final right = light.dx > 0;
+    if (light.tint > 0) {
+      c.cv.drawRect(r, ui.Paint()
+        ..blendMode = ui.BlendMode.srcATop
+        ..color = col(light.ambient.r, light.ambient.g, light.ambient.b, light.tint * 0.62));
+    }
+    final a = 0.1 + light.tint * 0.5, k = light.color;
+    c.cv.drawRect(r, ui.Paint()
+      ..blendMode = ui.BlendMode.srcATop
+      ..shader = ui.Gradient.linear(right ? r.centerRight : r.centerLeft, right ? r.centerLeft : r.centerRight,
+          [col(k.r, k.g, k.b, a), col(k.r, k.g, k.b, a * 0.3), col(k.r, k.g, k.b, 0)], const [0.12, 0.42, 0.62]));
+  }
   c.cv.restore();
 }
 
@@ -1285,6 +1344,25 @@ void crow(Cx c, double x, double y, double s, double t,
 double creatureFlap = 0;
 
 void personSide(Cx c, String who, double x, double y, double h,
+    {double t = 0,
+    double phase = 0.0,
+    bool run = false,
+    double mouth = 0,
+    double blink = 0,
+    String expr = 'smile',
+    double seedr = 0,
+    double dirn = 1,
+    (double, double)? carry,
+    CharLook? charLook}) {
+  if (charLook?.creature != null || figureLight == null) {
+    return _personSideRaw(c, who, x, y, h, t: t, phase: phase, run: run, mouth: mouth, blink: blink, expr: expr,
+        seedr: seedr, dirn: dirn, carry: carry, charLook: charLook);
+  }
+  _shadeLayer(c, x, y, h, 1, () => _personSideRaw(c, who, x, y, h, t: t, phase: phase, run: run, mouth: mouth,
+      blink: blink, expr: expr, seedr: seedr, dirn: dirn, carry: carry, charLook: charLook));
+}
+
+void _personSideRaw(Cx c, String who, double x, double y, double h,
     {double t = 0,
     double phase = 0.0,
     bool run = false,

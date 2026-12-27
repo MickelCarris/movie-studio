@@ -84,11 +84,9 @@ void main() {
     final cast = await tester.runAsync(CastStore.load);
     expect(cast!.byName('Kuttan')!.look.creature!.eyes.last.kind, 'star');
     expect(cast.byName('Malli')!.builtIn, isTrue);
-    // the approved baby crow and alien come with the app, locked
-    for (final n in ['Kutti', 'Zyn']) {
-      expect(cast.byName(n)!.builtIn, isTrue);
-    }
-    expect([for (final e in cast.byName('Kutti')!.look.creature!.eyes) e.kind], ['round', 'star']);
+    // the approved alien comes with the app, locked
+    expect(cast.byName('Zyn')!.builtIn, isTrue);
+    expect(cast.byName('Kutti'), isNull); // taken out of the series
     expect(cast.byName('Zyn')!.look.creature!.eyes.length, 3);
   });
 

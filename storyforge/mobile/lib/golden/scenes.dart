@@ -14,6 +14,7 @@ import 'props.dart';
 import 'pyrandom.dart';
 import 'scenes_more.dart';
 import 'scenes4.dart' show bentArm;
+import 'scenes6.dart' show scenes6Kinds, applyCamera;
 import 'scenes5.dart' show scenes5Kinds, giveThings, handedThing;
 
 const int vw = 1280, vh = 720, fps = 30;
@@ -119,6 +120,7 @@ Set<(String, bool)> placesFor(Shot s) {
 const sceneKinds = {
   ...moreSceneKinds,
   ...scenes5Kinds,
+  ...scenes6Kinds,
   'cu', 'establish', 'walk', 'prop_cu', 'prop_move', 'well_cu', 'village_night', 'forest_walk', 'forest_kneel', 'crow_land', 'stone_cu',
   'seed_cu', 'lane_run', 'pot_cu', 'kitchen_stir', 'photo_cu', 'bury', 'window_open',
   'crow_sill', 'plant_kneel', 'soil_cu', 'square_tree', 'tree_sway', 'tree_cu', 'leaf_fall',
@@ -198,6 +200,22 @@ void _photo(Cx c) {
 
 /// Paints frame [t] (seconds into the shot) of shot [s] on [cv] (1280x720).
 void paintScene(ui.Canvas cv, Planned s, double t, PlaceImages pl, [CastBook? cast]) {
+  final place = (s.ex['place'] ?? s.ex['bg']) as String?;
+  figureLight = place == null ? null : lightFor(place);
+  figureShadow = !const {'cheer', 'faint_any', 'memory_bubble'}.contains(s.kind);
+  final cam = s.ex['cam'] as String?;
+  cv.save();
+  if (cam != null) applyCamera(cv, cam, t, s.d);
+  try {
+    _paintScene(cv, s, t, pl, cast);
+  } finally {
+    figureLight = null;
+    figureShadow = true;
+    cv.restore();
+  }
+}
+
+void _paintScene(ui.Canvas cv, Planned s, double t, PlaceImages pl, [CastBook? cast]) {
   final k = s.kind;
   final d = s.d, p = t / d, m = mouthAt(s, t);
   final ex = s.ex;
@@ -288,6 +306,17 @@ void paintScene(ui.Canvas cv, Planned s, double t, PlaceImages pl, [CastBook? ca
         }
         if (bg == 'kitchen' && s.flag('seed')) glow(c, 700, 640, 300, const C3(1, 0.8, 0.3), 0.25);
         cuExtras(c, s, t, lk);
+        final to = cast?.byName('${ex['to'] ?? ''}');
+        if (to != null && to.kind == 'person' && to.look.creature == null) {
+          // whoever they are talking to: the back of a head and a shoulder, close and out of focus
+          final dirn = ((ex['turn'] as num?) ?? 0) >= 0 ? 1.0 : -1.0;
+          cv.saveLayer(null, ui.Paint()..imageFilter = ui.ImageFilter.blur(sigmaX: 7, sigmaY: 7, tileMode: ui.TileMode.decal));
+          personBack(c, to.look.body, 640 + dirn * 590, to.look.body == 'malli' || to.look.body == 'bala' ? 1560 : 1470, 1420, t: t, charLook: to.look);
+          cv.drawRect(const ui.Rect.fromLTWH(-200, -200, 1700, 1200), ui.Paint()
+            ..blendMode = ui.BlendMode.srcATop
+            ..color = const ui.Color(0x55100814));
+          cv.restore();
+        }
       }
     case 'well_cu':
       _blank(cv, const C3(0.02, 0.03, 0.07));
@@ -947,9 +976,10 @@ void paintScene(ui.Canvas cv, Planned s, double t, PlaceImages pl, [CastBook? ca
     case 'establish':
       // A place, slowly pushing in; characters from the cast standing in it.
       final place = (ex['place'] as String?) ?? 'square';
-      final z = 1.02 + 0.06 * p, cx = 640 + 15 * p;
-      drawPlace(cv, pl.get(place, false), z, cx, 380);
-      final c = Cx(cv, _view(z, cx, 380));
+      final near = s.flag('near') && place != 'shop'; // what people do matters: come close
+      final z = near ? 1.95 + 0.08 * p : 1.02 + 0.06 * p, mid = near && place == 'village_night' ? 812.0 : 640.0, cx = near ? mid : 640 + 15 * p, cy = near ? 534.0 : 380.0;
+      drawPlace(cv, pl.get(place, false), z, cx, cy);
+      final c = Cx(cv, _view(z, cx, cy));
       final night = place == 'village_night' || place == 'bedroom' || place == 'square_eve';
       final treeSize = (ex['tree'] as num?)?.toDouble();
       if (treeSize != null) {
@@ -968,7 +998,7 @@ void paintScene(ui.Canvas cv, Planned s, double t, PlaceImages pl, [CastBook? ca
       for (var i = 0; i < n; i++) {
         final ch = people[i];
         if (low(ch)) continue;
-        final x = n == 1 ? 640.0 : 420 + 440 * i / (n - 1);
+        final x = n == 1 ? mid : near ? mid + (i - (n - 1) / 2) * 135 : 420 + 440 * i / (n - 1);
         if (ch.kind == 'crow') {
           crow(c, x, 640, 150, t, blink: blinkAt(t, i + 2), look: x > 640 ? -1 : 1);
         } else {

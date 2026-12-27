@@ -8,6 +8,7 @@ import 'art.dart' show glow;
 import 'cx.dart';
 import 'places4.dart';
 import 'pyrandom.dart';
+import 'rich_places.dart';
 
 const double ss = 1.5;
 const int bw = 1920, bh = 1080;
@@ -80,6 +81,7 @@ void _jars(Cx c) {
 
 /// Draws place [name] in 1280x720 world units (the context is pre-scaled).
 void paintPlace(Cx c, String name) {
+  if (richPlaces && richPlaceNames.contains(name)) return paintRichPlace(c, name);
   final R = PyRandom(3);
   switch (name) {
     case 'forest':
@@ -431,7 +433,7 @@ class Places {
   final Map<String, ui.Image> _cache = {};
 
   Future<ui.Image> get(String name, {bool blur = false}) async {
-    final key = '$name|$blur';
+    final key = '$name|$blur|$richPlaces';
     final hit = _cache[key];
     if (hit != null) return hit;
     ui.Image img;

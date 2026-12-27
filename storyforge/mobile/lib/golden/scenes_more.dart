@@ -13,6 +13,7 @@ import 'cast.dart';
 import 'cx.dart';
 import 'pyrandom.dart';
 import 'scenes.dart';
+import 'scenes6.dart';
 import 'scenes4.dart';
 
 const moreSceneKinds = {
@@ -30,7 +31,7 @@ Set<(String, bool)> placesForMore(Shot s) {
     'palm_cu' when s.ex['text'] != null => {(place ?? 'bedroom_day', true)},
     'kneel_tree' => {(place ?? 'village_night', false)},
     'fruit_cu' || 'reflection_cu' => {('square_eve', true)},
-    _ => placesFor4(s),
+    _ => placesFor6(s).isNotEmpty ? placesFor6(s) : placesFor4(s),
   };
 }
 
@@ -1060,11 +1061,11 @@ bool paintMoreScenes(ui.Canvas cv, Planned s, double t, PlaceImages pl, CastBook
       final bHead = rot(bx, by - 77 * bu, bx, by, bLean);
       final bSL = rot(bx - 10 * bu, by - 59 * bu, bx, by, bLean); // child's shoulder towards her
       final bSR = rot(bx + 10 * bu, by - 59 * bu, bx, by, bLean);
-      final aSleeve = a.sleeve, bSleeve = b.sleeve;
+      final aSleeve = inAir(a.sleeve), bSleeve = inAir(b.sleeve);
       // her right arm goes behind the child's back
       final elbow = (aSR.$1 + 40, aSR.$2 + 150);
-      taper(c, aSR.$1, aSR.$2, elbow.$1, elbow.$2, 6 * au, 5 * au, a.skin, out: 3);
-      taper(c, elbow.$1, elbow.$2, bSR.$1 + 20, bSR.$2 + 30, 5 * au, 4 * au, a.skin, out: 3);
+      taper(c, aSR.$1, aSR.$2, elbow.$1, elbow.$2, 6 * au, 5 * au, inAir(a.skin), out: 3);
+      taper(c, elbow.$1, elbow.$2, bSR.$1 + 20, bSR.$2 + 30, 5 * au, 4 * au, inAir(a.skin), out: 3);
       c.save();
       c.translate(ax, ay);
       c.rotate(aLean);
@@ -1093,22 +1094,22 @@ bool paintMoreScenes(ui.Canvas cv, Planned s, double t, PlaceImages pl, CastBook
           arm: const {-1: double.nan, 1: 0.25}, charLook: b);
       c.restore();
       // her hand on the child's far shoulder
-      hand(c, bSR.$1 + 18, bSR.$2 + 26, 3.2 * au, -2.2, a.skin, 1, 0.6);
+      hand(c, bSR.$1 + 18, bSR.$2 + 26, 3.2 * au, -2.2, inAir(a.skin), 1, 0.6);
       // the child's arm round her waist, the hand holding her clothes
       final grip = rot(ax - 1 * au, ay - 33 * au, ax, ay, aLean);
       final bEl = (bSL.$1 - 30, bSL.$2 + 70);
-      taper(c, bSL.$1, bSL.$2, bEl.$1, bEl.$2, 5 * bu, 4.2 * bu, b.skin, out: 2.5);
+      taper(c, bSL.$1, bSL.$2, bEl.$1, bEl.$2, 5 * bu, 4.2 * bu, inAir(b.skin), out: 2.5);
       taper(c, bSL.$1, bSL.$2, bSL.$1 + (bEl.$1 - bSL.$1) * 0.4, bSL.$2 + (bEl.$2 - bSL.$2) * 0.4, 7 * bu, 6 * bu, bSleeve, out: 2.5);
-      taper(c, bEl.$1, bEl.$2, grip.$1, grip.$2, 4.2 * bu, 3.6 * bu, b.skin, out: 2.5);
-      hand(c, grip.$1, grip.$2, 3 * bu, 1.9, b.skin, -1, 0.8);
+      taper(c, bEl.$1, bEl.$2, grip.$1, grip.$2, 4.2 * bu, 3.6 * bu, inAir(b.skin), out: 2.5);
+      hand(c, grip.$1, grip.$2, 3 * bu, 1.9, inAir(b.skin), -1, 0.8);
       // her other arm comes across, the hand stroking the child's hair
       final stroke = math.sin(t * 1.8) * 10;
       final hand2 = (bHead.$1 - 40 + stroke, bHead.$2 - 60);
       final el2 = rot(ax + 1 * au, ay - 40 * au, ax, ay, aLean);
-      taper(c, aSL.$1, aSL.$2, el2.$1, el2.$2, 6.2 * au, 5 * au, a.skin, out: 3);
+      taper(c, aSL.$1, aSL.$2, el2.$1, el2.$2, 6.2 * au, 5 * au, inAir(a.skin), out: 3);
       taper(c, aSL.$1, aSL.$2, aSL.$1 + (el2.$1 - aSL.$1) * 0.45, aSL.$2 + (el2.$2 - aSL.$2) * 0.45, 8 * au, 6.5 * au, aSleeve, out: 3);
-      taper(c, el2.$1, el2.$2, hand2.$1, hand2.$2, 5 * au, 4 * au, a.skin, out: 3);
-      hand(c, hand2.$1, hand2.$2, 3.2 * au, -2.4, a.skin, 1, 0.45);
+      taper(c, el2.$1, el2.$2, hand2.$1, hand2.$2, 5 * au, 4 * au, inAir(a.skin), out: 3);
+      hand(c, hand2.$1, hand2.$2, 3.2 * au, -2.4, inAir(a.skin), 1, 0.45);
       return true;
     case 'two_shot':
       // Two characters together (one holds the other's face, or they stand side by side).
@@ -1289,5 +1290,5 @@ bool paintMoreScenes(ui.Canvas cv, Planned s, double t, PlaceImages pl, CastBook
       }
       return true;
   }
-  return paint4(cv, s, t, pl, cast);
+  return paint6(cv, s, t, pl, cast) || paint4(cv, s, t, pl, cast);
 }

@@ -47,10 +47,10 @@ void bentArm(Cx c, CharLook lk, int side, (double, double) elbow, (double, doubl
   // wings, paws and spirits have no bending arm: they keep their own pose
   if (lk.creature != null && lk.creature!.plan != 'biped') return;
   final (sx, sy) = shoulderPos[side] ?? (0.0, 0.0);
-  taper(c, sx, sy, elbow.$1, elbow.$2, 6.0 * u, 5 * u, lk.skin);
-  taper(c, elbow.$1, elbow.$2, handAt.$1, handAt.$2, 5 * u, 4 * u, lk.skin);
-  taper(c, sx, sy, sx + (elbow.$1 - sx) * 0.6, sy + (elbow.$2 - sy) * 0.6, 8 * u, 6.5 * u, lk.sleeve);
-  hand(c, handAt.$1, handAt.$2, 3 * u, math.atan2(handAt.$2 - elbow.$2, handAt.$1 - elbow.$1) - math.pi / 2, lk.skin, -side.toDouble());
+  taper(c, sx, sy, elbow.$1, elbow.$2, 6.0 * u, 5 * u, inAir(lk.skin));
+  taper(c, elbow.$1, elbow.$2, handAt.$1, handAt.$2, 5 * u, 4 * u, inAir(lk.skin));
+  taper(c, sx, sy, sx + (elbow.$1 - sx) * 0.6, sy + (elbow.$2 - sy) * 0.6, 8 * u, 6.5 * u, inAir(lk.sleeve));
+  hand(c, handAt.$1, handAt.$2, 3 * u, math.atan2(handAt.$2 - elbow.$2, handAt.$1 - elbow.$1) - math.pi / 2, inAir(lk.skin), -side.toDouble());
 }
 
 /// Banana chip held between fingers.

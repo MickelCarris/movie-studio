@@ -23,7 +23,7 @@ import 'scenes4.dart' show memoryBubble, murukku;
 const scenes5Kinds = {'give', 'faint_any', 'cheer', 'memory_bubble', 'gesture'};
 
 /// Things that can be handed over without a drawing from the library.
-const giveThings = {'murukku', 'snack', 'snacks', 'money', 'notes', 'rupees', 'coin', 'coins', 'letter', 'paper', 'note'};
+const giveThings = {'ladle', 'account book', 'book', 'murukku', 'snack', 'snacks', 'money', 'notes', 'rupees', 'coin', 'coins', 'letter', 'paper', 'note'};
 
 Set<(String, bool)> placesFor5(Shot s) {
   final place = (s.ex['place'] as String?) ?? 'square';
@@ -48,6 +48,38 @@ void handedThing(Cx c, String thing, double x, double y, double size, double t) 
   switch (thing) {
     case 'murukku' || 'snack' || 'snacks':
       murukku(c, x, y - 4, size * 0.16, t * 0.5);
+    case 'ladle':
+      // a long steel ladle, held upright
+      c.save();
+      c.translate(x, y);
+      c.rotate(0.18);
+      for (final (w, k) in const [(0.075, C3(0.25, 0.25, 0.28)), (0.05, C3(0.78, 0.8, 0.83)), (0.016, C3(1, 1, 1))]) {
+        rgb(c, inAir(k));
+        c.setLineWidth(size * w);
+        c.moveTo(0, size * 0.45);
+        c.lineTo(0, -size * 0.85);
+        c.stroke();
+      }
+      ell(c, 0, -size * 1.0, size * 0.24, size * 0.2);
+      fillStroke(c, inAir(const C3(0.7, 0.72, 0.76)), lw: size * 0.02);
+      ell(c, size * 0.02, -size * 1.02, size * 0.17, size * 0.13);
+      fillStroke(c, inAir(const C3(0.4, 0.42, 0.46)), lw: 0);
+      ell(c, -size * 0.12, -size * 1.1, size * 0.05, size * 0.03);
+      fillStroke(c, const C3(1, 1, 1), lw: 0);
+      c.restore();
+    case 'book' || 'account book':
+      c.save();
+      c.translate(x, y - size * 0.1);
+      c.rotate(-0.12);
+      c.rectangle(-size * 0.36, -size * 0.26, size * 0.72, size * 0.52);
+      fillStroke(c, inAir(const C3(0.6, 0.13, 0.12)), lw: size * 0.025);
+      c.rectangle(-size * 0.3, -size * 0.22, size * 0.62, size * 0.05);
+      fillStroke(c, inAir(const C3(0.94, 0.9, 0.8)), lw: 0);
+      rgb(c, inAir(const C3(0.9, 0.7, 0.3)));
+      c.setLineWidth(size * 0.02);
+      c.rectangle(-size * 0.26, -size * 0.12, size * 0.52, size * 0.3);
+      c.stroke();
+      c.restore();
     case 'money' || 'notes' || 'rupees':
       // a small fan of green notes
       for (var k = -1; k <= 1; k++) {
@@ -103,7 +135,7 @@ bool paint5(ui.Canvas cv, Planned s, double t, PlaceImages pl, CastBook? cast) {
       final an = who.isNotEmpty ? who[0] : '', bn = who.length > 1 ? who[1] : '';
       final thing = (ex['thing'] as String?) ?? 'parcel';
       // closer for a hand-over (the shop stays wider: the counter is in front)
-      final z = shop ? 1.18 : 1.75, cy = shop ? 440.0 : 545.0;
+      final z = shop ? 1.18 : 1.75, cy = shop ? 440.0 : 512.0;
       drawPlace(cv, pl.get(place, false), z, 640, cy);
       final c = Cx(cv, _v(z, 640, cy));
       final xa = shop ? 520.0 : 560.0, xb = shop ? 760.0 : 720.0;
