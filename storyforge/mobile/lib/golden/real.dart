@@ -88,9 +88,9 @@ const _day = SceneLight(-0.55, -0.83, C3(1, 0.96, 0.85), C3(1, 0.9, 0.75), 0.0, 
 
 SceneLight lightFor(String? place) => switch (place) {
       'square_eve' => const SceneLight(0.8, -0.5, C3(1, 0.72, 0.45), C3(0.25, 0.12, 0.35), 0.26, 1.0, 0.34, true),
-      'village_night' || 'lane' || 'tree_door_night' || 'malli_night' || 'forest_night' =>
+      'village_night' || 'lane' || 'tree_door_night' || 'forest_night' =>
         const SceneLight(-0.45, -0.89, C3(0.72, 0.82, 1), C3(0.07, 0.1, 0.3), 0.42, 0.55, 0.42, true),
-      'kitchen' || 'bedroom' => const SceneLight(-0.85, -0.4, C3(1, 0.78, 0.45), C3(0.16, 0.08, 0.12), 0.28, 0.7, 0.4, true),
+      'kitchen' || 'bedroom' || 'malli_night' => const SceneLight(-0.85, -0.4, C3(1, 0.78, 0.45), C3(0.16, 0.08, 0.12), 0.28, 0.7, 0.4, true),
       'tree_world' => const SceneLight(0, -1, C3(1, 0.85, 0.5), C3(0.3, 0.16, 0.05), 0.2, 0.3, 0.3, false),
       'forest' => const SceneLight(-0.4, -0.92, C3(1, 0.97, 0.75), C3(0.12, 0.25, 0.1), 0.14, 0.35, 0.34, false),
       'kitchen_day' || 'bedroom_day' || 'shop' || 'murugan_room' =>

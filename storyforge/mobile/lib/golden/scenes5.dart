@@ -23,7 +23,7 @@ import 'scenes4.dart' show memoryBubble, murukku;
 const scenes5Kinds = {'give', 'faint_any', 'cheer', 'memory_bubble', 'gesture'};
 
 /// Things that can be handed over without a drawing from the library.
-const giveThings = {'ladle', 'account book', 'book', 'murukku', 'snack', 'snacks', 'money', 'notes', 'rupees', 'coin', 'coins', 'letter', 'paper', 'note'};
+const giveThings = {'ladle', 'account book', 'book', 'murukku', 'snack', 'snacks', 'money', 'notes', 'rupees', 'coin', 'coins', 'letter', 'paper', 'note', 'receipt'};
 
 Set<(String, bool)> placesFor5(Shot s) {
   final place = (s.ex['place'] as String?) ?? 'square';
@@ -98,7 +98,7 @@ void handedThing(Cx c, String thing, double x, double y, double size, double t) 
         ell(c, x - size * 0.12 + k * size * 0.12, y - k * size * 0.04, size * 0.13, size * 0.13);
         fillStroke(c, const C3(0.85, 0.7, 0.25), lw: size * 0.02);
       }
-    case 'letter' || 'paper' || 'note':
+    case 'letter' || 'paper' || 'note' || 'receipt':
       c.save();
       c.translate(x, y);
       c.rotate(-0.15);

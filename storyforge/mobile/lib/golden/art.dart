@@ -81,6 +81,9 @@ double faceTurn = 0;
 double _turnDx = 0;
 double _lashSide = 1; // -1: left eye (lashes point left), 1: right eye
 
+/// 0..1: how golden the eyes glow (a scripted moment only).
+double eyeGold = 0;
+
 void _eye(Cx c, double x, double y, double r, double blink, Look look, double wide) {
   if (blink > 0.6) {
     c.setLineWidth(r * 0.35);
@@ -131,6 +134,15 @@ void _eye(Cx c, double x, double y, double r, double blink, Look look, double wi
   rgb(c, const C3(0.03, 0.02, 0.02));
   ell(c, ix, iy, r * 0.3, math.min(ry, r * 0.34));
   c.fill();
+  if (eyeGold > 0) {
+    c.setSource(RadialGradient(ix, iy, ir * 0.05, ix, iy, ir)
+      ..stopRgba(0, 1, 1, 0.8, eyeGold)
+      ..stopRgba(0.55, 1, 0.8, 0.22, eyeGold)
+      ..stopRgba(1, 0.8, 0.45, 0.05, eyeGold));
+    ell(c, ix, iy, ir, iry);
+    c.fill();
+    glow(c, ix, iy, r * 2.2, const C3(1, 0.8, 0.3), 0.5 * eyeGold);
+  }
   // lid shadow across the top of the iris
   final lg = LinearGradient(x, y - ry, x, y - ry * 0.2)
     ..stopRgba(0, 0.1, 0.05, 0.03, 0.45)
@@ -1343,6 +1355,9 @@ void crow(Cx c, double x, double y, double s, double t,
 /// Wing beat while a creature flies across (set by the scene; 0 = on foot).
 double creatureFlap = 0;
 
+/// Where the far hand of the next walking figure holds something (like carry).
+(double, double)? farCarry;
+
 void personSide(Cx c, String who, double x, double y, double h,
     {double t = 0,
     double phase = 0.0,
@@ -1436,10 +1451,11 @@ void _personSideRaw(Cx c, String who, double x, double y, double h,
     var ex = sx + _sin(a) * 12 * u, ey = sy + _cos(a) * 12 * u;
     var fa = a + (!run ? 0.35 : 1.3);
     var hx_ = ex + _sin(fa) * 11 * u, hy_ = ey + _cos(fa) * 11 * u;
-    final holding = near && carry != null;
+    final held = near ? carry : farCarry;
+    final holding = held != null;
     if (holding) {
       // two-bone reach from the shoulder to the held point, elbow down
-      final tx = x + carry.$1 * u, ty = y + carry.$2 * u;
+      final tx = x + held.$1 * u, ty = y + held.$2 * u;
       final dx = tx - sx, dy = ty - sy;
       final d = math.min(math.sqrt(dx * dx + dy * dy), 22.6 * u);
       final base = math.atan2(dy, dx);
@@ -1469,6 +1485,7 @@ void _personSideRaw(Cx c, String who, double x, double y, double h,
   }
 
   armF(ph + pi, false);
+  farCarry = null;
   final hs = lk.hairStyle.isEmpty ? 'braids' : lk.hairStyle;
   if (body == 'malli' && (hs == 'bob' || hs == 'buns')) {
     final hx = hip0 + lean * 30 * u + 3 * u, hy = hip1 - 41 * u;

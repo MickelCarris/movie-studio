@@ -6,7 +6,9 @@
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'art.dart' show leaf;
 import 'cx.dart';
+import 'places4.dart' show brassLamp, paintChart;
 import 'pyrandom.dart';
 
 /// Off = the old flat places.
@@ -14,6 +16,7 @@ bool richPlaces = true;
 
 const richPlaceNames = {
   'square', 'square_eve', 'village_night', 'lane', 'forest', 'kitchen', 'kitchen_day', 'bedroom', 'bedroom_day', 'malli_night', //
+  'shop', 'murugan_room', 'tree_world', 'tree_door', 'tree_door_night',
 };
 
 /// The hour: sky, the colour of the light and of the shade, and where it comes from.
@@ -66,7 +69,7 @@ void _shine(ui.Canvas cv, double x, double y, double r, C3 k, double a, [ui.Blen
 
 /// Places painted in layers, for depth (2.5D): the further away, the slower a
 /// layer moves with the camera.
-const layeredPlaces = {'square', 'square_eve', 'village_night', 'lane', 'forest', 'malli_night'};
+const layeredPlaces = {'square', 'square_eve', 'village_night', 'lane', 'forest', 'tree_world', 'tree_door', 'tree_door_night'};
 
 /// How much each layer follows the camera: sky, far, near.
 const layerDepth = [0.3, 0.58, 1.0];
@@ -114,7 +117,25 @@ void paintAir(ui.Canvas cv, String name, double t, double z, double cx, double c
           cv.drawCircle(ui.Offset(x, y), 0.8 + 1.2 * rnd(i, 7), _fill(const C3(1, 0.96, 0.8), 0.25 + 0.3 * math.sin(t * 1.3 + i * 2).abs()));
         }
       }
-    case 'village_night' || 'malli_night':
+    case 'tree_world':
+      for (var i = 0; i < 70; i++) {
+        // golden dust rising
+        final q = (rnd(i, 1) + t * (0.015 + 0.03 * rnd(i, 2))) % 1;
+        final x = rnd(i, 3) * 1280 + 26 * math.sin(t * 0.6 + i), a = math.sin(q * pi);
+        cv.drawCircle(ui.Offset(x, 700 - 700 * q), 1 + 2.2 * rnd(i, 4), _fill(const C3(1, 0.93, 0.6), 0.75 * a));
+      }
+    case 'tree_door':
+      for (var i = 0; i < 7; i++) {
+        // a golden leaf now and then
+        final q = (rnd(i, 1) + t * (0.05 + 0.03 * rnd(i, 2))) % 1, sw = math.sin(t * 1.5 + i * 2.1);
+        cv.save();
+        cv.translate(rnd(i, 3) * 1280 + 50 * sw, 60 + 640 * q);
+        cv.rotate(sw * 0.9 + i);
+        cv.scale(1, 0.3 + 0.6 * math.cos(t * 1.9 + i).abs());
+        cv.drawOval(ui.Rect.fromCenter(center: ui.Offset.zero, width: 22, height: 10), _fill(const C3(0.93, 0.74, 0.22), 0.95));
+        cv.restore();
+      }
+    case 'village_night' || 'tree_door_night':
       for (var i = 0; i < 22; i++) {
         final a = math.max(0.0, math.sin(t * 1.4 + i * 1.7));
         final x = rnd(i, 1) * 1280 + 30 * math.sin(t * 0.5 + i), y = 470 + 220 * rnd(i, 2) + 18 * math.sin(t * 0.8 + i * 2);
@@ -147,6 +168,8 @@ void paintRichFinish(ui.Canvas cv, String name) {
     'square_eve' => (_dusk, 0.42),
     'lane' => (_lane, 0.5),
     'forest' => (_wood, 0.6),
+    'tree_world' => (_hollow, 0.55),
+    'tree_door' => (_morning, 0.4),
     _ => (_night, 0.6),
   };
   _finish(cv, h, edge: e);
@@ -173,7 +196,15 @@ void paintRichPlace(Cx c, String name) {
     case 'bedroom' || 'bedroom_day':
       _bedroom(cv, day: name == 'bedroom_day');
     case 'malli_night':
-      _wellYard(cv, _night, home: true);
+      _malliRoom(cv);
+    case 'shop':
+      _shop(cv);
+    case 'murugan_room':
+      _muruganRoom(cv);
+    case 'tree_world':
+      _treeWorld(cv, _hollow);
+    case 'tree_door' || 'tree_door_night':
+      _treeDoor(cv, name == 'tree_door' ? _morning : _night, night: name != 'tree_door');
   }
   cv.restore();
 }
@@ -592,23 +623,14 @@ void _square(ui.Canvas cv, _Hour h) {
   _finish(cv, h);
 }
 
-void _wellYard(ui.Canvas cv, _Hour h, {bool home = false}) {
-  final r = PyRandom(home ? 58 : 47);
+void _wellYard(ui.Canvas cv, _Hour h) {
+  final r = PyRandom(47);
   _sky(cv, h, r);
   _hills(cv, h, r);
   if (!_on(2)) return;
   _coconut(cv, h, r, 330, 566, 250, 26, d: 0.2);
   _coconut(cv, h, r, 890, 566, 262, -30, d: 0.2);
   _ground(cv, h, r, 560, const C3(0.6, 0.5, 0.4));
-  if (home) {
-    // Malli's own front door, close, with the lamp in its place
-    _house(cv, h, r, 600, 610, 470, 300, const C3(0.86, 0.7, 0.52), lamp: true);
-    _leafy(cv, h, r, 90, 640, 470);
-    _kolam(cv, h, 836, 668, 84);
-    _pot(cv, h, 1140, 646, 24, const C3(0.6, 0.3, 0.2));
-    _pot(cv, h, 1192, 654, 18, const C3(0.85, 0.62, 0.25), brass: true);
-    _shine(cv, 330, 560, 420, const C3(1, 0.58, 0.22), 0.3);
-  } else {
     _house(cv, h, r, 408, 594, 180, 112, const C3(0.86, 0.78, 0.66), lamp: true);
     _house(cv, h, r, 690, 592, 176, 110, const C3(0.7, 0.74, 0.74));
     _house(cv, h, r, 952, 600, 200, 124, const C3(0.84, 0.72, 0.58), lamp: true);
@@ -616,7 +638,6 @@ void _wellYard(ui.Canvas cv, _Hour h, {bool home = false}) {
     _leafy(cv, h, r, 1262, 610, 330);
     _coconut(cv, h, r, 44, 612, 360, 34);
     _well(cv, h, r);
-  }
   _shine(cv, h.sx, 640, 520, h.light, 0.07);
   _finish(cv, h, edge: 0.6);
 }
@@ -967,4 +988,424 @@ void _bedroom(ui.Canvas cv, {required bool day}) {
     cv.restore();
   }
   _finish(cv, h, edge: 0.6);
+}
+
+/// A glass jar with what is in it: grains, sweets, murukku.
+void _glassJar(ui.Canvas cv, _Hour h, PyRandom r, double x, double base, double w, double hh, C3 k, int what) {
+  final b = ui.RRect.fromRectAndRadius(_r(x, base - hh, w, hh), ui.Radius.circular(w * 0.18));
+  cv.drawOval(ui.Rect.fromCenter(center: ui.Offset(x + w * 0.6, base), width: w * 1.3, height: 7), _fill(h.shade * 0.1, 0.5, 3));
+  cv.drawRRect(b, _fill(h.lit(const C3(0.72, 0.8, 0.82), 0.7), 0.55));
+  cv.save();
+  cv.clipRRect(b);
+  final top = base - hh * 0.74;
+  cv.drawRect(_r(x, top, w, hh), ui.Paint()..shader = ui.Gradient.linear(ui.Offset(x, 0), ui.Offset(x + w, 0), [_c(h.lit(k * 1.1, 1)), _c(h.lit(k * 0.62, 0.5))]));
+  for (var i = 0; i < 60; i++) {
+    final px = r.uniform(x + 2, x + w - 2), py = r.uniform(top, base - 2), f = 1 - (px - x) / w;
+    if (what == 0) {
+      cv.drawOval(ui.Rect.fromCenter(center: ui.Offset(px, py), width: 3.4, height: 2.2), _fill(h.lit(k * r.uniform(0.65, 1.3), f), 0.9));
+    } else if (what == 1 && i < 22) {
+      cv.drawCircle(ui.Offset(px, py), 5.4, ui.Paint()..shader = ui.Gradient.radial(ui.Offset(px - 2, py - 2), 7, [_c(h.lit(k * 1.45, 1)), _c(h.lit(k * 0.6, 0.4))]));
+    } else if (what == 2 && i < 14) {
+      cv.drawCircle(ui.Offset(px, py), 6, _pen(h.lit(k * 1.2, f), 2.4));
+      cv.drawCircle(ui.Offset(px, py), 2.4, _pen(h.lit(k * 0.7, f), 1.6));
+    }
+  }
+  cv.restore();
+  cv.drawRRect(b, _pen(h.lit(const C3(0.3, 0.36, 0.38), 0.5), 1.3, 0.8));
+  cv.drawRRect(ui.RRect.fromRectAndRadius(_r(x + w * 0.12, base - hh * 0.9, w * 0.13, hh * 0.74), ui.Radius.circular(3)), _fill(const C3(1, 1, 1), 0.55));
+  cv.drawRRect(ui.RRect.fromRectAndRadius(_r(x + w * 0.8, base - hh * 0.8, w * 0.06, hh * 0.5), const ui.Radius.circular(2)), _fill(const C3(1, 1, 1), 0.3));
+  final lid = _r(x - 1.5, base - hh - 5, w + 3, 11);
+  cv.drawRRect(ui.RRect.fromRectAndRadius(lid, const ui.Radius.circular(3)), ui.Paint()..shader = ui.Gradient.linear(lid.centerLeft, lid.centerRight, [_c(h.lit(const C3(0.86, 0.3, 0.22), 1)), _c(h.lit(const C3(0.4, 0.1, 0.08), 0.5))]));
+}
+
+void _plank(ui.Canvas cv, _Hour h, PyRandom r, double x, double y, double w, double hh) {
+  const teak = C3(0.46, 0.28, 0.15);
+  cv.drawRect(_r(x + 6, y + hh, w, 13), _fill(h.shade * 0.1, 0.5, 5));
+  final b = _r(x, y, w, hh);
+  cv.drawRect(b, _down(b, [h.lit(teak * 1.7, 1), h.lit(teak * 1.1, 0.7), h.lit(teak * 0.55, 0.3)], [0, 0.25, 1]));
+  for (var i = 0; i < w / 26; i++) {
+    final px = r.uniform(x, x + w - 30), py = y + r.uniform(3, hh - 2);
+    cv.drawLine(ui.Offset(px, py), ui.Offset(px + r.uniform(12, 40), py + r.uniform(-1, 1)), _pen(h.lit(teak * 0.4, 0.3), 1, 0.5));
+  }
+}
+
+void _shop(ui.Canvas cv) {
+  const h = _indoorDay;
+  final r = PyRandom(51);
+  _room(cv, h, r, const C3(0.6, 0.72, 0.62), 520, 330);
+  for (var row = 0; row < 3; row++) {
+    final y = 180.0 + row * 110;
+    cv.drawRect(_r(680, y - 92, 560, 92), _fill(h.shade * 0.3, 0.2, 8)); // the shade between the shelves
+    _plank(cv, h, r, 680, y, 560, 18);
+    for (var i = 0; i < 7; i++) {
+      const hues = [C3(0.93, 0.7, 0.2), C3(0.85, 0.32, 0.2), C3(0.45, 0.62, 0.28), C3(0.95, 0.88, 0.72), C3(0.74, 0.46, 0.2)];
+      _glassJar(cv, h, r, 716 + i * 76.0, y, 50, 72, hues[(i * 2 + row) % 5], (i + row * 2) % 3);
+    }
+    for (final x in const [690.0, 1220.0]) {
+      cv.drawPath(_poly([(x, y + 18), (x + 12, y + 18), (x, y + 46)]), _fill(h.lit(const C3(0.35, 0.2, 0.1), 0.5)));
+    }
+  }
+  // the calendar, where it always hung
+  cv.drawRect(_r(388, 130, 150, 200), _fill(h.shade * 0.1, 0.45, 6));
+  cv.drawRect(_r(380, 120, 150, 200), _down(_r(380, 120, 150, 200), [h.lit(const C3(0.99, 0.97, 0.92), 0.95), h.lit(const C3(0.9, 0.87, 0.8), 0.85)]));
+  cv.drawRect(_r(380, 120, 150, 50), _fill(h.lit(const C3(0.76, 0.13, 0.1), 0.95)));
+  cv.drawCircle(const ui.Offset(455, 145), 15, _fill(h.lit(const C3(0.96, 0.76, 0.26), 1)));
+  for (var q = 0; q < 4; q++) {
+    for (var k = 0; k < 5; k++) {
+      cv.drawRect(_r(392.0 + k * 27, 185.0 + q * 32, 18, 18), _fill(h.lit(k == 4 ? const C3(0.75, 0.2, 0.16) : const C3(0.36, 0.35, 0.36), 0.8), 0.55));
+    }
+  }
+  cv.drawLine(const ui.Offset(455, 98), const ui.Offset(420, 120), _pen(h.lit(const C3(0.4, 0.34, 0.26), 0.7), 1.6));
+  cv.drawLine(const ui.Offset(455, 98), const ui.Offset(490, 120), _pen(h.lit(const C3(0.4, 0.34, 0.26), 0.7), 1.6));
+  // strings of little packets
+  for (var k = 0; k < 4; k++) {
+    final x = 218.0 + k * 34;
+    cv.drawLine(ui.Offset(x, 60), ui.Offset(x, 262), _pen(h.lit(const C3(0.7, 0.65, 0.5), 0.8), 1.4));
+    for (var i = 0; i < 6; i++) {
+      final kk = const [C3(0.9, 0.24, 0.18), C3(0.96, 0.75, 0.16), C3(0.2, 0.5, 0.75), C3(0.3, 0.62, 0.32)][(k + i) % 4];
+      cv.save();
+      cv.translate(x, 74.0 + i * 32);
+      cv.rotate(r.uniform(-0.12, 0.12));
+      cv.drawRect(_r(-11, 3, 24, 28), _fill(h.shade * 0.1, 0.3, 3));
+      cv.drawRect(_r(-13, 0, 26, 28), _down(_r(-13, 0, 26, 28), [h.lit(kk * 1.3, 1), h.lit(kk * 0.7, 0.7)]));
+      cv.drawOval(_r(-8, 8, 16, 11), _fill(h.lit(const C3(0.98, 0.95, 0.85), 1), 0.9));
+      cv.drawRect(_r(-9, 2, 4, 24), _fill(const C3(1, 1, 1), 0.28));
+      cv.restore();
+    }
+  }
+  // a hand of bananas from a hook
+  cv.drawLine(const ui.Offset(112, 60), const ui.Offset(112, 128), _pen(h.lit(const C3(0.5, 0.42, 0.28), 0.6), 5));
+  for (var row = 0; row < 5; row++) {
+    for (var i = -3; i <= 3; i++) {
+      final y0 = 132.0 + row * 24, x1 = 112 + i * 15.0;
+      final p = ui.Path()
+        ..moveTo(112 + i * 5.0, y0)
+        ..quadraticBezierTo(x1 + i * 4, y0 + 4, x1 + i * 2.4, y0 + 34 - i.abs() * 3);
+      cv.drawPath(p, _pen(h.lit(const C3(0.4, 0.32, 0.08), 0.3), 13));
+      cv.drawPath(p, _pen(h.lit(const C3(0.93, 0.76, 0.18), i < 1 ? 1 : 0.55), 10));
+      cv.drawPath(p.shift(const ui.Offset(-2, -1)), _pen(h.lit(const C3(1, 0.93, 0.5), 1), 2.6, 0.7));
+      cv.drawCircle(ui.Offset(x1 + i * 2.4, y0 + 36 - i.abs() * 3), 2.4, _fill(h.lit(const C3(0.2, 0.14, 0.06), 0.4)));
+    }
+  }
+  // the hanging scale
+  final brass = h.lit(const C3(0.82, 0.62, 0.26), 0.95);
+  cv.drawLine(const ui.Offset(596, 56), const ui.Offset(596, 214), _pen(brass * 0.7, 3));
+  cv.drawLine(const ui.Offset(546, 218), const ui.Offset(646, 210), _pen(brass, 5));
+  for (final (x, y) in const [(546.0, 218.0), (646.0, 210.0)]) {
+    cv.drawLine(ui.Offset(x, y), ui.Offset(x - 22, y + 82), _pen(brass * 0.8, 1.4));
+    cv.drawLine(ui.Offset(x, y), ui.Offset(x + 22, y + 82), _pen(brass * 0.8, 1.4));
+    cv.drawArc(ui.Rect.fromCenter(center: ui.Offset(x, y + 81), width: 52, height: 30), 0, pi, true, ui.Paint()..shader = ui.Gradient.linear(ui.Offset(x - 26, 0), ui.Offset(x + 26, 0), [_c(brass * 1.3), _c(brass * 0.5)]));
+  }
+  _pot(cv, h, 1140, 640, 40, const C3(0.66, 0.33, 0.2));
+  _finish(cv, h, edge: 0.5);
+}
+
+void _muruganRoom(ui.Canvas cv) {
+  const h = _indoorDay;
+  final r = PyRandom(41);
+  _room(cv, h, r, const C3(0.9, 0.74, 0.55), 560, 760);
+  _window(cv, h, r, _r(860, 130, 300, 250), day: true, frame: 16);
+  _plank(cv, h, r, 844, 384, 332, 16);
+  for (var k = 0; k < 6; k++) {
+    cv.drawPath(
+        _poly([(876.0 + k * 46, 384), (914.0 + k * 46, 384), (690.0 + k * 74, 720), (610.0 + k * 74, 720)]),
+        ui.Paint()
+          ..blendMode = ui.BlendMode.plus
+          ..maskFilter = const ui.MaskFilter.blur(ui.BlurStyle.normal, 5)
+          ..shader = ui.Gradient.linear(const ui.Offset(960, 380), const ui.Offset(760, 720), const [ui.Color(0x34FFF0C8), ui.Color(0x0AFFF0C8)]));
+  }
+  cv.drawRect(_r(342, 156, 330, 300), _fill(h.shade * 0.1, 0.4, 9));
+  paintChart(Cx(cv), 330, 140, 330, 300);
+  _plank(cv, h, r, 40, 270, 260, 22);
+  _pot(cv, h, 100, 270, 27, const C3(0.86, 0.62, 0.22), brass: true);
+  _pot(cv, h, 168, 270, 21, const C3(0.6, 0.62, 0.66), brass: true);
+  _glassJar(cv, h, r, 210, 270, 44, 62, const C3(0.93, 0.7, 0.2), 2);
+  // his umbrella and spare towel on pegs
+  for (final (x, k) in const [(80.0, C3(0.94, 0.5, 0.16)), (138.0, C3(0.96, 0.95, 0.9))]) {
+    final p = ui.Path()..moveTo(x, 330)..quadraticBezierTo(x + 24, 336, x + 38, 330)..quadraticBezierTo(x + 44, 400, x + 34, 462)..quadraticBezierTo(x + 18, 468, x + 4, 460)..quadraticBezierTo(x - 6, 396, x, 330)..close();
+    cv.drawPath(p.shift(const ui.Offset(8, 7)), _fill(h.shade * 0.1, 0.35, 6));
+    cv.drawPath(p, _fill(h.lit(k, 0.8)));
+    cv.save();
+    cv.clipPath(p);
+    for (var i = 0; i < 5; i++) {
+      cv.drawLine(ui.Offset(x + i * 9, 328), ui.Offset(x + i * 9 + 3, 470), _pen(h.lit(k * (i.isEven ? 0.55 : 1.3), 0.8), 5, 0.4, 2.4));
+    }
+    cv.restore();
+    cv.drawCircle(ui.Offset(x + 19, 330), 5, _fill(h.lit(const C3(0.4, 0.24, 0.12), 0.8)));
+  }
+  // the woven mat
+  final mat = _poly([(120, 610), (760, 610), (820, 690), (60, 690)]);
+  cv.drawPath(mat.shift(const ui.Offset(6, 6)), _fill(h.shade * 0.1, 0.5, 6));
+  cv.drawPath(mat, _down(_r(60, 610, 760, 80), [h.lit(const C3(0.82, 0.66, 0.4), 0.9), h.lit(const C3(0.68, 0.5, 0.28), 0.8)]));
+  cv.save();
+  cv.clipPath(mat);
+  for (var i = 0; i < 90; i++) {
+    cv.drawLine(ui.Offset(120 + i * 7.1, 610), ui.Offset(60 + i * 8.45, 690), _pen(h.lit(i % 9 < 2 ? const C3(0.7, 0.2, 0.16) : const C3(0.5, 0.36, 0.18), 0.7), i % 9 < 2 ? 4 : 1, i % 9 < 2 ? 0.6 : 0.5));
+  }
+  for (var i = 0; i < 16; i++) {
+    cv.drawLine(ui.Offset(50, 612.0 + i * 5), ui.Offset(830, 612.0 + i * 5), _pen(h.lit(const C3(0.95, 0.82, 0.55), 1), 0.9, 0.35));
+  }
+  cv.restore();
+  _pot(cv, h, 1150, 640, 40, const C3(0.68, 0.34, 0.2));
+  _pot(cv, h, 1218, 662, 26, const C3(0.86, 0.62, 0.22), brass: true);
+  _finish(cv, h, edge: 0.5);
+}
+
+/// Inside Malli's home at night: the moon at the window, the lamp on the floor.
+void _malliRoom(ui.Canvas cv) {
+  const h = _Hour([C3(0.02, 0.04, 0.13), C3(0.06, 0.1, 0.26), C3(0.13, 0.19, 0.36)], C3(0.86, 0.6, 0.4), C3(0.19, 0.15, 0.22), 330, 420, 0.6, lamps: true, stars: true);
+  final r = PyRandom(71);
+  _room(cv, h, r, const C3(0.8, 0.62, 0.46), 560, 330);
+  _window(cv, h, r, _r(880, 140, 260, 220), day: false, frame: 15);
+  _plank(cv, h, r, 866, 366, 288, 14);
+  for (var k = 0; k < 4; k++) {
+    cv.drawPath(
+        _poly([(892.0 + k * 62, 372), (944.0 + k * 62, 372), (820.0 + k * 92, 720), (730.0 + k * 92, 720)]),
+        ui.Paint()
+          ..blendMode = ui.BlendMode.plus
+          ..maskFilter = const ui.MaskFilter.blur(ui.BlurStyle.normal, 7)
+          ..shader = ui.Gradient.linear(const ui.Offset(960, 370), const ui.Offset(860, 720), const [ui.Color(0x26A8C4FF), ui.Color(0x07A8C4FF)]));
+  }
+  // family pictures and a shelf
+  _plank(cv, h, r, 470, 300, 260, 14);
+  _pot(cv, h, 510, 300, 20, const C3(0.86, 0.62, 0.22), brass: true);
+  _pot(cv, h, 560, 300, 15, const C3(0.68, 0.34, 0.2));
+  _glassJar(cv, h, r, 600, 300, 34, 50, const C3(0.93, 0.7, 0.2), 1);
+  _pot(cv, h, 684, 300, 18, const C3(0.6, 0.62, 0.66), brass: true);
+  for (final (x, y, w, hh) in const [(480.0, 118.0, 74.0, 92.0), (584.0, 132.0, 92.0, 70.0)]) {
+    cv.drawRect(_r(x + 5, y + 6, w, hh), _fill(h.shade * 0.1, 0.5, 5));
+    cv.drawRect(_r(x, y, w, hh), _fill(h.lit(const C3(0.46, 0.28, 0.15), 0.9)));
+    final p = _r(x + 7, y + 7, w - 14, hh - 14);
+    cv.drawRect(p, _down(p, [h.lit(const C3(0.95, 0.72, 0.42), 1), h.lit(const C3(0.4, 0.5, 0.28), 0.8)]));
+    cv.drawCircle(p.center - ui.Offset(0, hh * 0.08), w * 0.13, _fill(h.lit(const C3(0.92, 0.72, 0.2), 1)));
+    cv.drawRect(ui.Rect.fromCenter(center: p.center + ui.Offset(0, hh * 0.14), width: w * 0.05, height: hh * 0.3), _fill(h.lit(const C3(0.35, 0.2, 0.1), 0.8)));
+  }
+  _pot(cv, h, 1190, 640, 38, const C3(0.66, 0.33, 0.2));
+  _shine(cv, 300, 420, 650, const C3(1, 0.62, 0.25), 0.26);
+  brassLamp(Cx(cv), 330, 655, 0.38, lit: false);
+  _finish(cv, h, edge: 0.6);
+}
+
+const _hollow = _Hour([C3(0.42, 0.24, 0.08), C3(0.95, 0.72, 0.3), C3(1, 0.88, 0.52)], C3(1.15, 0.95, 0.6), C3(0.36, 0.22, 0.14), 640, 330, 0.8);
+
+/// Bark or heartwood between two curves, grooved and lit from the middle.
+void _woodWall(ui.Canvas cv, PyRandom r, ui.Path shape, double x0, double x1, _Hour h, double d, {int grooves = 60, bool veins = false}) {
+  const k = C3(0.46, 0.27, 0.12);
+  cv.drawPath(
+      shape,
+      ui.Paint()
+        ..shader = ui.Gradient.linear(ui.Offset(x0, 0), ui.Offset(x1, 0), [_c(h.far(h.lit(k * 0.5, 0.05), d)), _c(h.far(h.lit(k * 0.95, 0.4), d)), _c(h.far(h.lit(k * 1.7, 1), d))], [0, 0.55, 1]));
+  cv.save();
+  cv.clipPath(shape);
+  for (var i = 0; i < grooves; i++) {
+    final u = r.random(), x = x0 + (x1 - x0) * u, w = r.uniform(2, 9);
+    final p = ui.Path()..moveTo(x + (x1 - x0) * 0.25, -20);
+    p.cubicTo(x + (x1 - x0) * 0.25 + r.uniform(-16, 16), 160, x + r.uniform(-22, 22), 380, x - (x1 - x0) * 0.12, 740);
+    cv.drawPath(p, _pen(h.far(h.lit(k * 0.28, 0), d), w, 0.4, w * 0.25));
+    cv.drawPath(p.shift(ui.Offset((x1 > x0 ? -1 : 1) * w * 0.8, 0)), _pen(h.far(h.lit(k * 2.1, 1), d), w * 0.35, 0.2 + 0.35 * u, 0.8));
+  }
+  if (veins) {
+    for (var i = 0; i < 5; i++) {
+      // sap that shines through the wood
+      final u = r.uniform(0.2, 0.9), x = x0 + (x1 - x0) * u;
+      final p = ui.Path()..moveTo(x + (x1 - x0) * 0.2, -20);
+      p.cubicTo(x + r.uniform(-30, 60), 180, x + r.uniform(-40, 40), 420, x - (x1 - x0) * 0.1, 740);
+      cv.drawPath(p, _pen(const C3(1, 0.78, 0.3), 13, 0.24, 9));
+      cv.drawPath(p, _pen(const C3(1, 0.93, 0.62), 2.6, 0.85, 0.8));
+    }
+  }
+  cv.restore();
+}
+
+void _treeWorld(ui.Canvas cv, _Hour h) {
+  if (_on(0)) {
+    final r = PyRandom(611);
+    cv.drawRect(_r(0, 0, 1280, 720), _down(_r(0, 0, 1280, 720), const [C3(0.3, 0.16, 0.05), C3(0.74, 0.5, 0.19), C3(0.66, 0.43, 0.17)], [0, 0.55, 1]));
+    _shine(cv, 640, 400, 560, const C3(1, 0.8, 0.42), 0.3);
+    for (var i = 0; i < 14; i++) {
+      // rays from the heart of the tree
+      final a = i * pi * 2 / 14 + r.uniform(-0.1, 0.1);
+      cv.drawPath(
+          _poly([(640, 400), (640 + math.cos(a) * 1000, 400 + math.sin(a) * 1000), (640 + math.cos(a + 0.12) * 1000, 400 + math.sin(a + 0.12) * 1000)]),
+          ui.Paint()
+            ..blendMode = ui.BlendMode.plus
+            ..maskFilter = const ui.MaskFilter.blur(ui.BlurStyle.normal, 12)
+            ..shader = ui.Gradient.radial(const ui.Offset(640, 400), 760, const [ui.Color(0x00FFE0A0), ui.Color(0x20FFE0A0), ui.Color(0x00FFE0A0)], const [0, 0.35, 1]));
+    }
+  }
+  if (_on(1)) {
+    // arches of the hollow, one behind another
+    for (var a = 0; a < 3; a++) {
+      final r = PyRandom(620 + a), d = const [0.86, 0.66, 0.42][a], hw = const [190.0, 290.0, 400.0][a], top = const [250.0, 168.0, 80.0][a], base = const [560.0, 580.0, 610.0][a];
+      final th = 60.0 + a * 34;
+      for (final s in const [-1.0, 1.0]) {
+        final p = ui.Path()
+          ..moveTo(640, top - th)
+          ..cubicTo(640 + s * hw * 0.9, top - th, 640 + s * (hw + th), top + 90, 640 + s * (hw + th * 1.6), base + 30)
+          ..lineTo(640 + s * (hw - th * 0.1), base + 30)
+          ..cubicTo(640 + s * hw, top + 130, 640 + s * hw * 0.7, top, 640, top)
+          ..close();
+        _woodWall(cv, r, p, 640 + s * (hw + th * 1.6), 640 + s * hw * 0.5, h, d, grooves: 26, veins: a == 2);
+      }
+      cv.drawRect(_r(0, base - 120, 1280, 170), ui.Paint()..shader = ui.Gradient.linear(ui.Offset(0, base - 120), ui.Offset(0, base + 40), [_c(h.sky[2], 0), _c(h.sky[2], 0.4)]));
+    }
+  }
+  if (!_on(2)) return;
+  final r = PyRandom(61);
+  // the mossy golden floor
+  final f = _r(0, 596, 1280, 124);
+  cv.drawRect(f, _down(f, const [C3(0.96, 0.76, 0.4), C3(0.72, 0.48, 0.2), C3(0.4, 0.23, 0.09)], [0, 0.4, 1]));
+  cv.drawRect(_r(0, 576, 1280, 40), _fill(const C3(1, 0.86, 0.52), 0.5, 14));
+  for (var i = 0; i < 26; i++) {
+    // roots lying across it
+    final y = r.uniform(612, 712), x = r.uniform(-60, 1200), l = r.uniform(120, 420), w = 3 + (y - 600) * 0.09;
+    final p = ui.Path()..moveTo(x, y)..cubicTo(x + l * 0.3, y - r.uniform(4, 16), x + l * 0.6, y + r.uniform(2, 12), x + l, y - r.uniform(-4, 8));
+    cv.drawPath(p.shift(ui.Offset(0, w * 0.7)), _pen(h.lit(const C3(0.2, 0.1, 0.03), 0), w, 0.4, 2));
+    cv.drawPath(p, _pen(h.lit(const C3(0.5, 0.3, 0.13), 0.6), w));
+    cv.drawPath(p.shift(ui.Offset(0, -w * 0.3)), _pen(h.lit(const C3(0.95, 0.68, 0.32), 1), w * 0.25, 0.7));
+  }
+  for (var i = 0; i < 400; i++) {
+    cv.drawOval(ui.Rect.fromCenter(center: ui.Offset(r.uniform(0, 1280), r.uniform(604, 720)), width: r.uniform(2, 7), height: r.uniform(1, 2.6)), _fill(h.lit(const C3(0.72, 0.5, 0.2) * r.uniform(0.5, 1.5), 0.9), 0.55));
+  }
+  for (final s in const [-1.0, 1.0]) {
+    final x0 = s < 0 ? 0.0 : 1280.0;
+    final p = ui.Path()..moveTo(x0, -10)..lineTo(x0 - s * 420, -10)..cubicTo(x0 - s * 330, 130, x0 - s * 300, 400, x0 - s * 210, 640)..quadraticBezierTo(x0 - s * 190, 690, x0 - s * 120, 730)..lineTo(x0, 730)..close();
+    _woodWall(cv, r, p, x0, x0 - s * 420, h, 0, grooves: 70, veins: true);
+  }
+  // hanging roots, thick and hairy, each with a drop of light
+  for (var i = 0; i < 13; i++) {
+    final x = r.uniform(250, 1030), len = r.uniform(70, 250), w = r.uniform(7, 16);
+    final p = ui.Path()..moveTo(x, -14)..cubicTo(x + r.uniform(-34, 34), len * 0.35, x + r.uniform(-34, 34), len * 0.75, x + r.uniform(-14, 14), len);
+    final m = p.computeMetrics().first;
+    for (var q = 0.0; q < m.length; q += 2) {
+      final o = m.getTangentForOffset(q)!.position, ww = w * (1 - q / m.length * 0.8) / 2;
+      cv.drawCircle(o, ww, ui.Paint()..shader = ui.Gradient.radial(o + ui.Offset(x < 640 ? ww * 0.5 : -ww * 0.5, 0), ww * 1.7, [_c(h.lit(const C3(0.66, 0.42, 0.19), 1)), _c(h.lit(const C3(0.2, 0.11, 0.05), 0.3))]));
+    }
+    for (var q = 10.0; q < m.length; q += 13) {
+      final o = m.getTangentForOffset(q)!.position, s = r.random() < 0.5 ? -1 : 1;
+      cv.drawPath(ui.Path()..moveTo(o.dx, o.dy)..quadraticBezierTo(o.dx + s * 8, o.dy + 4, o.dx + s * 11, o.dy + 16), _pen(h.lit(const C3(0.42, 0.25, 0.1), 0.6), 1.2, 0.8));
+    }
+    final e = m.getTangentForOffset(m.length)!.position;
+    _shine(cv, e.dx, e.dy, 46, const C3(1, 0.85, 0.42), 0.9);
+    cv.drawOval(ui.Rect.fromCenter(center: e + const ui.Offset(0, 3), width: 9, height: 13), _fill(const C3(1, 0.98, 0.84)));
+  }
+  // heaps of what was lost: slippers on the left, umbrellas on the right
+  const cols = [C3(0.78, 0.18, 0.14), C3(0.18, 0.34, 0.62), C3(0.32, 0.2, 0.14), C3(0.88, 0.62, 0.2), C3(0.2, 0.5, 0.32)];
+  void slipper(double x, double y, double s, double ang, C3 k) {
+    cv.save();
+    cv.translate(x, y);
+    cv.rotate(ang);
+    final p = ui.Path()..moveTo(-27 * s, 0)..cubicTo(-28 * s, -11 * s, -6 * s, -7 * s, 4 * s, -11 * s)..cubicTo(20 * s, -15 * s, 31 * s, -8 * s, 29 * s, 1 * s)..cubicTo(26 * s, 11 * s, 6 * s, 7 * s, -6 * s, 8 * s)..cubicTo(-18 * s, 10 * s, -27 * s, 9 * s, -27 * s, 0)..close();
+    cv.drawPath(p.shift(ui.Offset(3 * s, 6 * s)), _fill(h.shade * 0.1, 0.5, 3));
+    cv.drawPath(p.shift(ui.Offset(0, 3.4 * s)), _fill(h.lit(k * 0.4, 0.4)));
+    cv.drawPath(p, ui.Paint()..shader = ui.Gradient.linear(ui.Offset(0, -12 * s), ui.Offset(0, 10 * s), [_c(h.lit(k * 1.3, 1)), _c(h.lit(k * 0.7, 0.5))]));
+    final st = ui.Path()..moveTo(18 * s, -4 * s)..quadraticBezierTo(6 * s, -20 * s, -4 * s, -8 * s)..moveTo(18 * s, -4 * s)..quadraticBezierTo(8 * s, 4 * s, -3 * s, 7 * s);
+    cv.drawPath(st, _pen(h.lit(const C3(0.16, 0.1, 0.08), 0.4), 5 * s));
+    cv.drawPath(st.shift(ui.Offset(-0.6 * s, -1 * s)), _pen(h.lit(const C3(0.95, 0.88, 0.72), 1), 2 * s, 0.85));
+    cv.restore();
+  }
+  void umbrella(double x, double y, double s, double ang, C3 k) {
+    cv.save();
+    cv.translate(x, y);
+    cv.rotate(ang);
+    cv.drawPath(_poly([(-8 * s, -46 * s), (16 * s, -46 * s), (9 * s, 42 * s), (0, 42 * s)]), _fill(h.shade * 0.1, 0.45, 4));
+    cv.drawLine(ui.Offset(0, -72 * s), ui.Offset(0, -56 * s), _pen(h.lit(const C3(0.75, 0.72, 0.66), 1), 2.4 * s));
+    for (var i = -2; i <= 2; i++) {
+      final a = i * 4.6 * s;
+      cv.drawPath(_poly([(0, -60 * s), (a - 3 * s, -8 * s), (a * 0.5 - 2 * s, 38 * s), (a * 0.5 + 2 * s, 38 * s), (a + 3 * s, -8 * s)]), _fill(h.lit(k * (i.isEven ? 1.15 : 0.62), i < 1 ? 0.95 : 0.5)));
+    }
+    cv.drawLine(ui.Offset(-9 * s, 10 * s), ui.Offset(9 * s, 8 * s), _pen(h.lit(k * 0.4, 0.4), 3 * s));
+    final g = ui.Path()..moveTo(0, 38 * s)..lineTo(0, 56 * s)..arcToPoint(ui.Offset(-15 * s, 56 * s), radius: ui.Radius.circular(7.5 * s));
+    cv.drawPath(g, _pen(h.lit(const C3(0.3, 0.16, 0.07), 0.4), 5.4 * s));
+    cv.drawPath(g.shift(ui.Offset(-s, 0)), _pen(h.lit(const C3(0.8, 0.52, 0.26), 1), 1.6 * s, 0.8));
+    cv.restore();
+  }
+
+  for (final (cx, base, w, hh, kind) in const [(160.0, 668.0, 250.0, 200.0, 0), (1120.0, 672.0, 240.0, 190.0, 1)]) {
+    cv.drawOval(ui.Rect.fromCenter(center: ui.Offset(cx, base), width: w * 2.2, height: 40), _fill(h.shade * 0.08, 0.6, 12));
+    final heap = ui.Path()..moveTo(cx - w, base)..cubicTo(cx - w * 0.5, base - hh * 0.95, cx + w * 0.4, base - hh * 1.05, cx + w, base)..close();
+    cv.drawPath(heap, _fill(h.lit(const C3(0.24, 0.14, 0.07), 0.4)));
+    final items = [for (var i = 0; i < (kind == 0 ? 150 : 74); i++) (r.uniform(-0.93, 0.93), r.random())]..sort((a, b) => b.$2.compareTo(a.$2));
+    for (final (u, v) in items) {
+      final x = cx + u * w, y = base - 6 - v * hh * 0.82 * (1 - u * u), k = cols[r.randint(0, 4)] * r.uniform(0.75, 1.15);
+      kind == 0 ? slipper(x, y, r.uniform(0.75, 1.15), r.uniform(-0.8, 0.8), k) : umbrella(x, y, r.uniform(0.62, 0.95), r.uniform(-1.4, 1.4), k);
+    }
+  }
+  _finish(cv, h, edge: 0.55);
+}
+
+void _treeDoor(ui.Canvas cv, _Hour h, {required bool night}) {
+  _sky(cv, h, PyRandom(33));
+  _hills(cv, h, PyRandom(34));
+  if (!_on(2)) return;
+  final r = PyRandom(81);
+  _ground(cv, h, r, 590, const C3(0.42, 0.46, 0.22), grass: false);
+  cv.drawOval(ui.Rect.fromCenter(center: const ui.Offset(660, 690), width: 1300, height: 90), _fill(h.lit(const C3(0.1, 0.07, 0.04), 0), 0.6, 16));
+  final trunk = ui.Path()
+    ..moveTo(310, -10)
+    ..cubicTo(300, 200, 305, 380, 280, 470)
+    ..cubicTo(250, 570, 140, 640, 40, 690)
+    ..quadraticBezierTo(200, 684, 330, 660)
+    ..quadraticBezierTo(400, 700, 520, 676)
+    ..quadraticBezierTo(640, 700, 760, 676)
+    ..quadraticBezierTo(890, 702, 960, 660)
+    ..quadraticBezierTo(1090, 688, 1250, 690)
+    ..cubicTo(1140, 640, 1030, 570, 1000, 470)
+    ..cubicTo(975, 380, 980, 200, 970, -10)
+    ..close();
+  const bark = C3(0.6, 0.38, 0.17);
+  cv.drawPath(trunk, ui.Paint()..shader = ui.Gradient.linear(const ui.Offset(200, 0), const ui.Offset(1080, 0), [_c(h.lit(bark * 0.55, 0.4)), _c(h.lit(bark * 1.15, 1)), _c(h.lit(bark * 0.95, 0.7)), _c(h.lit(bark * 0.4, 0.05))], [0.05, 0.3, 0.6, 1]));
+  cv.save();
+  cv.clipPath(trunk);
+  double at(double x, double y) => y < 440 ? x : x + (x - 640) * 1.45 * math.pow((y - 440) / 260, 1.8);
+  // long plates of bark: a dark crack, a lit lip, small cross cracks
+  for (var i = 0; i < 230; i++) {
+    final x = 300 + 690 * r.random(), y0 = r.uniform(-60, 640), l = r.uniform(70, 260), w = r.uniform(2, 8), wob = r.uniform(3, 11), ph = r.uniform(0, 6);
+    final p = ui.Path();
+    for (var q = 0; q <= 14; q++) {
+      final y = y0 + l * q / 14, px = at(x + math.sin(q * 0.9 + ph) * wob, y);
+      q == 0 ? p.moveTo(px, y) : p.lineTo(px, y);
+    }
+    final f = ((980 - x) / 680).clamp(0.05, 1.0);
+    cv.drawPath(p, _pen(h.lit(bark * 0.2, 0), w, 0.5, w * 0.22));
+    cv.drawPath(p.shift(ui.Offset(w * 0.75, 1)), _pen(h.lit(bark * 1.8, f), w * 0.4, 0.55, 0.7));
+    if (i % 2 == 0) {
+      final y = y0 + l * 0.5, px = at(x, y);
+      cv.drawLine(ui.Offset(px, y), ui.Offset(px + r.uniform(8, 26), y + r.uniform(-7, 7)), _pen(h.lit(bark * 0.25, 0), r.uniform(1, 2.6), 0.5));
+    }
+  }
+  for (var i = 0; i < 90; i++) {
+    // moss in the damp places, thicker near the roots
+    final y = 720 - 420 * math.pow(r.random(), 1.8), x = r.uniform(120, 1160), q = r.uniform(5, 22);
+    cv.drawOval(ui.Rect.fromCenter(center: ui.Offset(x, y.toDouble()), width: q * 2.4, height: q), _fill(h.lit(const C3(0.42, 0.52, 0.17) * r.uniform(0.7, 1.2), 0.7), 0.3, q * 0.25));
+  }
+  // golden sap glowing in the deepest cracks
+  for (var i = 0; i < 7; i++) {
+    final x = 372.0 + i * 88 + r.uniform(-18, 18), ph = r.uniform(0, 6);
+    final p = ui.Path();
+    for (var q = 0; q <= 30; q++) {
+      final y = -20 + q * 25.0, px = at(x + math.sin(q * 0.55 + ph) * 15, y);
+      q == 0 ? p.moveTo(px, y) : p.lineTo(px, y);
+    }
+    cv.drawPath(p, _pen(const C3(1, 0.74, 0.25), 17, night ? 0.34 : 0.14, 9));
+    cv.drawPath(p, _pen(const C3(1, 0.9, 0.5), 2.2, night ? 0.95 : 0.6, 0.7));
+  }
+  cv.drawRect(_r(0, 600, 1280, 120), ui.Paint()..shader = ui.Gradient.linear(const ui.Offset(0, 610), const ui.Offset(0, 700), [_c(h.shade * 0.2, 0), _c(h.shade * 0.2, 0.6)]));
+  cv.drawRect(_r(0, 0, 1280, 190), ui.Paint()..shader = ui.Gradient.linear(const ui.Offset(0, 0), const ui.Offset(0, 190), [_c(h.shade * 0.25, 0.7), _c(h.shade * 0.25, 0)]));
+  cv.restore();
+  for (var i = 0; i < 64; i++) {
+    final x = r.uniform(-10, 1290), y = (x < 300 || x > 980) ? r.uniform(640, 716) : r.uniform(694, 720);
+    _tuft(cv, h, r, x, y, r.uniform(12, 26));
+  }
+  // the golden leaves, dark behind and bright in front
+  final c = Cx(cv);
+  for (var layer = 0; layer < 3; layer++) {
+    for (var i = 0; i < 130; i++) {
+      final x = r.uniform(-60, 1340), y = r.uniform(-40, 66 + layer * 28.0) + 30 * math.pow((x - 640).abs() / 640, 2);
+      leaf(c, x, y, r.uniform(32, 56), r.uniform(0, 2 * pi), shade: (night ? 0.36 : 0.62) + layer * 0.17 + r.uniform(-0.05, 0.05));
+    }
+  }
+  _shine(cv, 640, 60, 600, const C3(1, 0.85, 0.4), night ? 0.12 : 0.16);
+  if (night) _shine(cv, 640, 470, 460, const C3(1, 0.74, 0.3), 0.16);
+  _finish(cv, h, edge: 0.45);
 }

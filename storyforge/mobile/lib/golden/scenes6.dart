@@ -11,12 +11,12 @@ import 'bgs.dart' show drawPlace;
 import 'cast.dart';
 import 'cx.dart';
 import 'gestures.dart';
-import 'places4.dart' show shopCounter;
+import 'places4.dart' show paintChart, shopCounter;
 import 'scenes.dart';
 import 'scenes4.dart' show bentArm;
 import 'scenes5.dart' show handedThing;
 
-const scenes6Kinds = {'talk', 'act', 'eat', 'scuffle', 'embrace'};
+const scenes6Kinds = {'talk', 'act', 'eat', 'scuffle', 'embrace', 'pull', 'twin', 'cuddle', 'wall_cu'};
 
 Set<(String, bool)> placesFor6(Shot s) =>
     scenes6Kinds.contains(s.kind) ? {((s.ex['place'] as String?) ?? 'square', false)} : const {};
@@ -43,6 +43,9 @@ final Map<String, GestureDef> builtInGestures = {
     _g('screams', 1.0, true, [{'t': 0, 'right_hand': 'ear', 'left_hand': 'ear', 'mouth': 1, 'expr': 'surprised', 'lean': -2}, {'t': 0.5, 'mouth': 0.85, 'lean': 2}, {'t': 1.0, 'mouth': 1, 'lean': -2}]),
     _g('shouts', 1.2, true, [{'t': 0, 'right_hand': 'mouth', 'mouth': 0.9, 'expr': 'angry', 'lean': 5}, {'t': 0.6, 'mouth': 0.3, 'lean': 1}, {'t': 1.2, 'mouth': 0.9, 'lean': 5}]),
     _g('sings', 2.0, true, [{'t': 0, 'right': 50, 'left': 40, 'mouth': 0.6, 'lean': -5, 'look_up': 0.4, 'expr': 'smile'}, {'t': 0.5, 'mouth': 0.2, 'lean': 0}, {'t': 1.0, 'mouth': 0.8, 'lean': 5, 'right': 90}, {'t': 1.5, 'mouth': 0.3, 'lean': 0}, {'t': 2.0, 'mouth': 0.6, 'lean': -5, 'right': 50}]),
+    _g('unfolds', 2.8, false, [{'t': 0, 'right': 20, 'left': 20, 'look_up': -0.9}, {'t': 0.8, 'right': 34, 'left': 34}, {'t': 1.6, 'turn': -0.2, 'mouth': 0.15}, {'t': 2.8, 'turn': 0.2, 'expr': 'surprised', 'mouth': 0.4}]),
+    // hands held out, unable to keep the thing in them still
+    _g('holds shaking', 0.36, true, [{'t': 0, 'right': 52, 'left': 52, 'look_up': -0.8, 'expr': 'worried', 'mouth': 0.2, 'lean': -0.8}, {'t': 0.09, 'right': 57, 'left': 49, 'lean': 0.8}, {'t': 0.18, 'right': 50, 'left': 56, 'lean': -0.6}, {'t': 0.27, 'right': 58, 'left': 50, 'lean': 0.7}, {'t': 0.36, 'right': 52, 'left': 52, 'lean': -0.8}]),
     _g('looks around', 2.8, false, [{'t': 0, 'turn': 0}, {'t': 0.7, 'turn': -1, 'expr': 'surprised'}, {'t': 1.3, 'turn': -0.9}, {'t': 2.1, 'turn': 1}, {'t': 2.8, 'turn': 0.8}]),
     _g('looks up', 2.4, false, [{'t': 0, 'look_up': 0}, {'t': 0.6, 'look_up': 1, 'expr': 'surprised', 'lean': -4}, {'t': 2.4, 'look_up': 1, 'mouth': 0.35}]),
     _g('hides', 2.4, false, [{'t': 0, 'right': 10, 'left': 10}, {'t': 0.5, 'right_hand': 'brow', 'left_hand': 'brow', 'lean': 8, 'expr': 'worried', 'look_up': -0.8}, {'t': 2.4, 'lean': 11}]),
@@ -188,7 +191,21 @@ bool paint6(ui.Canvas cv, Planned s, double t, PlaceImages pl, CastBook? cast) {
           final u = _h(who[i].look) * k / 100, name = list[j].name, tt = t - j * part;
           final (hx, hy) = name == 'puts' && tt > 1.3 ? (0.0, -999.0) : name == 'finds' && tt < 0.95 ? (0.0, -999.0) : handPos[1] ?? (x + 20 * u, gy - 45 * u);
           final fall = name == 'drops' ? math.max(0.0, tt - 0.6) : 0.0;
-          if (hy > -900) handedThing(c, thing, hx + 1.5 * u, math.min(hy + 500 * fall * fall, gy - 4 * u), _h(who[i].look) * k * 0.32, 0);
+          if (name == 'unfolds' || name == 'reads') {
+            // held open in both hands
+            final (lx, ly) = handPos[-1] ?? (hx - 30 * u, hy);
+            final px = (hx + lx) / 2, py = (hy + ly) / 2 - 3 * u;
+            if (ex['shine'] != null) glow(c, px, py, 62 * k, const C3(1, 0.85, 0.4), 0.85 * ease((t / 1.6).clamp(0.0, 1.0)));
+            // paper reaches from hand to hand
+            handedThing(c, thing, px, py, math.max(_h(who[i].look) * k * 0.42, const {'letter', 'paper', 'note', 'receipt'}.contains(thing) ? (hx - lx).abs() / 0.58 : 0), 0);
+            if (ex['shine'] != null) glow(c, px, py, 46 * k, const C3(1, 0.86, 0.4), 0.7 * ease((t / 1.6).clamp(0.0, 1.0)));
+          } else if (name == 'holds shaking') {
+            // between both hands, rattling
+            final (lx, ly) = handPos[-1] ?? (hx - 30 * u, hy);
+            handedThing(c, thing, (hx + lx) / 2 + 1.2 * u * math.sin(t * 47), (hy + ly) / 2 - 2 * u + 1.4 * u * math.sin(t * 39), _h(who[i].look) * k * 0.42, 0);
+          } else if (hy > -900) {
+            handedThing(c, thing, hx + 1.5 * u, math.min(hy + 500 * fall * fall, gy - 4 * u), _h(who[i].look) * k * 0.32, 0);
+          }
         }
       }
       if (shop) shopCounter(c);
@@ -291,6 +308,167 @@ bool paint6(ui.Canvas cv, Planned s, double t, PlaceImages pl, CastBook? cast) {
       arm(0);
       if (come > 0.9) glow(cc, mid, gy - tall2 * 0.6, 170, const C3(1, 0.8, 0.5), 0.16);
       if (shop) shopCounter(cc);
+      return true;
+    case 'pull':
+      // one drags the other along: by the hand, the ear, or a stretched cloth
+      if (who.length < 2) return true;
+      final by = (ex['by'] as String?) ?? 'hand', crowPulls = who[0].kind == 'crow';
+      final z = shop ? 1.35 : 1.8, camX = mid + 26 * p, cy = math.min(gy - 118 * k, 719 - 360 / z);
+      drawPlace(cv, pl.get(place, false), z, camX, cy);
+      final c = Cx(cv, _v(z, camX, cy));
+      final hB = _h(who[1].look) * k, uB = hB / 100;
+      // in tugs: a heave, then a breath
+      final tug = p * 5, step = (tug.floor() + ease(((tug - tug.floor()) * 1.7).clamp(0.0, 1.0))) / 5, heave = math.sin(((tug - tug.floor()) * 1.7).clamp(0.0, 1.0) * pi);
+      final bx = mid - 250 * k + 235 * k * step;
+      // the one who is pulled: heels in the ground, leaning back from it
+      // (or head first, when it is the ear)
+      final back = by == 'ear' && !crowPulls ? 0.2 + 0.05 * heave : -(0.13 + 0.05 * heave);
+      c.save();
+      c.translate(bx, gy);
+      c.rotate(back);
+      c.translate(-bx, -gy);
+      person(c, who[1].look.body, bx, gy, hB,
+          charLook: who[1].look, t: t, blink: blinkAt(t, 3), stick: false, turn: 0.7, look: (0.6, 0.1),
+          mouth: 0.25 + 0.4 * heave, expr: 'surprised', arm: {1: by == 'hand' || by == 'arm' ? double.nan : 1.3 + 0.2 * math.sin(t * 9), -1: 1.0 - 0.3 * math.sin(t * 9)});
+      c.restore();
+      (double, double) lean(double dx, double dy) => (bx + dx * math.cos(back) - dy * math.sin(back), gy + dx * math.sin(back) + dy * math.cos(back));
+      final hold = switch (by) { 'ear' => lean(13 * uB, -80 * uB), 'collar' => lean(5 * uB, -64 * uB), _ => lean(9 * uB, -61 * uB) };
+      final uP = _h(who[0].look) * k / 100;
+      final ax = crowPulls ? bx + 44 * k + 8 * heave : by == 'ear' ? hold.$1 + 13 * uP : by == 'collar' ? hold.$1 + 20 * uP : bx + (by == 'towel' ? 106 : 88) * k + 8 * heave;
+      for (var i = 0; i < 5; i++) {
+        // dust under the sliding heels
+        final q = (t * 1.6 + i / 5) % 1, dust = inAir(const C3(0.85, 0.74, 0.58));
+        c.setRgba(dust.r, dust.g, dust.b, 0.4 * (1 - q));
+        ell(c, bx - 10 - 46 * q - i * 4, gy - 2 - 14 * q, 5 + 15 * q, 3 + 9 * q);
+        c.fill();
+      }
+      if (crowPulls) {
+        // he hangs in the air with the collar in his claws
+        crow(c, ax + 14, hold.$2 - 40 * k - 8 * heave, 118, t, flap: math.sin(t * 26) * 0.9, look: 1, blink: blinkAt(t, 1));
+        c.setRgba(who[1].look.sleeve.r, who[1].look.sleeve.g, who[1].look.sleeve.b);
+        c.newPath();
+        c.moveTo(hold.$1 - 4 * uB, hold.$2);
+        c.lineTo(ax + 14, hold.$2 - 33 * k - 8 * heave);
+        c.lineTo(ax + 8, hold.$2 - 24 * k - 8 * heave);
+        c.lineTo(hold.$1 + 5 * uB, hold.$2 + 6 * uB);
+        c.closePath();
+        c.fill();
+      } else {
+        final hA = _h(who[0].look) * k, uA = hA / 100;
+        final far = by == 'ear' || by == 'collar' || by == 'hand' || by == 'arm';
+        final hx = -17.0, hy = by == 'ear' ? -66.0 : by == 'collar' ? -58.0 : -50.0;
+        final grip = (ax + hx * uA, gy + hy * uA);
+        final thing = ex['thing'] as String?;
+        if (thing != null) {
+          // waved in the other hand
+          farCarry = (19, -61 - 4 * heave);
+          handedThing(c, thing, ax + 20.5 * uA, gy - (72 + 4 * heave) * uA, hA * 0.4, 0);
+        }
+        if (by == 'hand' || by == 'arm') {
+          shoulderPos[1] = lean(11 * uB, -58 * uB);
+          bentArm(c, who[1].look, 1, ((shoulderPos[1]!.$1 + grip.$1) / 2, (shoulderPos[1]!.$2 + grip.$2) / 2 + 4 * uB), grip, uB);
+        } else if (by != 'ear' && by != 'collar') {
+          // the towel, tight between his neck and her fist
+          final n1 = lean(-8 * uB, -63 * uB), k0 = inAir(const C3(0.93, 0.48, 0.16));
+          for (final (w, m, dy) in const [(7.0, 0.55, 1.6), (5.6, 1.0, 0.0), (1.4, 1.35, -1.6)]) {
+            c.setRgba(math.min(1, k0.r * m), math.min(1, k0.g * m), math.min(1, k0.b * m));
+            c.setLineWidth(w * uB);
+            c.moveTo(n1.$1, n1.$2 + dy * uB);
+            c.curveTo(n1.$1 + 8 * uB, n1.$2 + (3 + dy) * uB, hold.$1 + 6 * uB, hold.$2 + (1 + dy) * uB, grip.$1, grip.$2 + dy * uB);
+            c.stroke();
+          }
+          for (var i = -2; i <= 2; i++) {
+            c.setLineWidth(1.5 * uB);
+            c.moveTo(grip.$1, grip.$2);
+            c.lineTo(grip.$1 + i * 2 * uB, grip.$2 + (12 + 1.5 * math.sin(t * 8 + i)) * uB); // the end that hangs out of the fist
+            c.stroke();
+          }
+        }
+        personSide(c, who[0].look.body, ax, gy, hA,
+            t: t, phase: step * 2.5, blink: blinkAt(t, 1), expr: 'angry', mouth: 0.15 + 0.2 * heave, dirn: 1, charLook: who[0].look, carry: far && by != 'hand' && by != 'arm' ? ((hold.$1 - ax) / uA, (hold.$2 - gy) / uA) : (hx, hy));
+      }
+      if (shop) shopCounter(c);
+      return true;
+    case 'twin':
+      // the same face twice: she speaks, the other one a beat later, never blinking
+      if (who.isEmpty) return true;
+      final z = (shop ? 1.72 : 2.6) + 0.2 * p, h = _h(who[0].look) * k, cy = math.min(gy - h * 0.66, 719 - 360 / z);
+      drawPlace(cv, pl.get(place, false), z, mid, cy);
+      final c = Cx(cv, _v(z, mid, cy));
+      double says(double at) => at < 0.3 || at > 1.7 ? 0 : (0.25 + 0.6 * math.sin(at * 11).abs()) * math.min(1.0, (1.7 - at) * 4);
+      double nod(double at) => at < 0.3 || at > 1.7 ? 0 : 0.5 * math.sin((at - 0.3) * 4.4).abs();
+      for (var i = 0; i < 2; i++) {
+        final dirn = i == 0 ? 1.0 : -1.0, at = i == 0 ? t : t - 1.0;
+        final wide = i == 1;
+        person(c, who[0].look.body, mid - dirn * 78 * k, gy, h,
+            charLook: who[0].look, t: wide ? 0 : t, stick: false, turn: 0.8 * dirn, look: (0.6 * dirn, 0),
+            blink: wide ? 0 : math.max(blinkAt(t, 2), (t % 1.3) < 0.13 ? 1.0 : 0.0),
+            expr: wide ? 'blank' : 'confused', mouth: says(at), arm: {1: 0.2 + nod(at), -1: 0.2});
+      }
+      if (shop) shopCounter(c);
+      return true;
+    case 'cuddle':
+      // hugging a thing (or a whole heap of it)
+      if (who.isEmpty) return true;
+      final thing = (ex['thing'] as String?) ?? 'snacks', heap = s.flag('heap'), h = _h(who[0].look) * k, u = h / 100;
+      final z = (shop ? 1.6 : heap ? 1.75 : 2.5) + 0.12 * p, cx = heap ? mid - 20 : mid, cy = math.min(gy - h * 0.6, 719 - 360 / z);
+      drawPlace(cv, pl.get(place, false), z, cx, cy);
+      final c = Cx(cv, _v(z, cx, cy));
+      final finds = s.flag('finds');
+      final hx0 = mid + 80.0;
+      if (heap) {
+        final c0 = inAir(const C3(0.5, 0.31, 0.14));
+        c.setRgba(c0.r, c0.g, c0.b);
+        c.newPath();
+        c.moveTo(hx0 - 124, gy + 2);
+        c.curveTo(hx0 - 84, gy - 218, hx0 + 124, gy - 218, hx0 + 164, gy + 2);
+        c.closePath();
+        c.fill();
+        for (var i = 0; i < 130; i++) {
+          // rows from the back to the front, like scales
+          final row = i ~/ 13, col = i % 13 + (row.isOdd ? 0.5 : 0.0), v = 1 - row / 10;
+          final half = 146 * math.sqrt(1 - v * 0.93);
+          final x = hx0 + 20 + (col / 6.25 - 1) * half, y = gy - 8 - 168 * v * (1 - math.pow((col / 6.25 - 1).abs(), 2.4) * 0.12) + (i * 7 % 5) - 2;
+          handedThing(c, thing, x, y, 62, 0);
+        }
+      }
+      if (finds) {
+        // comes up to it and cannot believe his eyes
+        final go = ease((t / 1.3).clamp(0.0, 1.0)), x = mid - 330 + 210 * go;
+        if (go < 0.98) {
+          personSide(c, who[0].look.body, x, gy, h, t: t, phase: t * 1.1, blink: 0, dirn: 1, charLook: who[0].look);
+        } else {
+          final up = ease(((t - 1.4) / 0.3).clamp(0.0, 1.0));
+          person(c, who[0].look.body, x, gy - 9 * math.sin(((t - 1.4) * 2.5).clamp(0.0, 1.0) * pi), h,
+              charLook: who[0].look, t: t, blink: blinkAt(t, 2), stick: false, turn: 0.75, look: (0.7, -0.35), expr: t < 2.2 ? 'surprised' : 'smile', mouth: 0.7 * up, arm: {1: 0.2 + 1.1 * up, -1: 0.2 + 1.1 * up});
+        }
+      } else {
+        final come = ease((t / 0.6).clamp(0.0, 1.0)), rock = 0.045 * math.sin(t * 2.6) * come;
+        final x = heap ? hx0 - 175 + 50 * come : mid;
+        c.save();
+        c.translate(x, gy);
+        c.rotate((heap ? 0.16 * come : 0) + rock);
+        c.translate(-x, -gy);
+        person(c, who[0].look.body, x, gy, h,
+            charLook: who[0].look, t: t, blink: come > 0.8 ? 1 : 0, stick: false, turn: heap ? 0.85 : 0.2, expr: 'smile', arm: const {1: double.nan, -1: double.nan});
+        final a = shoulderPos[1] ?? (x + 11 * u, gy - 60 * u), b = shoulderPos[-1] ?? (x - 11 * u, gy - 60 * u);
+        if (heap) {
+          bentArm(c, who[0].look, 1, (a.$1 + 14 * u, a.$2 + 6 * u), (a.$1 + 27 * u, a.$2 - 6 * u), u);
+          bentArm(c, who[0].look, -1, (b.$1 + 17 * u, b.$2 + 14 * u), (b.$1 + 36 * u, b.$2 + 13 * u), u);
+        } else {
+          handedThing(c, thing, x + 1.5 * u, gy - 47 * u, h * 0.4, 0);
+          bentArm(c, who[0].look, 1, (a.$1 + 8 * u, a.$2 + 15 * u), (x - 4 * u, gy - 44 * u), u);
+          bentArm(c, who[0].look, -1, (b.$1 - 8 * u, b.$2 + 16 * u), (x + 6 * u, gy - 38 * u), u);
+        }
+        c.restore();
+      }
+      if (shop) shopCounter(c);
+      return true;
+    case 'wall_cu':
+      // what hangs on the wall, read slowly from left to right
+      final z = 2.0 + 0.25 * p, cx = 460 + 70 * p, cy = 292.0;
+      drawPlace(cv, pl.get(place, false), z, cx, cy);
+      if (place != 'murugan_room') paintChart(Cx(cv, _v(z, cx, cy)), 330, 140, 330, 300);
       return true;
     case 'scuffle':
       final shake = 5 * math.sin(t * 31) * (p < 0.86 ? 1 : 0);

@@ -15,6 +15,7 @@ import 'pyrandom.dart';
 import 'scenes_more.dart';
 import 'scenes4.dart' show bentArm;
 import 'scenes6.dart' show scenes6Kinds, applyCamera;
+import 'scenes7.dart' show scenes7Kinds;
 import 'scenes5.dart' show scenes5Kinds, giveThings, handedThing;
 
 const int vw = 1280, vh = 720, fps = 30;
@@ -121,6 +122,7 @@ const sceneKinds = {
   ...moreSceneKinds,
   ...scenes5Kinds,
   ...scenes6Kinds,
+  ...scenes7Kinds,
   'cu', 'establish', 'walk', 'prop_cu', 'prop_move', 'well_cu', 'village_night', 'forest_walk', 'forest_kneel', 'crow_land', 'stone_cu',
   'seed_cu', 'lane_run', 'pot_cu', 'kitchen_stir', 'photo_cu', 'bury', 'window_open',
   'crow_sill', 'plant_kneel', 'soil_cu', 'square_tree', 'tree_sway', 'tree_cu', 'leaf_fall',
@@ -1001,7 +1003,7 @@ void _paintScene(ui.Canvas cv, Planned s, double t, PlaceImages pl, [CastBook? c
         if (low(ch)) continue;
         final x = n == 1 ? mid : near ? mid + (i - (n - 1) / 2) * 135 : 420 + 440 * i / (n - 1);
         if (ch.kind == 'crow') {
-          crow(c, x, 640, 150, t, blink: blinkAt(t, i + 2), look: x > 640 ? -1 : 1);
+          crow(c, x, 645, 96, t, blink: blinkAt(t, i + 2), look: x > 640 ? -1 : 1);
         } else {
           final h = ch.look.body == 'bala' ? 215.0 : ch.look.body == 'malli' ? 205.0 : 250.0;
           // holding a drawing from the library: the arm comes forward, the thing sits in the hand

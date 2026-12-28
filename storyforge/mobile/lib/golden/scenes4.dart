@@ -286,7 +286,14 @@ bool paint4(ui.Canvas cv, Planned s, double t, PlaceImages pl, CastBook? cast) {
       // A door-shaped glow opens in the bark.
       drawPlace(cv, pl.get((ex['place'] as String?) ?? 'tree_door', false), 1.0 + 0.08 * p, 640, 380);
       final c = Cx(cv, _v(1.0 + 0.08 * p, 640, 380));
-      final k = _e(t / (d * 0.7));
+      // closing: the light narrows to a slit, and only bark is left
+      final shut = s.flag('close') ? _e((t - 0.3) / (d * 0.62)) : 0.0;
+      final k = s.flag('close') ? 1 - _e((shut - 0.8) / 0.2) : _e(t / (d * 0.7));
+      if (shut > 0) {
+        c.translate(640, 0);
+        c.scale(math.max(0.012, 1 - shut), 1);
+        c.translate(-640, 0);
+      }
       c.newPath();
       c.moveTo(560, 640);
       c.lineTo(560, 400);

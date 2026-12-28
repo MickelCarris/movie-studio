@@ -13,6 +13,7 @@ import 'cast.dart';
 import 'cx.dart';
 import 'pyrandom.dart';
 import 'scenes.dart';
+import 'scenes7.dart';
 import 'scenes6.dart';
 import 'scenes4.dart';
 
@@ -31,7 +32,7 @@ Set<(String, bool)> placesForMore(Shot s) {
     'palm_cu' when s.ex['text'] != null => {(place ?? 'bedroom_day', true)},
     'kneel_tree' => {(place ?? 'village_night', false)},
     'fruit_cu' || 'reflection_cu' => {('square_eve', true)},
-    _ => placesFor6(s).isNotEmpty ? placesFor6(s) : placesFor4(s),
+    _ => placesFor6(s).isNotEmpty ? placesFor6(s) : placesFor7(s).isNotEmpty ? placesFor7(s) : placesFor4(s),
   };
 }
 
@@ -1290,5 +1291,5 @@ bool paintMoreScenes(ui.Canvas cv, Planned s, double t, PlaceImages pl, CastBook
       }
       return true;
   }
-  return paint6(cv, s, t, pl, cast) || paint4(cv, s, t, pl, cast);
+  return paint6(cv, s, t, pl, cast) || paint7(cv, s, t, pl, cast) || paint4(cv, s, t, pl, cast);
 }

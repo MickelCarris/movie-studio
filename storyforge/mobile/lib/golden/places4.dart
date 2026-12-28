@@ -7,6 +7,7 @@ import 'art.dart' show glow, leaf;
 import 'cx.dart';
 import 'props.dart' show drawProp, propBook;
 import 'pyrandom.dart';
+import 'rich_places.dart';
 
 const places4 = ['murugan_room', 'shop', 'tree_world', 'malli_night', 'tree_door', 'tree_door_night'];
 
@@ -305,7 +306,7 @@ void ladle(Cx c, double x, double y, double s, double ang) {
   c.restore();
 }
 
-void _chart(Cx c, double x, double y, double w, double h) {
+void paintChart(Cx c, double x, double y, double w, double h) {
   // paper with curled corner, tape, hand-drawn drawings
   softShadow(c, x + w / 2 + 8, y + h + 6, w * 0.55, 10, 0.25);
   _grad(c, x, y, x + w, y + h, [(0, const C3(0.99, 0.97, 0.9), 1), (1, const C3(0.9, 0.86, 0.76), 1)]);
@@ -407,12 +408,13 @@ void shopCounter(Cx c) {
 }
 
 void paintPlace4(Cx c, String name) {
+  if (richPlaces && richPlaceNames.contains(name)) return paintRichPlace(c, name);
   switch (name) {
     case 'murugan_room':
       _plaster(c, 560, const C3(0.70, 0.58, 0.46), const C3(0.84, 0.70, 0.52), 980, 250, 41);
       _floor(c, 560, const C3(0.34, 0.13, 0.09), const C3(0.52, 0.23, 0.16), 900, 42);
       _window(c, 860, 130, 300, 250);
-      _chart(c, 330, 140, 330, 300);
+      paintChart(c, 330, 140, 330, 300);
       // wooden shelf with a brass pot
       softShadow(c, 160, 300, 120, 8, 0.3);
       _woodBlock(c, 40, 270, 260, 22);

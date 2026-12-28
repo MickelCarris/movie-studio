@@ -121,6 +121,11 @@ String placeFor(String heading) {
   // the detailed places (Episode 4 on)
   if (_has(h, ['tree world', 'inside the tree', 'world inside', 'in the tree'])) return 'tree_world';
   if (_has(h, ['tree door', 'door in the tree', 'trunk door', 'door of the tree'])) return night ? 'tree_door_night' : 'tree_door';
+  if (!_has(h, ['square', 'shop', 'house']) &&
+      (_has(h, ['beside the tree', 'by the tree', 'at the tree', 'under the tree', 'near the tree', 'outside the tree', 'in front of the tree', 'before the tree']) ||
+          _has(h, ['tree']) && _has(h, ['bark', 'trunk']))) {
+    return night ? 'tree_door_night' : 'tree_door';
+  }
   if (_has(h, ['shop', 'store', 'stall', 'moneylender', 'kandasamy'])) return 'shop';
   if (_has(h, ["murugan's", 'murugan house', "headman's", 'headman house', 'office'])) return 'murugan_room';
   if (night && _has(h, ["malli's house", "malli's home", 'outside the house', 'doorstep', 'courtyard'])) return 'malli_night';
@@ -222,6 +227,7 @@ PlanResult planEpisode(ParsedScript script, CastBook cast, {Set<String> props = 
   String id() => 'g${(++n).toString().padLeft(3, '0')}';
   final missing = <String>{};
   String? lastShot;
+  String? twin; // who has a look-alike in this story
 
   for (var si = 0; si < script.scenes.length; si++) {
     final sc = script.scenes[si];
@@ -264,11 +270,64 @@ PlanResult planEpisode(ParsedScript script, CastBook cast, {Set<String> props = 
       notes.add('Scene ${si + 1} ("${sc.heading}"): the app has no drawing of this place yet, so it uses '
           '${place == 'square' ? 'the village square' : 'the village at night'}. Name a known place, or add one.');
     }
-    for (final it in sc.items) {
+    // "Inside the Tree World; outside, Valli waits at the tree": some are out there
+    final scenePlace = place, outside = <String>{};
+    List<String> peopleIn(String x) => [
+          for (final m in RegExp("\\b(?:${_names(cast)})\\b", caseSensitive: false).allMatches(x))
+            if (cast.byName(m.group(0))?.kind == 'person') cast.byName(m.group(0))!.name
+        ];
+    if (scenePlace == 'tree_world') {
+      final o = RegExp(r'\boutside\b.*', caseSensitive: false).firstMatch(sc.heading)?.group(0);
+      if (o != null) outside.addAll(peopleIn(o));
+    }
+    for (var it in sc.items) {
+      var place = scenePlace;
+      if (it.speaker == null) {
+        var see = it.text;
+        final where = RegExp(r'^(outside|inside)\b[^,.;]*,\s+', caseSensitive: false).firstMatch(see);
+        if (scenePlace == 'tree_world') {
+          final them = peopleIn(see);
+          if (where != null) {
+            where.group(1)!.toLowerCase() == 'outside' ? outside.addAll(them.take(1)) : outside.removeAll(them.take(1));
+            see = see.substring(where.end);
+          }
+          if (them.isNotEmpty && outside.contains(them.first)) place = night ? 'tree_door_night' : 'tree_door';
+        }
+        // the look-alike, by whatever name the script calls her
+        final like = RegExp("\\b(?:a|the|another) (?:girl|boy|man|woman|child|person) who looks (?:exactly |just )?like (?:her|him|(${_names(cast)}))\\b", caseSensitive: false).firstMatch(see);
+        if (like != null) {
+          twin = like.group(1) == null ? peopleIn(see.substring(0, like.start)).lastOrNull ?? twin : cast.byName(like.group(1))!.name;
+          if (twin != null) see = see.replaceRange(like.start, like.end, 'the second $twin');
+        }
+        final second = RegExp("\\b(?:second|fake|false)\\s+(${_names(cast)})\\b", caseSensitive: false).firstMatch(see);
+        if (second != null) twin = cast.byName(second.group(1))!.name;
+        if (twin != null) {
+          see = see
+              .replaceAll(RegExp(r"\bboth (?:girls|boys|of them)\b", caseSensitive: false), '$twin and the second $twin')
+              .replaceAll(RegExp(r"\b(?<!where )the (?:look-?alike|copy|double|copy girl|copy boy|false girl|girl|boy)\b", caseSensitive: false), 'the second $twin')
+              .replaceAll(RegExp('\\b(?:the )?real $twin\\b', caseSensitive: false), twin);
+        }
+        if (see != it.text) it = ScriptItem(null, see);
+      } else if (outside.contains(cast.byName(it.speaker)?.name)) {
+        place = night ? 'tree_door_night' : 'tree_door';
+      }
       if (it.speaker == null) {
         // every action in the line gets its moment, in the order it is written
         final cam = cameraIn(it.text);
-        final beats = splitActions(it.text, cast);
+        final moments = _moments(it.text, cast);
+        for (var i = 0; i < moments.length; i++) {
+          // "The copy grabs Bala's hand; Bala walks out with her"
+          if (twin != null && i > 0 && moments[i - 1].contains('second $twin')) {
+            moments[i] = moments[i].replaceFirst(RegExp(r'\bwith (?:her|him)\b', caseSensitive: false), 'with the second $twin');
+          }
+          // "Grandma marches in, hands on her hips": first she comes, then she stands
+          final m = RegExp("^((?:${_names(cast)})) (?:marches|storms|strides|stomps|walks|comes) in\\b,?\\s*(?:with )?(?:her |his )?(hands? on .*)", caseSensitive: false).firstMatch(moments[i]);
+          if (m != null) {
+            moments[i] = '${m.group(1)} walks in';
+            moments.insert(++i, '${m.group(1)} stands, ${m.group(2)}');
+          }
+        }
+        final beats = [for (final m in moments) ..._oneMoment(m) ? [m] : splitActions(m, cast)];
         final made = <Shot>[];
         for (final b in beats) {
           final before = sound.length;
@@ -325,7 +384,9 @@ PlanResult planEpisode(ParsedScript script, CastBook cast, {Set<String> props = 
       final face = faceIn(it.how) ?? _exprFor(it.text, ch), camera = cameraIn(it.how);
       final note = <String, Object>{if (camera != null) 'cam': camera, if (it.how.isNotEmpty) 'how': it.how};
       // people talk to each other, not to us: who is listening?
-      final hearer = _hearer(sc, it, ch, cast, present);
+      final heard = _hearer(sc, it, ch, cast, present);
+      // through the bark nobody sees the other
+      final hearer = heard != null && outside.contains(heard.name) != outside.contains(ch.name) ? null : heard;
       if (hearer != null) {
         final turnOf = ch.kind == 'person' ? side.putIfAbsent(ch.name, () => side[hearer.name] == null ? (side.length.isEven ? 1.0 : -1.0) : -side[hearer.name]!) : -(side[hearer.name] ?? -1.0);
         // both in the picture first, then closer over a shoulder, and back
@@ -521,7 +582,7 @@ List<String> splitActions(String text, CastBook cast) {
   for (var p in parts) {
     p = p.trim();
     // "bites the murukku, then gives it to Malli": it = the murukku
-    if (thing != null) p = p.replaceFirst(RegExp(r'\bit\b(?! (?:is|was))', caseSensitive: false), 'the $thing');
+    if (thing != null) p = p.replaceFirst(RegExp(r'\bit\b(?! (?:is|was))', caseSensitive: false), 'the ${RegExp('(?:mountain|pile|heap|mound) of (?:[a-z]+ )?${RegExp.escape(thing)}', caseSensitive: false).firstMatch(text)?.group(0) ?? thing}');
     thing = things.where((n) => RegExp('\\b${RegExp.escape(n)}\\b', caseSensitive: false).hasMatch(p)).firstOrNull ?? thing;
     final lead = RegExp("^(?:$names)\\b", caseSensitive: false).firstMatch(p)?.group(0);
     final he = RegExp(r'^(he|she|they|it)\s+', caseSensitive: false).firstMatch(p);
@@ -550,6 +611,39 @@ List<String> splitActions(String text, CastBook cast) {
   }
   return out;
 }
+
+/// "Bala freezes. Under the lamp, Malli has no shadow": two moments, each with
+/// its own subject. What only goes on with the first ("; it bursts") stays.
+List<String> _moments(String text, CastBook cast) {
+  final names = _names(cast), out = <String>[];
+  for (var x in text.split(RegExp(r'(?<=\w)[.;]\s+(?=\w)'))) {
+    if (out.isNotEmpty) {
+      final he = RegExp(r'^(?:then )?(?:he|she)\s+', caseSensitive: false).firstMatch(x);
+      final last = RegExp("\\b(?:$names)\\b", caseSensitive: false).allMatches(out.last).lastOrNull?.group(0);
+      if (he != null && last != null) x = '$last ${x.substring(he.end)}';
+      final own = RegExp("\\b(?:$names)\\b", caseSensitive: false).hasMatch(x) &&
+          !RegExp(r'^(?:it|its|they|deep inside|the village)\b', caseSensitive: false).hasMatch(x) &&
+          !(RegExp(r'\bholds out\b', caseSensitive: false).hasMatch(out.last) && RegExp(r'\btakes? it\b', caseSensitive: false).hasMatch(x));
+      if (!own) {
+        out.last = '${out.last}; $x';
+        continue;
+      }
+    }
+    out.add(x);
+  }
+  return out;
+}
+
+/// Lines that are one picture, however many verbs they have.
+bool _oneMoment(String t) => [
+      r'\bout of\b.*\b(door|tree)\b.*\bfollow',
+      r'\b(touch(es)?|pops?|bursts?|pokes?)\b.*\bbubble',
+      r'\bholds out\b.*\btakes? it\b',
+      r'\bdoor\b.*\bclos.*\b(runs?|reach(es)?)\b',
+      r'\bpulled (through|into|inside)\b',
+      r'\bunfolds?\b',
+      r'\bbangs?\b.*\bbark\b',
+    ].any((r) => RegExp(r, caseSensitive: false).hasMatch(t));
 
 /// Verbs that start a new moment in a line.
 final _doing = [
@@ -594,6 +688,7 @@ Shot _seeShot(String id, String text, String place, bool night, CastBook cast, L
           .hasMatch(text.replaceAll(RegExp(RegExp.escape(m), caseSensitive: false), ''))));
   void at(Object dt, String fx, double g, {Object? d, Map<String, num> args = const {}}) =>
       sound.add({'type': 'at', 'shot': id, 'dt': dt, 'fx': fx, 'g': g, 'args': args, if (d != null) 'd': d});
+  bool says(String r) => RegExp('\\b(?:$r)\\b', caseSensitive: false).hasMatch(text);
   final crowName = named.firstWhere((n) => cast.byName(n)?.kind == 'crow', orElse: () => '');
   final mover = named.firstWhere((n) => cast.byName(n)?.kind == 'person', orElse: () => '');
 
@@ -613,6 +708,53 @@ Shot _seeShot(String id, String text, String place, bool night, CastBook cast, L
       at(b, 'crunch', 0.6);
     }
     return Shot(id, 'eat', dur: 3.6, ex: {'place': place, 'who': inOrder.take(2).toList(), 'thing': food()});
+  }
+  // one drags another along: "pulling Murugan by the towel"
+  final drag = RegExp("\\b(?:pull(?:s|ing)?|drag(?:s|ging)?|tug(?:s|ging)?)\\s+(${_names(cast)})\\b(?:[^,.;]*?\\bby\\s+(?:the|his|her|its|one)\\s+([a-z]+))?", caseSensitive: false).firstMatch(text);
+  if (drag != null) {
+    final pulled = cast.byName(drag.group(1))!.name;
+    final puller = named.where((n) => n != pulled && posIn(n) < drag.start).fold<String?>(null, (a, n) => a == null || posIn(n) > posIn(a) ? n : a);
+    if (puller != null && cast.byName(pulled)?.kind == 'person') {
+      final by = switch (drag.group(2)?.toLowerCase()) {
+        'ear' || 'ears' => 'ear',
+        'collar' || 'shirt' || 'neck' => 'collar',
+        'towel' || 'shawl' || 'cloth' || 'scarf' || 'dhoti' => 'towel',
+        _ => cast.byName(puller)!.kind == 'crow' ? 'collar' : 'hand',
+      };
+      final inHand = [...props.where((n) => propBook[n]?.isPlace != true && (propBook[n]?.sizeM ?? 0.3) < 0.9), ...giveThings]
+          .where((n) => RegExp('\\b${RegExp.escape(n)}\\b', caseSensitive: false).hasMatch(text)).fold('', (String a, n) => n.length > a.length ? n : a);
+      at(0, 'rustle', 0.7, d: 3.0);
+      if (cast.byName(puller)!.kind == 'crow') at(0, 'flap', 0.7, d: 3.0, args: {'beats': 14});
+      return Shot(id, 'pull', dur: 3.4, ex: {'place': place, 'who': [puller, pulled], 'by': by, if (inHand.isNotEmpty) 'thing': inHand});
+    }
+  }
+  // the same face twice: "the second Malli speaks one beat late and never blinks"
+  final twin = !says(r'speaks?|talks?|says|repeats?|cop(?:y|ies)|blinks?|stares?|stands?|smiles?') ? null : RegExp("\\b(?:second|other|fake|false)\\s+(${_names(cast)})\\b", caseSensitive: false).firstMatch(text)?.group(1);
+  if (twin != null && cast.byName(twin)?.kind == 'person') {
+    return Shot(id, 'twin', dur: 3.6, ex: {'place': place, 'who': [cast.byName(twin)!.name]});
+  }
+  // "Kandasamy's red book shakes in his hands"
+  if (person.length == 1 && RegExp(r"\b(shak(es?|ing)|trembl(es?|ing)|rattl(es?|ing)|quiver(s|ing)?)\b.*\bhands?\b", caseSensitive: false).hasMatch(text)) {
+    final thing = props.where((n) => propBook[n]?.isPlace != true && (propBook[n]?.sizeM ?? 0.3) < 0.9 && RegExp('\\b${RegExp.escape(n)}', caseSensitive: false).hasMatch(text)).firstOrNull ??
+        (_has(text, ['red book']) ? 'account book' : giveThings.firstWhere((w) => _has(text, [w]), orElse: () => ''));
+    if (thing.isNotEmpty) {
+      at(0, 'rustle', 0.7, d: 2.6);
+      return Shot(id, 'act', dur: 2.8, ex: {'place': place, 'who': person, 'acts': ['holds shaking'], 'thing': thing, 'holder': person.first});
+    }
+  }
+  // hugging a thing, or finding a whole heap of it
+  final heap = _has(text, ['mountain of', 'pile of', 'heap of', 'mound of']);
+  final cuddles = RegExp(r'\b(hugs?|hugging|embraces?|cuddles?)\b', caseSensitive: false).hasMatch(text);
+  if (person.length == 1 && (cuddles || heap && _has(text, ['finds', 'sees', 'discovers', 'spots']))) {
+    final all = [...props.where((n) => propBook[n]?.isPlace != true && (propBook[n]?.sizeM ?? 0.3) < 1.2), ...giveThings]..sort((a, b) => b.length.compareTo(a.length));
+    final thing = all.where((n) => RegExp('\\b${RegExp.escape(n)}(?:e?s)?\\b', caseSensitive: false).hasMatch(text)).firstOrNull;
+    if (thing != null) {
+      return Shot(id, 'cuddle', dur: 3.2, ex: {'place': place, 'who': person, 'thing': thing, if (heap) 'heap': 1, if (!cuddles) 'finds': 1});
+    }
+  }
+  // what hangs on the wall
+  if (person.isEmpty && _has(text, ['chart', 'drawing', 'poster']) && _has(text, ['wall', 'hangs', 'hanging'])) {
+    return Shot(id, 'wall_cu', dur: 3.6, ex: {'place': place == 'murugan_room' || place == 'shop' ? place : 'murugan_room'});
   }
   if (person.length >= 2 && RegExp(r'\b(hugs?|hugging|embraces?|embracing|cuddles?)\b', caseSensitive: false).hasMatch(text)) {
     bool small(String n) => const {'malli', 'bala'}.contains(cast.byName(n)!.look.body);
@@ -635,10 +777,118 @@ Shot _seeShot(String id, String text, String place, bool night, CastBook cast, L
     }
     return Shot(id, 'knock', dur: 2.8, ex: {'who': inOrder.first, 'knock': 1, 'place': place});
   }
-  if (place.startsWith('tree_door') && _has(text, ['door']) && _has(text, ['open', 'opens', 'opening', 'glows'])) {
+  // --- story moments (scenes7.dart) ---
+  final order = [...named]..sort((a, b) => posIn(a).compareTo(posIn(b)));
+  final secondOf = RegExp("\\bsecond\\s+(${_names(cast)})\\b", caseSensitive: false).firstMatch(text)?.group(1);
+  final double_ = secondOf == null ? null : cast.byName(secondOf)?.name;
+  if (person.isNotEmpty && says(r'clapping game|claps? (?:hands )?with|hand-?clap')) {
+    for (var k = 0; k < 5; k++) {
+      at(0.33 + k * 0.667, 'click', 0.8);
+    }
+    return Shot(id, 'twin_act', dur: 3.6, ex: {'place': place, 'who': double_ != null ? [double_] : inOrder.take(2).toList(), 'act': 'clap'});
+  }
+  if (double_ != null && says(r'turns?|leads?|steers?') && says('away')) {
+    at(0.9, 'rustle', 0.4, d: 1.2);
+    return Shot(id, 'twin_act', dur: 3.6, ex: {'place': place, 'who': [double_], 'act': 'turn'});
+  }
+  if (double_ != null && says(r'falls?|collapse|tumble')) {
+    at(0.1, 'whoosh', 0.8, d: 1.0);
+    at(1.2, 'thud', 0.8);
+    return Shot(id, 'twin_act', dur: 3.0, ex: {'place': place, 'who': [double_], 'act': 'fall'});
+  }
+  final byHand = RegExp("\\b(?:grabs?|catches|takes?|seizes)\\s+(${_names(cast)})(?:'s|\u2019s)\\s+(?:hand|arm)\\b", caseSensitive: false).firstMatch(text);
+  if (byHand != null) {
+    final to = cast.byName(byHand.group(1))!.name, from = double_ ?? inOrder.firstWhere((n) => n != to, orElse: () => '');
+    if (from.isNotEmpty && from != to) return Shot(id, 'pull', dur: 3.0, ex: {'place': place, 'who': [from, to], 'by': 'hand'});
+  }
+  if (person.isNotEmpty && says('bubble') && says(r'pops?|touch(?:es)?|bursts?|pokes?')) {
+    final label = RegExp(r'["\u201c]([^"\u201d]+)["\u201d]').firstMatch(text)?.group(1);
+    final of = RegExp("\\bmemor(?:y|ies) of (${_names(cast)})\\b", caseSensitive: false).firstMatch(text)?.group(1);
+    final inside = cast.byName(label ?? of)?.name, big = says('huge|giant|big|enormous');
+    final who = inOrder.firstWhere((n) => n != inside || of != null, orElse: () => inOrder.first);
+    at(1.7, 'whoosh', 0.8, d: 0.5);
+    at(1.75, 'sparkle', 0.9, d: 1.8);
+    if (big) at(1.7, 'chimes', 1.0, d: 2.2);
+    return Shot(id, 'bubble_burst', dur: big ? 4.2 : 3.4, ex: {
+      'place': place, 'who': [who], if (inside != null) 'inside': inside, if (big) 'big': 1,
+      if (says('rupees?|money|coins?')) 'label': '\u20b9' else if (inside == null && label != null) 'label': label,
+    });
+  }
+  if (says(r'pulled|sucked|dragged') && says(r'through|into|inside') && says('door|light|tree') && order.isNotEmpty) {
+    at(0, 'shimmer', 0.8, d: 3.5);
+    for (var i = 0; i < order.length; i++) {
+      at(0.5 + 0.9 * i, 'whoosh', 0.7, d: 0.8);
+    }
+    return Shot(id, 'tumble_in', dur: 1.4 + 0.9 * order.length, ex: {'who': order});
+  }
+  if (order.isNotEmpty && says(r'walks?|comes?|steps?|runs?|climbs?') && says(r'out (?:of|through)') && says('door')) {
+    final all = [order.first, if (double_ != null) double_, ...order.skip(1).where((n) => n != double_)];
+    at(0, 'shimmer', 0.7, d: 3.0);
+    return Shot(id, 'door_out', dur: 2.2 + 0.7 * all.length, ex: {'place': place.startsWith('tree_door') ? place : night ? 'tree_door_night' : 'tree_door', 'who': all.take(5).toList()});
+  }
+  if (person.isNotEmpty && says('door') && says(r'clos(?:es?|ing)|shuts?') && says(r'runs?|reach(?:es)?|rushes')) {
+    at(0, 'creak', 0.9, d: 2.6);
+    for (var k = 0; k < 7; k++) {
+      at(0.1 + k * 0.32, 'step', 0.7);
+    }
+    return Shot(id, 'door_reach', dur: 3.6, ex: {'who': [inOrder.last]});
+  }
+  if (person.isNotEmpty && place == 'tree_world' && says(r'bangs?|beats|knocks?|hits?') && says('bark|wall')) {
+    // she is behind it: what we hear is far away
+    for (var k = 0; k < 5; k++) {
+      at(0.3 + k * 0.6, 'thud', 0.3);
+    }
+    return Shot(id, 'bang_inside', dur: 3.4, ex: {'place': night ? 'tree_door_night' : 'tree_door', 'who': [inOrder.first]});
+  }
+  if (person.isNotEmpty && says('no shadow|without a shadow')) {
+    final none = double_ ?? inOrder.last;
+    return Shot(id, 'shadowless', dur: 3.6, ex: {'place': place, 'who': [none, ...present.where((n) => n != none && cast.byName(n)?.kind == 'person').take(1)]});
+  }
+  if (order.isNotEmpty && says('eyes?') && says(r'glows?|glowing|glints?|gleams?|shines?|flash(?:es)?|turns? gold(?:en)?')) {
+    at(0.8, 'shimmer', 0.9, d: 1.8);
+    return Shot(id, 'eyes_glow', dur: 2.8, ex: {'place': place, 'who': [order.first]});
+  }
+  if (person.isNotEmpty && says(r'face lights up|beams|lights up with')) {
+    at(0.6, 'chimes', 0.7, d: 2.0);
+    return Shot(id, 'lights_up', dur: 2.8, ex: {'place': place, 'who': [inOrder.first]});
+  }
+  if (place == 'tree_world' && person.length == 1 && says(r'kneels?|kneeling')) {
+    at(0, 'shimmer', 0.6, d: 3.0);
+    return Shot(id, 'lights_up', dur: 3.4, ex: {'place': place, 'who': [inOrder.first], 'kneel': 1});
+  }
+  if (person.isEmpty && says('bubbles?')) {
+    at(0, 'shimmer', 0.6, d: 3.4);
+    return Shot(id, 'lights_up', dur: 3.6, ex: {'place': place, 'bubbles': [for (final c in cast.all) if (c.kind == 'person') c.name].take(6).toList()});
+  }
+  if (place == 'tree_world' && person.isEmpty && says('lights?') && says(r'rises?|rising|floats?')) {
+    at(0, 'sparkle', 0.7, d: 3.0);
+    return Shot(id, 'lights_up', dur: 3.4, ex: {'place': place});
+  }
+  if (crowName.isNotEmpty && says(r'lands?|perch(?:es)?|sits?|settles')) {
+    final host = RegExp("\\bon (${_names(cast)})(?:'s|\u2019s) (head|shoulder|arm)", caseSensitive: false).firstMatch(text);
+    if (host != null || says('counter|table|post|stone|pole|fence') && !says('wall')) {
+      at(0, 'flap', 0.8, d: 1.3, args: {'beats': 6});
+      return Shot(id, 'crow_perch', dur: 2.8, ex: {
+        'place': place, 'who': [crowName, if (host != null) cast.byName(host.group(1))!.name],
+        'on': host == null ? 'counter' : host.group(2)!.toLowerCase() == 'head' ? 'head' : 'shoulder',
+      });
+    }
+  }
+
+  // the tree's own door, also when the scene itself is elsewhere
+  final treeDoor = place.startsWith('tree_door')
+      ? place
+      : place.startsWith('tree') || _has(text, ['bark', 'tree door', "tree's door"]) ? (night ? 'tree_door_night' : 'tree_door') : null;
+  if (treeDoor != null && _has(text, ['door']) && _has(text, ['close', 'closes', 'closing', 'shuts', 'shut'])) {
+    at(0.2, 'creak', 1.0, d: 1.8);
+    at(2.0, 'thud', 1.0);
+    return Shot(id, 'door_open', dur: 3.2, ex: {'place': treeDoor, 'close': 1});
+  }
+  if (treeDoor != null && _has(text, ['door', 'bark']) && _has(text, ['open', 'opens', 'opening', 'glows']) && !_has(text, ['eye'])) {
     at(0.2, 'creak', 0.9, d: 2.0);
     at(0, 'shimmer', 0.7, d: 3.0);
-    return Shot(id, 'door_open', dur: 3.2, ex: {'place': place});
+    if (_has(text, ['bursts', 'burst', 'cracks', 'flash'])) at(0.3, 'thud', 1.0);
+    return Shot(id, 'door_open', dur: 3.2, ex: {'place': treeDoor});
   }
   if (person.isNotEmpty && _has(text, ['bubble', 'bubbles'])) {
     // a memory bubble with someone inside it floats past (they are not there in person)
@@ -655,10 +905,10 @@ Shot _seeShot(String id, String text, String place, bool night, CastBook cast, L
     return Shot(id, 'walk', dur: 2.8, ex: {'place': place, 'who': inOrder.first, 'fly': 1});
   }
   final heldThing = giveThings.firstWhere((w) => _has(text, [w]), orElse: () => '');
-  if (person.isNotEmpty && heldThing.isNotEmpty && _has(text, ['holds', 'holding', 'lifts', 'shows', 'carries'])) {
+  if (person.isNotEmpty && heldThing.isNotEmpty && !(person.length > 1 && _has(text, ['holds out'])) && _has(text, ['holds', 'holding', 'lifts', 'shows', 'carries'])) {
     return Shot(id, 'establish', dur: 3.2, ex: {'place': place, 'who': person.take(3).toList(), 'near': 1, 'hold': {inOrder.first: heldThing}});
   }
-  if (person.length >= 2 && _has(text, ['gives', 'give', 'hands', 'hand over', 'hands over', 'offers', 'passes', 'pays'])) {
+  if (person.length >= 2 && _has(text, ['gives', 'give', 'holds out', 'hands', 'hand over', 'hands over', 'offers', 'passes', 'pays'])) {
     final propNames = props.toList()..sort((a, b) => b.length.compareTo(a.length));
     var thing = propNames.firstWhere((n) => RegExp('\\b${RegExp.escape(n)}', caseSensitive: false).hasMatch(text),
         orElse: () => '');
@@ -692,7 +942,7 @@ Shot _seeShot(String id, String text, String place, bool night, CastBook cast, L
     for (final a in acting.values) {
       len = math.max(len, [for (final g in a.split('>')) math.max(1.6, builtInGestures[g]!.length)].fold(0.0, (a, b) => a + b) + 0.2);
     }
-    return Shot(id, 'act', dur: math.min(len, 6.5), ex: {'place': place, 'who': who, 'acts': [for (final n in who) acting[n] ?? ''], if (held.isNotEmpty) ...{'thing': held, 'holder': inOrder.first}});
+    return Shot(id, 'act', dur: math.min(len, 6.5), ex: {'place': place, 'who': who, 'acts': [for (final n in who) acting[n] ?? ''], if (held.isNotEmpty) ...{'thing': held, 'holder': inOrder.first, if (says(r'glows?|glowing|shines?')) 'shine': 1}});
   }
   // an action from the library ("waves", "shrugs"...), longest name first
   if (person.isNotEmpty) {
@@ -757,7 +1007,7 @@ Shot _seeShot(String id, String text, String place, bool night, CastBook cast, L
     }
     return Shot(id, 'musicbox_cu', dur: 3.0, ex: {'state': state});
   }
-  if (_has(text, ['lamp', 'flame', 'candle'])) {
+  if (_has(text, ['lamp', 'flame', 'candle']) && person.isEmpty) {
     at(0, 'chimes', 0.6, d: 3.0);
     return Shot(id, 'lamp_cu', dur: 3.0);
   }
@@ -952,6 +1202,19 @@ String describeShot(Shot s) {
     'act' => '${[for (var i = 0; i < (who as List).length; i++) '${who[i]} ${'${(s.ex['acts'] as List)[i]}'.replaceAll('>', ', then ')}'.trim()].join(' · ')} · $place',
     'eat' => '$whoText eats ${s.ex['thing']} · $place',
     'scuffle' => '$whoText fight (comic) · $place',
+    'twin_act' => '$whoText and the one who looks the same · $place',
+    'bubble_burst' => '$whoText bursts a bubble · $place',
+    'crow_perch' => '$whoText lands · $place',
+    'door_out' => '$whoText out of the tree door',
+    'door_reach' => '$whoText runs for the closing door',
+    'shadowless' => '$whoText · no shadow · $place',
+    'eyes_glow' => '$whoText · eyes glow · $place',
+    'bang_inside' => '$whoText bangs on the bark from inside',
+    'lights_up' => '${whoText.isEmpty ? 'lights' : whoText} · $place',
+    'pull' => '$whoText (one pulls the other) · $place',
+    'twin' => '$whoText and the one who looks the same · $place',
+    'cuddle' => '$whoText · ${s.ex['heap'] == 1 ? 'a heap of ' : ''}${s.ex['thing']} · $place',
+    'wall_cu' => 'the chart on the wall · $place',
     'embrace' || 'hug' => '$whoText hug · $place',
     'prop_move' => '${s.ex['prop']} ${s.ex['stops'] != null ? 'arrives' : s.ex['lands'] != null ? 'lands' : 'moves'} · $place${whoText.isEmpty ? '' : ' · $whoText'}',
     'prop_cu' => '${s.ex['prop']} (from your drawings) · $place',

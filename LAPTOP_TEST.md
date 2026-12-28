@@ -731,3 +731,15 @@ Checked in the cloud: 57 tests, a 51 s film (test tones, no voices). NOT checked
 2. "Script check" lists any part of a line that is left out. Nothing is dropped silently.
 3. Notes beside a name: `Bala (shocked, zoom in): ...`, `Malli (whispers): ...` (also used for the Tamil voice).
 4. Backgrounds are painted in layers (2.5D). Note how long a 1-minute film takes and the phone's temperature.
+
+## Story moments and the last old-look places (2026-12-28, script-alone → golden-seed-app)
+On the phone (install over the old app; never uninstall it, that deletes films):
+1. Open an Episode 4 script and plan it: no "has no acting" notes should appear.
+2. Make the film (or part 2 only). Check these lines against the picture: Kaakai lands on the
+   counter, Valli pulls Murugan by the towel, everyone goes in through the tree door, Bala hugs the
+   heap of snacks, the clapping game, the look-alike a beat late, bubbles bursting, both girls
+   falling, the closing door, no shadow, golden eyes, banging behind the bark.
+3. Names in the floating bubbles and the ₹ sign are readable (no empty boxes).
+4. Shop, Murugan's house, Malli's house at night, Tree World and the tree door use the new painting.
+5. Note the time per minute of film and whether the phone gets hot.
+Checked in the cloud only: drawings, planning and a silent clip. Not checked: real voices, Gemini, phone speed.
