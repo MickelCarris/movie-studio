@@ -618,9 +618,16 @@ void _shadeLayer(Cx c, double x, double y, double h, double flip, void Function(
   final light = figureLight;
   if (light != null && figureShadow && h < 480) _groundShadow(c, x, y, h, light);
   final m = c.ctm;
-  final x0 = m.tx(x - h * 0.5, y - h * 1.02), y0 = m.ty(x - h * 0.5, y - h * 1.02);
-  final x1 = m.tx(x + h * 0.5, y + h * 0.02), y1 = m.ty(x + h * 0.5, y + h * 0.02);
-  final r = ui.Rect.fromLTRB(math.min(x0, x1), math.min(y0, y1), math.max(x0, x1), math.max(y0, y1));
+  // all four corners: a leaning or lying figure is wider than its feet and head
+  var x0 = double.infinity, y0 = double.infinity, x1 = -double.infinity, y1 = -double.infinity;
+  for (final (px, py) in [(x - h * 0.5, y - h * 1.02), (x + h * 0.5, y - h * 1.02), (x - h * 0.5, y + h * 0.02), (x + h * 0.5, y + h * 0.02)]) {
+    final qx = m.tx(px, py), qy = m.ty(px, py);
+    x0 = math.min(x0, qx);
+    x1 = math.max(x1, qx);
+    y0 = math.min(y0, qy);
+    y1 = math.max(y1, qy);
+  }
+  final r = ui.Rect.fromLTRB(x0, y0, x1, y1);
   c.cv.saveLayer(r.inflate(4), ui.Paint());
   draw();
   // side light (light comes from the left of the screen)
@@ -1823,6 +1830,48 @@ void personBack(Cx c, String who, double x, double y, double h, {double t = 0, d
   final u = h / 100;
   final top = lk.sideCloth.$1, bot = lk.sideCloth.$2;
   final hx = x, hy = y - 77 * u, r = 14 * u;
+  if (lk.body != 'malli') {
+    // everyone else: their own body and clothes, and the back of their own head
+    person(c, lk.body, x, y, h, charLook: lk, t: t, stick: false, back: true, arm: {1: 0.15 + arms * 1.05, -1: 0.15 + arms * 1.05});
+    final bald = lk.body == 'murugan' && lk.hairStyle != 'full', hair = inAir(lk.hair), skin = inAir(lk.skin), dark = inAir(lk.skinD);
+    if (lk.body == 'murugan') {
+      // no buttons on his back
+      rgb(c, inAir(top));
+      c.rectangle(hx - 2.2 * u, y - 58 * u, 4.4 * u, 24 * u);
+      c.fill();
+    }
+    c.setSource(RadialGradient(hx - r * 0.35, hy - r * 0.45, r * 0.1, hx, hy, r * 1.25)
+      ..stopRgba(0, math.min(1, (bald ? skin : hair).r * 1.18 + 0.03), math.min(1, (bald ? skin : hair).g * 1.18 + 0.03), math.min(1, (bald ? skin : hair).b * 1.18 + 0.03), 1)
+      ..stopRgba(1, (bald ? dark : hair).r * 0.85, (bald ? dark : hair).g * 0.85, (bald ? dark : hair).b * 0.85, 1));
+    ell(c, hx, hy, r * 1.01, r * 1.04);
+    c.fill();
+    if (bald) {
+      // the fringe of hair around the back
+      c.newPath();
+      c.moveTo(hx - r * 1.03, hy - r * 0.18);
+      c.curveTo(hx - r * 0.5, hy + r * 0.22, hx + r * 0.5, hy + r * 0.22, hx + r * 1.03, hy - r * 0.18);
+      c.curveTo(hx + r * 1.02, hy + r * 0.62, hx + r * 0.5, hy + r * 0.93, hx, hy + r * 0.95);
+      c.curveTo(hx - r * 0.5, hy + r * 0.93, hx - r * 1.02, hy + r * 0.62, hx - r * 1.03, hy - r * 0.18);
+      c.closePath();
+      rgb(c, hair);
+      c.fill();
+    }
+    if (lk.body == 'grandma') {
+      // the bun at the back
+      for (final (q, m) in const [(0.5, 0.8), (0.44, 1.12)]) {
+        c.setRgba(math.min(1, hair.r * m), math.min(1, hair.g * m), math.min(1, hair.b * m), 1);
+        ell(c, hx, hy + r * 0.28, r * q, r * q * 0.86);
+        c.fill();
+      }
+      for (var i = 0; i < 3; i++) {
+        c.setRgba(hair.r * 0.72, hair.g * 0.72, hair.b * 0.72, 0.8);
+        c.setLineWidth(r * 0.035);
+        ell(c, hx, hy + r * 0.28, r * (0.12 + 0.12 * i), r * (0.1 + 0.1 * i));
+        c.stroke();
+      }
+    }
+    return;
+  }
   markFocus(c, hx, hy, r);
   for (final s in const [-1, 1]) {
     final sx = hx + s * 9.5 * u, sy = y - 59 * u, a = 0.15 + arms * 2.3;

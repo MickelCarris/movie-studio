@@ -23,8 +23,8 @@ void main() {
     propBook['bicycle'] = PropDef('bicycle', 1.6, [PropPart('rect', w: 10, h: 10, color: parseHex('#333333'))]);
     final s = planEpisode(parseScript('SCENE 1 - Day. The village square.\n[Grandma chases Bala]\n[Bala rides the bicycle]\n[Bala holds the bicycle]'),
         CastBook.builtIn(), props: {'bicycle'}).episode.shots;
-    expect(s[0].ex, containsPair('who', 'Bala'));
-    expect(s[0].ex, containsPair('with', 'Grandma'));
+    expect(s[0].kind, 'stage');
+    expect(s[0].ex['who'], ['Grandma', 'Bala']); // A runs after B
     expect(s[1].ex, containsPair('rider', 'Bala'));
     expect(s[2].kind, 'establish');
     propBook.clear();

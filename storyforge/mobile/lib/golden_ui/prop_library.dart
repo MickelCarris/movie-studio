@@ -9,6 +9,8 @@ import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 
 import '../core/app_settings.dart';
+import '../golden/stage.dart';
+import '../golden/stage_acts.dart';
 import '../golden/gestures.dart';
 import '../golden/props.dart';
 
@@ -222,8 +224,107 @@ class GestureLibrary {
     gestureBook
       ..clear()
       ..addEntries(l.map((g) => MapEntry(g.name, g)));
+    await StageLibrary.load();
     return gestureBook.keys.toSet();
   }
+}
+
+/// Stage actions with several people and things, made for the user's scripts.
+class StageLibrary {
+  static Directory? testDir;
+  static Future<Directory> dir() async {
+    final d = testDir ??
+        Directory(GestureLibrary.testDir != null ? '${GestureLibrary.testDir!.path}/stage' : '${(await getApplicationDocumentsDirectory()).path}/golden_stage');
+    if (!await d.exists()) await d.create(recursive: true);
+    return d;
+  }
+
+  static String _file(String verb) {
+    // a whole line can be the name: keep file names short, and still different
+    final v = verb.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '_');
+    return v.length <= 60 ? '$v.json' : '${v.substring(0, 60)}_${v.codeUnits.fold(7, (int a, c) => (a * 31 + c) & 0x3fffffff)}.json';
+  }
+
+  static Future<void> save(String verb, Map<String, Object?> spec) async {
+    final f = File('${(await dir()).path}/${_file(verb)}');
+    await File('${f.path}.tmp').writeAsString(jsonEncode({'verb': verb.toLowerCase(), 'stage': spec}));
+    await File('${f.path}.tmp').rename(f.path);
+  }
+
+  static Future<void> delete(String verb) async {
+    final f = File('${(await dir()).path}/${_file(verb)}');
+    if (await f.exists()) await f.delete();
+    stageBook.remove(verb.toLowerCase());
+  }
+
+  static Future<void> load() async {
+    stageBook.clear();
+    for (final f in (await dir()).listSync().whereType<File>().where((f) => f.path.endsWith('.json'))) {
+      try {
+        final j = jsonDecode(await f.readAsString()) as Map;
+        stageBook['${j['verb']}'] = checkStage(j['stage']);
+      } catch (_) {}
+    }
+  }
+}
+
+/// Asks Gemini to stage the script line [line] with [who] (A, B, C...).
+Future<Map<String, Object?>> stageWithGemini(String line, List<String> who,
+    {String detail = '', http.Client? client, String? key, String? model, Future<void> Function(Duration) wait = Future.delayed}) async {
+  final s = key == null ? await AppSettings.load() : null;
+  final k = key ?? s!.firstGeminiKey;
+  if (k.isEmpty) throw StageError('Add your Gemini key in Settings first (it is free).');
+  final first = model ?? ((s?.geminiModel.trim().isEmpty ?? true) ? 'gemini-flash-latest' : s!.geminiModel.trim());
+  final h = client ?? http.Client();
+  final ask = stagePrompt(line, who, detail: detail);
+  var prompt = ask, why = '';
+  for (var attempt = 0; attempt < 3; attempt++) {
+    http.Response r;
+    try {
+      r = await h
+          .post(
+              Uri.parse('https://generativelanguage.googleapis.com/v1beta/models/'
+                  '${attempt == 0 ? first : 'gemini-flash-lite-latest'}:generateContent'),
+              headers: {'Content-Type': 'application/json', 'x-goog-api-key': k},
+              body: jsonEncode({
+                'contents': [
+                  {
+                    'role': 'user',
+                    'parts': [
+                      {'text': prompt}
+                    ]
+                  }
+                ],
+                'generationConfig': {'responseMimeType': 'application/json', 'temperature': 0.4},
+              }))
+          .timeout(const Duration(minutes: 2));
+    } on TimeoutException {
+      why = 'Gemini took too long';
+      continue;
+    }
+    if (r.statusCode == 503 || r.statusCode == 500) {
+      why = 'Gemini is busy';
+      await wait(Duration(seconds: 12 * (attempt + 1)));
+      continue;
+    }
+    if (r.statusCode != 200) {
+      why = r.statusCode == 429 ? "Gemini's free limit is used up for now" : 'Gemini answered with an error (${r.statusCode})';
+      if (r.statusCode == 429 && attempt == 0) continue; // the light model has its own limit
+      break;
+    }
+    try {
+      final d = jsonDecode(utf8.decode(r.bodyBytes)) as Map;
+      final parts = (((d['candidates'] as List).first as Map)['content'] as Map)['parts'] as List;
+      final text = parts.map((p) => (p as Map)['text'] ?? '').join();
+      return checkStage(jsonDecode(text.substring(text.indexOf('{'), text.lastIndexOf('}') + 1)));
+    } on StageError catch (e) {
+      why = e.message;
+    } catch (_) {
+      why = "Gemini's answer could not be read";
+    }
+    prompt = '$ask\n\nYour last answer had a mistake: $why Answer again with correct JSON only.';
+  }
+  throw StageError('$why. Try again, or tap Skip and reword the line.');
 }
 
 /// Asks Gemini to animate the action [name] (one more try if the answer has a mistake).

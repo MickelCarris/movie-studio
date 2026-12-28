@@ -8,6 +8,7 @@ import 'cast.dart';
 import 'creature.dart';
 import 'cx.dart';
 import 'gestures.dart' show gestureBook;
+import 'stage.dart' show stageBook;
 import 'planner.dart';
 import 'scenes6.dart' show builtInGestures;
 
@@ -127,7 +128,7 @@ List<Need> findNeeds(ParsedScript script, CastBook cast, {Set<String> props = co
   for (final a in plan.newActions) {
     final who = [for (final c in trial.all) if (RegExp('\\b${RegExp.escape(c.name)}\\b', caseSensitive: false).hasMatch(a)) c.name];
     final n = who.isEmpty ? thingName(a) : actionName(a, who);
-    if (n.isEmpty || builtInGestures.containsKey(n) || gestureBook.containsKey(n) || props.contains(n) || !done.add(n)) continue;
+    if (n.isEmpty || builtInGestures.containsKey(n) || gestureBook.containsKey(n) || stageBook.containsKey(n) || props.contains(n) || !done.add(n)) continue;
     out.add(Need(who.isEmpty ? NeedKind.thing : NeedKind.action, n, a));
   }
   return out;

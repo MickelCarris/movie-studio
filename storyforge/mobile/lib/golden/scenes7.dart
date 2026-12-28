@@ -163,7 +163,7 @@ bool paint7(ui.Canvas cv, Planned s, double t, PlaceImages pl, CastBook? cast) {
       final on = '${ex['on']}', host = who.where((w) => w.kind != 'crow').firstOrNull;
       final z = shop ? 1.75 : 2.0, h = host == null ? 0.0 : _h(host.look) * (shop ? 1.5 : 1.0), g = shop ? 700.0 : gy, u = h / 100;
       final tx = host != null ? mid + (on == 'shoulder' ? 15 * u : 0) : shop ? 420.0 : mid;
-      final ty = host != null ? g - (on == 'shoulder' ? 65.0 : 98.0) * u : shop ? 520.0 : gy - 92;
+      final ty = host != null ? g - (on == 'shoulder' ? 65.0 : 93.0) * u : shop ? 520.0 : gy - 92;
       final cx = shop ? 470.0 : mid, cy = math.min(host != null ? g - h * 0.72 : ty - 20, 719 - 360 / z);
       drawPlace(cv, pl.get(place, false), z, cx, cy);
       final c = Cx(cv, _v(z, cx, cy));

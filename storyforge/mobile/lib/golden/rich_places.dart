@@ -15,7 +15,7 @@ import 'pyrandom.dart';
 bool richPlaces = true;
 
 const richPlaceNames = {
-  'square', 'square_eve', 'village_night', 'lane', 'forest', 'kitchen', 'kitchen_day', 'bedroom', 'bedroom_day', 'malli_night', //
+  'square', 'square_eve', 'village_night', 'lane', 'forest', 'forest_night', 'kitchen', 'kitchen_day', 'bedroom', 'bedroom_day', 'malli_night', //
   'shop', 'murugan_room', 'tree_world', 'tree_door', 'tree_door_night',
 };
 
@@ -69,7 +69,7 @@ void _shine(ui.Canvas cv, double x, double y, double r, C3 k, double a, [ui.Blen
 
 /// Places painted in layers, for depth (2.5D): the further away, the slower a
 /// layer moves with the camera.
-const layeredPlaces = {'square', 'square_eve', 'village_night', 'lane', 'forest', 'tree_world', 'tree_door', 'tree_door_night'};
+const layeredPlaces = {'square', 'square_eve', 'village_night', 'lane', 'forest', 'forest_night', 'tree_world', 'tree_door', 'tree_door_night'};
 
 /// How much each layer follows the camera: sky, far, near.
 const layerDepth = [0.3, 0.58, 1.0];
@@ -135,7 +135,7 @@ void paintAir(ui.Canvas cv, String name, double t, double z, double cx, double c
         cv.drawOval(ui.Rect.fromCenter(center: ui.Offset.zero, width: 22, height: 10), _fill(const C3(0.93, 0.74, 0.22), 0.95));
         cv.restore();
       }
-    case 'village_night' || 'tree_door_night':
+    case 'village_night' || 'tree_door_night' || 'forest_night':
       for (var i = 0; i < 22; i++) {
         final a = math.max(0.0, math.sin(t * 1.4 + i * 1.7));
         final x = rnd(i, 1) * 1280 + 30 * math.sin(t * 0.5 + i), y = 470 + 220 * rnd(i, 2) + 18 * math.sin(t * 0.8 + i * 2);
@@ -168,6 +168,7 @@ void paintRichFinish(ui.Canvas cv, String name) {
     'square_eve' => (_dusk, 0.42),
     'lane' => (_lane, 0.5),
     'forest' => (_wood, 0.6),
+    'forest_night' => (_night, 0.5),
     'tree_world' => (_hollow, 0.55),
     'tree_door' => (_morning, 0.4),
     _ => (_night, 0.6),
@@ -191,6 +192,8 @@ void paintRichPlace(Cx c, String name) {
       _street(cv, _lane);
     case 'forest':
       _forest(cv, _wood);
+    case 'forest_night':
+      _forest(cv, _night, night: true);
     case 'kitchen' || 'kitchen_day':
       _kitchen(cv, day: name == 'kitchen_day');
     case 'bedroom' || 'bedroom_day':
@@ -713,10 +716,10 @@ void _street(ui.Canvas cv, _Hour h) {
   _finish(cv, h, edge: 0.5);
 }
 
-void _forest(ui.Canvas cv, _Hour h) {
+void _forest(ui.Canvas cv, _Hour h, {bool night = false}) {
   final r = PyRandom(12);
   _sky(cv, h, r);
-  if (_on(0)) _shine(cv, h.sx, h.sy, 420, const C3(1, 0.85, 0.45), 0.55);
+  if (_on(0) && !night) _shine(cv, h.sx, h.sy, 420, const C3(1, 0.85, 0.45), 0.55);
   for (var layer = 0; layer < 3; layer++) {
     if (!_on(layer == 2 ? 2 : 1)) continue;
     // far trunks pale in the mist, near ones dark and full of bark
@@ -803,7 +806,7 @@ void _forest(ui.Canvas cv, _Hour h) {
         ui.Paint()
           ..blendMode = ui.BlendMode.plus
           ..maskFilter = const ui.MaskFilter.blur(ui.BlurStyle.normal, 10)
-          ..shader = ui.Gradient.linear(const ui.Offset(0, 60), const ui.Offset(0, 700), const [ui.Color(0x2EFFE9A8), ui.Color(0x00FFE9A8)]));
+          ..shader = ui.Gradient.linear(const ui.Offset(0, 60), const ui.Offset(0, 700), night ? const [ui.Color(0x1EA8C4FF), ui.Color(0x00A8C4FF)] : const [ui.Color(0x2EFFE9A8), ui.Color(0x00FFE9A8)]));
   }
   _finish(cv, h, edge: 0.6);
 }

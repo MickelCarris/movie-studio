@@ -16,6 +16,7 @@ import 'scenes_more.dart';
 import 'scenes4.dart' show bentArm;
 import 'scenes6.dart' show scenes6Kinds, applyCamera;
 import 'scenes7.dart' show scenes7Kinds;
+import 'stage.dart' show paintDark, paintRain;
 import 'scenes5.dart' show scenes5Kinds, giveThings, handedThing;
 
 const int vw = 1280, vh = 720, fps = 30;
@@ -123,6 +124,7 @@ const sceneKinds = {
   ...scenes5Kinds,
   ...scenes6Kinds,
   ...scenes7Kinds,
+  'stage',
   'cu', 'establish', 'walk', 'prop_cu', 'prop_move', 'well_cu', 'village_night', 'forest_walk', 'forest_kneel', 'crow_land', 'stone_cu',
   'seed_cu', 'lane_run', 'pot_cu', 'kitchen_stir', 'photo_cu', 'bury', 'window_open',
   'crow_sill', 'plant_kneel', 'soil_cu', 'square_tree', 'tree_sway', 'tree_cu', 'leaf_fall',
@@ -211,6 +213,9 @@ void paintScene(ui.Canvas cv, Planned s, double t, PlaceImages pl, [CastBook? ca
   if (cam != null) applyCamera(cv, cam, t, s.d);
   try {
     _paintScene(cv, s, t, pl, cast);
+    // the weather of the scene goes on over every shot of it
+    if (s.ex['weather'] == 'rain') paintRain(cv, s.t0 + t, 1);
+    if (s.ex['weather'] == 'dark') paintDark(cv, 0.8);
   } finally {
     figureLight = null;
     figureShadow = true;

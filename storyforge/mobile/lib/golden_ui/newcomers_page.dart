@@ -9,8 +9,9 @@ import 'package:flutter/material.dart';
 import '../golden/art.dart';
 import '../golden/cast.dart';
 import '../golden/cx.dart';
-import '../golden/gestures.dart';
 import '../golden/newcomers.dart';
+import '../golden/planner.dart' show namesIn;
+import '../golden/stage.dart' show drawStage;
 import '../golden/props.dart';
 import 'characters_page.dart';
 import 'drawings_page.dart';
@@ -89,6 +90,55 @@ class CharacterPreviewPainter extends CustomPainter {
   bool shouldRepaint(CharacterPreviewPainter old) => old.t != t || old.ch != ch;
 }
 
+/// Plays a staged action again and again.
+class StagePreview extends StatefulWidget {
+  final Map<String, Object?> spec;
+  final List<GoldenCharacter?> who;
+  const StagePreview(this.spec, this.who, {super.key});
+  @override
+  State<StagePreview> createState() => _StagePreviewState();
+}
+
+class _StagePreviewState extends State<StagePreview> with SingleTickerProviderStateMixin {
+  late final AnimationController _a = AnimationController(vsync: this, duration: const Duration(seconds: 60))..repeat();
+  @override
+  void dispose() {
+    _a.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AspectRatio(
+        aspectRatio: 16 / 9,
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(12),
+          child: AnimatedBuilder(animation: _a, builder: (_, __) => CustomPaint(painter: _StagePainter(widget.spec, widget.who, _a.value * 60))),
+        ),
+      );
+}
+
+class _StagePainter extends CustomPainter {
+  final Map<String, Object?> spec;
+  final List<GoldenCharacter?> who;
+  final double t;
+  _StagePainter(this.spec, this.who, this.t);
+  @override
+  void paint(Canvas canvas, Size size) {
+    final d = (spec['length'] as num).toDouble() + 0.8;
+    canvas.save();
+    canvas.clipRect(Offset.zero & size);
+    canvas.scale(size.width / 1280, size.height / 720);
+    drawStage(canvas, spec, t % d, d, who, background: (z, cx, cy) {
+      canvas.drawRect(const Rect.fromLTWH(0, 0, 1280, 720), Paint()..color = const Color(0xFFF3E9D6));
+      canvas.drawRect(Rect.fromLTWH(0, 360 + (628 - cy) * z, 1280, 720), Paint()..color = const Color(0xFFD9C3A0));
+    });
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(_StagePainter old) => old.t != t || old.spec != spec;
+}
+
 enum _State { waiting, making, ready, failed, approved, skipped }
 
 class _Item {
@@ -96,7 +146,9 @@ class _Item {
   _State state = _State.waiting;
   GoldenCharacter? ch;
   PropDef? prop;
-  GestureDef? act;
+  Map<String, Object?>? stage; // how the action is played
+  List<String> players = const [];
+  CastBook? cast;
   String? note;
   String change = '';
   String? step; // what the app is doing now
@@ -169,7 +221,12 @@ class _NewcomersPageState extends State<NewcomersPage> {
                 });
             i.note = i.prop!.credits.isEmpty ? null : 'Learned from photos by ${i.prop!.credits.join('; ')}';
           case NeedKind.action:
-            i.act = await gestureWithGemini(i.need.name, detail: i.change);
+            // who does it, in the order of the line, with the ones just made
+            final cast = await CastStore.load();
+            final book = CastBook([...cast.all, for (final o in _items) if (o.ch != null && cast.byName(o.ch!.name) == null) o.ch!]);
+            i.players = namesIn(i.need.about, book);
+            i.cast = book;
+            i.stage = await stageWithGemini(i.need.about, i.players, detail: i.change);
             i.note = null;
         }
         i.state = _State.ready;
@@ -193,8 +250,9 @@ class _NewcomersPageState extends State<NewcomersPage> {
         }
       } else if (i.prop != null) {
         await PropLibrary.save(i.prop!);
-      } else if (i.act != null) {
-        await GestureLibrary.save(i.act!);
+      } else if (i.stage != null) {
+        await StageLibrary.save(i.need.name, i.stage!);
+        await StageLibrary.load();
       }
       if (mounted) setState(() => i.state = _State.approved);
     } catch (e) {
@@ -288,7 +346,7 @@ class _NewcomersPageState extends State<NewcomersPage> {
             const SizedBox(height: 8),
             if (i.ch != null) CharacterPreview(i.ch!),
             if (i.prop != null) PropPreview(i.prop!, height: 200),
-            if (i.act != null) GesturePreview(i.act!, height: 240),
+            if (i.stage != null) StagePreview(i.stage!, [for (final n in i.players) i.cast?.byName(n)]),
           ],
           if (i.note != null && !i.decided && i.state != _State.making)
             Padding(padding: const EdgeInsets.only(top: 8), child: Text(i.note!, style: theme.textTheme.bodySmall)),

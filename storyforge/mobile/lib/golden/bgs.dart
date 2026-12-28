@@ -84,7 +84,7 @@ void paintPlace(Cx c, String name) {
   if (richPlaces && richPlaceNames.contains(name)) return paintRichPlace(c, name);
   final R = PyRandom(3);
   switch (name) {
-    case 'forest':
+    case 'forest' || 'forest_night':
       _lin(c, 0, 720, [
         (0, const C3(0.35, 0.2, 0.45)),
         (0.45, const C3(0.95, 0.5, 0.3)),
@@ -424,7 +424,7 @@ void paintPlace(Cx c, String name) {
 }
 
 const placeNames = [
-  'forest', 'village_night', 'lane', 'kitchen', 'bedroom', 'square', 'square_eve', 'kitchen_day', 'bedroom_day',
+  'forest', 'forest_night', 'village_night', 'lane', 'kitchen', 'bedroom', 'square', 'square_eve', 'kitchen_day', 'bedroom_day',
   ...places4,
 ];
 

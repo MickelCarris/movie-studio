@@ -16,6 +16,7 @@ import 'newcomers_page.dart';
 import 'prop_library.dart';
 import 'script_editor.dart';
 import 'upload_text.dart';
+import 'watch_page.dart';
 
 class SavedEpisode {
   final String id;
@@ -76,6 +77,9 @@ Malli: What deal, Grandma?
 • [ … ] = what we see (walks, runs, the crow flies in, leaves fall, the seed glows, the sky eye,
   scratches his head, salutes, hands on her hips, hugs, cries, wakes up, faints, jump for joy,
   Bala gives the murukku to Malli / money / a letter…).
+• The app also acts: trips, slips, falls into the mud, hides behind, climbs, chases, steals, throws, argues,
+  whispers, tickles, pushes, slaps, dances, digs, snores, stirs the pot, opens the box, it starts to rain,
+  the lamp goes out, lightning, red eyes in the dark… Other actions are made with Gemini and shown to you first.
 • Anything from your Drawings by its name: [A bullock cart stands by the well], [Bala holds the clay water pot].
 • Actions you taught the app (Drawings → Action): [Bala waves at Malli], [Murugan shrugs].
 • Name: line = who speaks. Names must match Characters (Narrator and Tree included).''';
@@ -102,6 +106,7 @@ class EpisodePage extends StatefulWidget {
 class _EpisodePageState extends State<EpisodePage> {
   late final TextEditingController _title = TextEditingController(text: widget.ep.title);
   late final TextEditingController _script = TextEditingController(text: widget.ep.script);
+  final _scriptFocus = FocusNode();
   PlanResult? _plan;
   Timeline? _rough;
   bool _planning = false;
@@ -112,6 +117,7 @@ class _EpisodePageState extends State<EpisodePage> {
   void dispose() {
     _title.dispose();
     _script.dispose();
+    _scriptFocus.dispose();
     super.dispose();
   }
 
@@ -172,6 +178,32 @@ class _EpisodePageState extends State<EpisodePage> {
     return res != null && _needs.isEmpty;
   }
 
+  /// Plays the planned film without voices; a wrong picture can be put right.
+  Future<void> _watch() async {
+    if (_plan == null) await _planIt();
+    var plan = _plan;
+    while (mounted && plan != null && plan.episode.shots.isNotEmpty) {
+      final a = await Navigator.push<WatchAnswer>(context, MaterialPageRoute(builder: (_) => WatchPage(plan: plan!)));
+      if (a == null || !mounted) return;
+      if (!a.redo) {
+        final i = _script.text.toLowerCase().indexOf(a.line.toLowerCase());
+        // a long line is acted in pieces: then its first words are enough to find it
+        final j = i >= 0 ? i : _script.text.toLowerCase().indexOf(a.line.toLowerCase().split(' ').take(2).join(' '));
+        if (j >= 0) {
+          final end = _script.text.indexOf('\n', j);
+          _script.selection = TextSelection(baseOffset: j, extentOffset: end < 0 ? _script.text.length : end);
+          _scriptFocus.requestFocus();
+        }
+        return;
+      }
+      await Navigator.push<NewcomersResult>(
+          context, MaterialPageRoute(builder: (_) => NewcomersPage(needs: [Need(NeedKind.action, a.line.toLowerCase(), a.line)])));
+      if (!mounted) return;
+      await _planIt();
+      plan = _plan;
+    }
+  }
+
   /// The one button: check, approve what is new, then make everything.
   Future<void> _makeAll() async {
     await _planIt();
@@ -211,6 +243,7 @@ class _EpisodePageState extends State<EpisodePage> {
           const SizedBox(height: 12),
           TextField(
             controller: _script,
+            focusNode: _scriptFocus,
             minLines: 10,
             maxLines: 30,
             style: const TextStyle(fontFamily: 'monospace', fontSize: 13),
@@ -271,6 +304,12 @@ class _EpisodePageState extends State<EpisodePage> {
             child: Text('English and Tamil films, a Short of each, thumbnails and the YouTube text. Anything new in the script is shown to you first.',
                 textAlign: TextAlign.center),
           ),
+          FilledButton.tonalIcon(
+            onPressed: _planning || _script.text.trim().isEmpty ? null : _watch,
+            icon: const Icon(Icons.play_circle_outline),
+            label: const Text('Watch first (no voices)'),
+          ),
+          const SizedBox(height: 6),
           OutlinedButton.icon(
             onPressed: _planning ? null : _planIt,
             icon: const Icon(Icons.movie_filter),

@@ -509,6 +509,20 @@ class Sfx {
     return norm(x, amt);
   }
 
+  /// Steady rain: a bright hiss, a soft low roar and single heavy drops.
+  Float64List rain(double d) {
+    final n = _n(d);
+    final x = hp(R.noise(n), 1400), low = lp(R.noise(n), 420);
+    for (var i = 0; i < n; i++) {
+      x[i] = x[i] * 0.42 + low[i] * 0.9;
+    }
+    for (var k = 0; k < (d * 22).floor(); k++) {
+      final m = _n(0.006);
+      addAt(x, hp(R.noise(m), 900), _n(R.uniform(0, math.max(0, d - 0.02))), R.uniform(0.5, 1.6));
+    }
+    return norm(x, 0.2);
+  }
+
   Float64List crackle(double d) {
     final n = _n(d);
     final x = lp(R.noise(n), 300);
@@ -929,6 +943,8 @@ class Sfx {
         return birds(d);
       case 'wind':
         return wind(d, g('amt', 0.12));
+      case 'rain':
+        return rain(d);
       case 'crackle':
         return crackle(d);
       case 'bubbles':
@@ -977,7 +993,7 @@ class Sfx {
 
 const soundNames = {
   'jingle', 'step', 'scrape', 'flap', 'hum', 'shimmer', 'drip', 'ripple_wash', 'crickets',
-  'birds', 'wind', 'crackle', 'bubbles', 'click', 'thud', 'crunch', 'creak', 'chimes', 'rustle',
+  'birds', 'wind', 'rain', 'crackle', 'bubbles', 'click', 'thud', 'crunch', 'creak', 'chimes', 'rustle',
   'whoosh', 'sparkle', 'rumble', 'drone', 'cluster', 'glass', 'pulse', 'riser', 'hit', 'musicbox',
   'pads', 'pluck',
 };

@@ -14,7 +14,10 @@ import 'dart:math' as math;
 
 import 'cast.dart';
 import 'episode.dart';
+import 'audio.dart' show soundNames;
 import 'gestures.dart' show gestureBook;
+import 'stage.dart' show stageBook, stageThings;
+import 'stage_acts.dart';
 import 'props.dart' show propBook;
 import 'scenes.dart';
 import 'real.dart' show Motion;
@@ -129,7 +132,7 @@ String placeFor(String heading) {
   if (_has(h, ['shop', 'store', 'stall', 'moneylender', 'kandasamy'])) return 'shop';
   if (_has(h, ["murugan's", 'murugan house', "headman's", 'headman house', 'office'])) return 'murugan_room';
   if (night && _has(h, ["malli's house", "malli's home", 'outside the house', 'doorstep', 'courtyard'])) return 'malli_night';
-  if (_has(h, ['forest', 'wood', 'jungle', 'eye stone', 'stone', 'trees'])) return 'forest';
+  if (_has(h, ['forest', 'wood', 'jungle', 'eye stone', 'stone', 'trees'])) return night ? 'forest_night' : 'forest';
   if (_has(h, ['kitchen', 'stove', 'cooking'])) return night ? 'kitchen' : 'kitchen_day';
   if (_has(h, ['bedroom', 'bed', 'window', 'room', 'sleep'])) {
     return _has(h, ['morning', 'day', 'sunlight', 'sunrise', 'noon', 'afternoon']) ? 'bedroom_day' : 'bedroom';
@@ -197,7 +200,8 @@ class PlanResult {
   final List<String> notes; // things the user should know (missing characters...)
   final List<String> newPlaces; // scene headings the app has no drawing for
   final List<String> newActions; // [what we see] lines it can't act yet
-  PlanResult(this.episode, this.notes, {this.newPlaces = const [], this.newActions = const []});
+  final Map<String, String> lines; // shot id -> the piece of the script it shows
+  PlanResult(this.episode, this.notes, {this.newPlaces = const [], this.newActions = const [], this.lines = const {}});
 }
 
 String _exprFor(String line, GoldenCharacter ch) {
@@ -222,6 +226,7 @@ PlanResult planEpisode(ParsedScript script, CastBook cast, {Set<String> props = 
   final shots = <Shot>[];
   final notes = <String>[...script.problems];
   final newPlaces = <String>[], newActions = <String>[];
+  final lines = <String, String>{};
   final sound = <Map<String, Object>>[];
   var n = 0;
   String id() => 'g${(++n).toString().padLeft(3, '0')}';
@@ -232,7 +237,7 @@ PlanResult planEpisode(ParsedScript script, CastBook cast, {Set<String> props = 
   for (var si = 0; si < script.scenes.length; si++) {
     final sc = script.scenes[si];
     final place = placeFor(sc.heading);
-    final night = place == 'village_night' || place == 'square_eve' || place == 'bedroom' || place == 'kitchen';
+    final night = place == 'village_night' || place == 'square_eve' || place == 'bedroom' || place == 'kitchen' || place == 'forest_night';
     final first = shots.length;
     // Conversations: the first person to speak in a scene looks right, the next
     // one left, and so on, so they face each other across the cuts.
@@ -261,6 +266,14 @@ PlanResult planEpisode(ParsedScript script, CastBook cast, {Set<String> props = 
       }
     }
     final flashback = _has(sc.heading, ['years ago', 'long ago', 'flashback', 'memory of', 'the past']);
+    // everyone the scene names, for "they" and "everyone"
+    final folk = [
+      ...present,
+      for (final it in sc.items)
+        if (it.speaker == null)
+          for (final m in RegExp("\\b(?:${_names(cast)})\\b", caseSensitive: false).allMatches(it.text))
+            if (cast.byName(m.group(0)) case final c? when c.kind == 'person') c.name
+    ].toSet().toList();
     final startsWithSee = sc.items.isNotEmpty && sc.items.first.speaker == null;
     if (!startsWithSee) {
       shots.add(Shot(id(), 'establish', dur: 3.0, ex: {'place': place, 'who': present.take(3).toList()}));
@@ -314,7 +327,11 @@ PlanResult planEpisode(ParsedScript script, CastBook cast, {Set<String> props = 
       if (it.speaker == null) {
         // every action in the line gets its moment, in the order it is written
         final cam = cameraIn(it.text);
-        final moments = _moments(it.text, cast);
+        final moments = [
+          for (final m in _moments(it.text, cast))
+            m.replaceAllMapped(RegExp(r'\b(?:trips?|stumbles?)(?: over [a-z ]+?)?(?:,| and|, and) (falls?)\b', caseSensitive: false), (x) => x[1]!)
+                .replaceAll(RegExp(r'\b(slips? on [a-z ]+?)(?:,| and|, and) falls?(?: down)?\b', caseSensitive: false), 'slips on ${m.contains('banana') ? 'a banana peel' : 'the floor'}')
+        ].map((m) => m.replaceAllMapped(RegExp(r',? (?:and )?(falls? (?:into|on|down|flat|over|in)\b)', caseSensitive: false), (x) => x.start == 0 || !x[0]!.startsWith(',') && RegExp("\\b(?:${_names(cast)})\$", caseSensitive: false).hasMatch(m.substring(0, x.start)) ? x[0]! : ', then ${x[1]}')).toList();
         for (var i = 0; i < moments.length; i++) {
           // "The copy grabs Bala's hand; Bala walks out with her"
           if (twin != null && i > 0 && moments[i - 1].contains('second $twin')) {
@@ -331,7 +348,7 @@ PlanResult planEpisode(ParsedScript script, CastBook cast, {Set<String> props = 
         final made = <Shot>[];
         for (final b in beats) {
           final before = sound.length;
-          var x = _forCreatures(_seeShot(id(), b, place, night, cast, present, sound, props), place, cast);
+          var x = _forCreatures(_seeShot(id(), b, place, night, cast, present, sound, props, folk), place, cast);
           if (x.ex['generic'] == 1 && beats.length > 1) {
             // part of a longer line that the app can't act: say so, don't show people standing about
             sound.removeRange(before, sound.length);
@@ -340,6 +357,7 @@ PlanResult planEpisode(ParsedScript script, CastBook cast, {Set<String> props = 
                 'Teach it as an action, or reword it.');
             continue;
           }
+          lines[x.id] = b;
           if (cam != null) x = Shot(x.id, x.kind, dur: x.dur, ex: {...x.ex, 'cam': cam});
           made.add(x);
         }
@@ -424,6 +442,20 @@ PlanResult planEpisode(ParsedScript script, CastBook cast, {Set<String> props = 
       }
     }
     if (shots.length == first) continue;
+    // rain goes on until it stops; without the lamp it stays dark
+    var sky = _has(sc.heading, ['rain', 'rainy', 'raining', 'storm', 'stormy']) ? 'rain' : '';
+    final wet = <String>[];
+    for (var i = first; i < shots.length; i++) {
+      final s = shots[i], sets = s.ex['sets'];
+      final own = s.kind == 'stage' && (((s.ex['stage'] as Map)['fx'] as List?) ?? const []).any((f) => (f as Map)['what'] == sky);
+      if (sky.isNotEmpty && !own && sets == null && s.ex['dry'] == null) {
+        shots[i] = Shot(s.id, s.kind, dur: s.dur, speaker: s.speaker, line: s.line, ex: {...s.ex, 'weather': sky});
+        if (sky == 'rain') wet.add(s.id);
+      }
+      if (sets != null) sky = sets == 'light' || sets == 'dry' ? '' : '$sets';
+      if (s.ex['dry'] != null) sky = '';
+    }
+    if (wet.isNotEmpty) sound.add(_amb(wet.first, wet.last, 'rain', 0.8));
     // Background sound for the whole scene.
     final a = shots[first].id, b = shots.last.id;
     switch (place) {
@@ -480,7 +512,7 @@ PlanResult planEpisode(ParsedScript script, CastBook cast, {Set<String> props = 
     sound.add({'type': 'riser', 'shot': last.id, 'dt': last.talks ? 'lead+0.1' : 0.6, 'd': 2.2, 'g': 0.6});
     sound.add({'type': 'hit', 'shot': last.id, 'dt': last.talks ? 'lead+0.1' : 0.6, 'g': 0.9});
   }
-  return PlanResult(Episode(script.title, shots, sound, cast: cast), notes, newPlaces: newPlaces, newActions: newActions);
+  return PlanResult(Episode(script.title, shots, sound, cast: cast), notes, newPlaces: newPlaces, newActions: newActions, lines: lines);
 }
 
 Map<String, Object> _amb(String a, String b, String fx, double g, [Map<String, num> args = const {}]) =>
@@ -642,8 +674,22 @@ bool _oneMoment(String t) => [
       r'\bdoor\b.*\bclos.*\b(runs?|reach(es)?)\b',
       r'\bpulled (through|into|inside)\b',
       r'\bunfolds?\b',
+      r'\b(stirs?|cooks?)\b.*\b(tastes?|sips?|licks?)\b',
+      r'\bthrows?\b.*\b(breaks?|shatters?|smash(es)?|cracks?)\b',
+      r'\bdigs?\b.*\bfinds?\b',
+      r'\b(steals?|snatch(es)?)\b.*\b(flies|runs) (away|off)\b',
+      r'\brain\w*\b',
+      r'\b(rides?|cycles?)\b.*\b(crash(es)?|bumps?|falls?)\b',
+      r'\bkicks?\b.*\b(hits?|breaks?|at)\b',
+      r'\bpoints? at the sky\b',
       r'\bbangs?\b.*\bbark\b',
     ].any((r) => RegExp(r, caseSensitive: false).hasMatch(t));
+
+/// The characters a line names, in its order.
+List<String> namesIn(String text, CastBook cast) => {
+      for (final m in RegExp("\\b(?:${_names(cast)})\\b", caseSensitive: false).allMatches(text))
+        if (cast.byName(m.group(0)) case final c? when c.kind != 'voice') c.name
+    }.toList();
 
 /// Verbs that start a new moment in a line.
 final _doing = [
@@ -652,6 +698,13 @@ final _doing = [
   'jumps?', 'cheers?', 'dances?', 'faints?', 'falls?', 'collapses?', 'cries', 'cry', 'scratch(?:es)?', 'salutes?', 'holds?', 'lifts?', 'shows?',
   'knocks?', 'chases?', 'fights?', 'flies', 'fly', 'lands?', 'rides?', 'kneels?', 'wakes?', 'sits?', 'leaves?', 'enters?', 'arrives?', 'stops?', 'opens?',
   'celebrates?',
+  // understood as an action even when there is no acting for it yet: then the
+  // app asks for it instead of leaving it out without a word
+  'crash(?:es)?', 'bumps?', 'ties', 'unties', 'draws?', 'paints?', 'writes?', 'pushes', 'pulls?', 'drags?', 'kicks?', 'punch(?:es)?', 'slaps?', 'hits?',
+  'throws?', 'catch(?:es)?', 'climbs?', 'slips?', 'trips?', 'digs?', 'pours?', 'spills?', 'breaks?', 'cuts?', 'sweeps?', 'washes', 'combs?', 'ties?',
+  'steals?', 'snatch(?:es)?', 'grabs?', 'hides?', 'peeks?', 'crawls?', 'swims?', 'dives?', 'floats?', 'vanish(?:es)?', 'disappears?', 'transforms?',
+  'spins?', 'rolls?', 'swings?', 'shoots?', 'blows?', 'closes?', 'shuts?', 'locks?', 'burns?', 'melts?', 'grows?', 'shrinks?', 'explodes?',
+  'whispers?', 'tickles?', 'pinches', 'twists?', 'argues?', 'quarrels?', 'snores?', 'sleeps?', 'stirs?', 'drinks?', 'juggles?', 'bows?', 'escapes?',
 ].join('|');
 
 /// Close work made for human arms (hugs, beds, palms) looks wrong on a bird or
@@ -674,7 +727,7 @@ bool ridable(String prop) => RegExp(
 
 /// A [what we see] line as a shot, plus its sound effects.
 Shot _seeShot(String id, String text, String place, bool night, CastBook cast, List<String> present,
-    List<Map<String, Object>> sound, [Set<String> props = const {}]) {
+    List<Map<String, Object>> sound, [Set<String> props = const {}, List<String> folk = const []]) {
   final named = <String>[
     for (final c in cast.all)
       if (c.kind != 'voice' && RegExp('\\b${RegExp.escape(c.name)}\\b', caseSensitive: false).hasMatch(text)) c.name
@@ -701,6 +754,50 @@ Shot _seeShot(String id, String text, String place, bool night, CastBook cast, L
   String food() {
     final l = props.where((n) => RegExp('\\b${RegExp.escape(n)}', caseSensitive: false).hasMatch(text)).toList()..sort((a, b) => b.length.compareTo(a.length));
     return l.isNotEmpty ? l.first : giveThings.firstWhere((w) => _has(text, [w]), orElse: () => 'murukku');
+  }
+
+  // ---- the stage: common actions with people, things and weather
+  String? stageThing(String piece) {
+    final l = [...props.where((n) => propBook[n]?.isPlace != true), ...giveThings, ...stageThings, 'laddus', 'sweets']
+        .where((n) => RegExp('\\b${RegExp.escape(n)}\\b', caseSensitive: false).hasMatch(piece)).toList()
+      ..sort((a, b) => b.length.compareTo(a.length));
+    return l.firstOrNull;
+  }
+
+  Shot staged(Map<String, Object?> spec, List<String> who, {String? weather}) => Shot(id, 'stage', dur: (spec['length'] as num).toDouble() + 0.2, ex: {
+        'place': place, 'who': who, 'stage': spec, if (weather != null) 'sets': weather,
+      });
+  final people = [for (final n in inOrder) n], isTwin = says(r'second (?:' + _names(cast) + ')');
+  // what the user approved for this verb comes first
+  for (final e in stageBook.entries.toList()..sort((x, y) => y.key.length.compareTo(x.key.length))) {
+    final need = (e.value['actors'] as List).length, all = [...named]..sort((a, b) => posIn(a).compareTo(posIn(b)));
+    if (all.length < need || !RegExp('\\b${RegExp.escape(e.key)}\\b', caseSensitive: false).hasMatch(text)) continue;
+    for (final f in ((e.value['sounds'] as List?) ?? const []).cast<Map>()) {
+      if (soundNames.contains(f['what'])) at(f['t'] as num, '${f['what']}', 0.8, d: 1.0);
+    }
+    return staged(e.value, all.take(need).toList());
+  }
+  // "Malli laughs while Bala yawns": each has something of their own to do
+  final busy = actsIn(text, cast);
+  final cue = isTwin || busy.length > 1 && busy.values.toSet().length > 1 ? null : stageFor(text, people: people, crow: crowName.isEmpty ? null : crowName, present: folk, thing: stageThing, night: night);
+  if (cue != null && cue.who.every((n) => cast.byName(n) != null)) {
+    for (final (t, fx, g) in cue.sounds) {
+      switch (fx) {
+        case 'steps' || 'walk':
+          for (var k = 0; k < (fx == 'steps' ? 6 : 4); k++) {
+            at(t + k * (fx == 'steps' ? 0.24 : 0.48), 'step', g);
+          }
+        case 'flap':
+          at(t, 'flap', g, d: 1.4, args: {'beats': 8});
+        case 'pluck':
+          at(t, 'pluck', g, d: 2.6);
+        case 'click' || 'thud' || 'crunch' || 'jingle' || 'drip' || 'hit':
+          at(t, fx, g);
+        default:
+          at(t, fx, g, d: fx == 'rain' || fx == 'bubbles' ? 3.0 : 1.2);
+      }
+    }
+    return staged(cue.spec, cue.who, weather: cue.weather);
   }
 
   if (person.isNotEmpty && RegExp(r'\b(bites?|biting|eats?|eating|munch(es|ing)?|chews?|chewing|tastes?|takes? a bite)\b', caseSensitive: false).hasMatch(text)) {
@@ -1112,7 +1209,7 @@ Shot _seeShot(String id, String text, String place, bool night, CastBook cast, L
     at(0.3, 'sparkle', 0.6, d: 1.6);
     return Shot(id, 'seed_cu', dur: 2.8);
   }
-  if (_has(text, ['well'])) {
+  if (_has(text, ['well']) && (person.isEmpty || says(r'(?:looks?|peers?|peeks?|leans?|stares?|shouts?) (?:down )?(?:in|into|inside)'))) {
     at(0.4, 'drip', 0.8);
     at(0, 'hum', 0.5, d: 3.2, args: {'f': 48});
     return Shot(id, 'well_cu', dur: 3.2);
@@ -1131,7 +1228,7 @@ Shot _seeShot(String id, String text, String place, bool night, CastBook cast, L
     at(1.6, 'jingle', 0.6);
     return Shot(id, 'anklet_cu', dur: 2.8);
   }
-  if (crowName.isNotEmpty && _has(text, ['fly', 'flies', 'flew', 'land', 'lands', 'swoop', 'arrive'])) {
+  if (crowName.isNotEmpty && !(person.isNotEmpty && posIn(inOrder.first) < posIn(crowName) && says(r'(?:flies|fly|rides?|sits?) on')) && _has(text, ['fly', 'flies', 'flew', 'land', 'lands', 'swoop', 'arrive'])) {
     if (place == 'forest') {
       at(0, 'flap', 0.9, d: 'd*0.6', args: {'beats': 6});
       at('d*0.6', 'thud', 0.5);
@@ -1142,7 +1239,7 @@ Shot _seeShot(String id, String text, String place, bool night, CastBook cast, L
       at('d*0.6', 'thud', 0.5);
       return Shot(id, 'crow_sill', dur: 2.8);
     }
-    if (place == 'square' || place == 'lane') {
+    if ((place == 'square' || place == 'lane') && (person.isEmpty || says(r'lands?|wall|roof|fence|arrives?|comes?|flies in|watch(?:es)?|looks?'))) {
       at(0, 'flap', 0.9, d: 'd*0.55', args: {'beats': 6});
       at('d*0.55', 'thud', 0.5);
       return Shot(id, 'crow_wall', dur: 2.8);

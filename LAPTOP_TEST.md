@@ -743,3 +743,15 @@ On the phone (install over the old app; never uninstall it, that deletes films):
 4. Shop, Murugan's house, Malli's house at night, Tree World and the tree door use the new painting.
 5. Note the time per minute of film and whether the phone gets hot.
 Checked in the cloud only: drawings, planning and a silent clip. Not checked: real voices, Gemini, phone speed.
+
+## Any action by script: the stage, weather and Watch first (2026-12-28 night, golden-seed-app)
+On the phone (install over the old app; never uninstall it, that deletes films):
+1. Paste a new script and tap "Watch first (no voices)": the film plays at once. Note if it stutters.
+2. Lines to try: Grandma chases Bala with a broom; Murugan slips on a banana peel; Kaakai steals
+   Murugan's towel and flies away; Bala climbs the coconut tree; Malli digs the ground and finds a
+   golden seed; It starts to rain and they run under a tree (rain must stay until the scene ends).
+3. An action the app does not know ("Malli gets angry and stamps her foot") must appear under
+   "New in this script", made by Gemini, moving, with Approve / Change / Skip.
+4. In Watch first tap "Act this differently" on one line, approve, and see the new acting play.
+5. Over-the-shoulder shots: Murugan, Kandasamy, Grandma and Bala show their own heads (no braids).
+Checked in the cloud only: drawings, planning, mocked Gemini. Not checked: real Gemini answers, voices, phone speed.
