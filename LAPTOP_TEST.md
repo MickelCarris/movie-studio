@@ -755,3 +755,13 @@ On the phone (install over the old app; never uninstall it, that deletes films):
 4. In Watch first tap "Act this differently" on one line, approve, and see the new acting play.
 5. Over-the-shoulder shots: Murugan, Kandasamy, Grandma and Bala show their own heads (no braids).
 Checked in the cloud only: drawings, planning, mocked Gemini. Not checked: real Gemini answers, voices, phone speed.
+
+## Painted characters and mystery/horror tools (2026-12-28 late night, golden-seed-app)
+On the phone (install over the old app; never uninstall it, that deletes films):
+1. Watch first: characters are shaded (hair strands, soft edges), same faces, clothes and colours as before.
+   If one looks different from its design, say which one and in which shot.
+2. Note minutes of making per minute of film, and heat (painting adds a little work).
+3. Scene line "SCENE 1 - Night. The lane. Horror." with: Fog rolls in / A shadow moves behind Malli /
+   The door creaks open by itself / A hand comes out of the tree and grabs Bala. Is it bright enough on the phone?
+4. Listen: whispers, heartbeat, the sudden fright sound. Not too loud against the voices?
+Checked in the cloud only: pictures, planning, one silent-voiced test film with its sounds (not judged by ear).

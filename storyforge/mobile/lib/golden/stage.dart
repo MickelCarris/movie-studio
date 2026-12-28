@@ -17,12 +17,13 @@ import 'places4.dart' show shopCounter;
 import 'scenes.dart';
 import 'scenes4.dart' show bentArm;
 import 'scenes5.dart' show handedThing;
+import 'stage_scary.dart' show scaryThing, scaryThings;
 
 const stageWays = {'stand', 'walk', 'run', 'sit', 'kneel', 'lie', 'back', 'fly'};
 const stageSpots = {'head', 'ear', 'eye', 'mouth', 'shoulder', 'chest', 'belly', 'hand', 'neck', 'feet'};
 const stageFx = {
   'rain', 'lightning', 'dark', 'mud', 'splash', 'dust', 'stars', 'zzz', 'tears', 'sparkle', 'shake', 'shooting star',
-  'eyes', 'beam', 'dirt', 'notes', 'anger', 'hearts', 'burst', 'smoke', 'glow', //
+  'eyes', 'beam', 'dirt', 'notes', 'anger', 'hearts', 'burst', 'smoke', 'glow', 'fog', 'wisps', 'gloom', //
 };
 
 /// Approved stage actions made for this user's scripts, by verb ("juggles").
@@ -90,6 +91,7 @@ Map<String, Object?> checkStage(Object? j) {
                 if (k['lean'] != null) 'lean': num_(k['lean'], 'lean', -180, 180),
                 if (k['shake'] != null) 'shake': num_(k['shake'], 'shake', 0, 8),
                 if (k['mouth'] != null) 'mouth': num_(k['mouth'], 'mouth', 0, 1),
+                if (k['fade'] != null) 'fade': num_(k['fade'], 'fade', 0, 1),
                 if (k['eyes'] != null) 'eyes': num_(k['eyes'], 'eyes', 0, 1),
                 if (k['look_up'] != null) 'look_up': num_(k['look_up'], 'look_up', -1, 1),
                 if (k['expr'] != null) 'expr': gestureExprs.contains('${k['expr']}') ? '${k['expr']}' : throw StageError('unknown expr "${k['expr']}".'),
@@ -375,7 +377,7 @@ void drawStage(ui.Canvas cv, Map<String, Object?> spec, double t, double d, List
   }
   if (front != null) front(c);
   for (final f in fx) {
-    if (!const {'mud', 'glow', 'shooting star', 'dark', 'rain', 'lightning', 'eyes', 'beam'}.contains(f['what'])) _fx(c, f, t, on(f), bodies, mid, gy, k);
+    if (!const {'mud', 'glow', 'shooting star', 'dark', 'rain', 'fog', 'gloom', 'lightning', 'eyes', 'beam'}.contains(f['what'])) _fx(c, f, t, on(f), bodies, mid, gy, k);
   }
   // over the whole picture
   for (final f in fx) {
@@ -386,6 +388,10 @@ void drawStage(ui.Canvas cv, Map<String, Object?> spec, double t, double d, List
         paintDark(cv, a);
       case 'rain':
         paintRain(cv, t, a);
+      case 'fog':
+        paintFog(cv, t, a);
+      case 'gloom':
+        paintGloom(cv, a);
       case 'lightning':
         paintLightning(cv, t - _n(f, 'from', 0));
       case 'eyes' || 'beam':
@@ -432,6 +438,9 @@ void _drawBody(Cx c, _Body b, double t, int seed, Map<String, _Body> all) {
     crow(c, b.x, b.y - 21, 112, t, mouth: mouth, flap: way == 'fly' ? math.sin(t * 25) * 0.9 : 0, look: f, blink: blink);
     return;
   }
+  final gone = b.now.v('fade', 0);
+  if (gone > 0.98) return;
+  if (gone > 0.01) c.pushOpacity(1 - gone);
   c.save();
   c.translate(b.x, b.y);
   c.rotate(b.lean * math.pi / 180);
@@ -505,11 +514,12 @@ void _drawBody(Cx c, _Body b, double t, int seed, Map<String, _Body> all) {
   }
   figureShadow = wasShadow;
   c.restore();
+  if (gone > 0.01) c.popOpacity();
 }
 
 // ------------------------------------------------------------ weather, light
 
-void paintDark(ui.Canvas cv, double a) => cv.drawRect(const ui.Rect.fromLTWH(-200, -200, 1680, 1120), ui.Paint()..color = ui.Color.fromRGBO(4, 6, 22, 0.74 * a));
+void paintDark(ui.Canvas cv, double a) => cv.drawRect(const ui.Rect.fromLTWH(-200, -200, 1680, 1120), ui.Paint()..color = ui.Color.fromRGBO(4, 6, 22, 0.62 * a));
 
 void paintRain(ui.Canvas cv, double t, double a) {
   cv.drawRect(const ui.Rect.fromLTWH(-200, -200, 1680, 1120), ui.Paint()..color = ui.Color.fromRGBO(26, 38, 60, 0.34 * a));
@@ -537,6 +547,45 @@ void paintRain(ui.Canvas cv, double t, double a) {
           ..strokeWidth = 1.2
           ..color = ui.Color.fromRGBO(215, 230, 250, 0.5 * (1 - q) * a));
   }
+}
+
+/// Moonlit gloom: cold and deep, but faces stay readable on a small phone.
+void paintGloom(ui.Canvas cv, double a) {
+  const all = ui.Rect.fromLTWH(-200, -200, 1680, 1120);
+  cv.drawRect(all, ui.Paint()
+    ..blendMode = ui.BlendMode.multiply
+    ..color = ui.Color.lerp(const ui.Color(0xFFFFFFFF), const ui.Color(0xFF97A3C8), a)!);
+  cv.drawRect(
+      all,
+      ui.Paint()
+        ..shader = ui.Gradient.radial(const ui.Offset(640, 400), 820, [const ui.Color(0x00000008), ui.Color.fromRGBO(2, 4, 16, 0.3 * a), ui.Color.fromRGBO(1, 2, 10, 0.72 * a)], const [0.3, 0.62, 1.0]));
+}
+
+void paintFog(ui.Canvas cv, double t, double a) {
+  cv.drawRect(const ui.Rect.fromLTWH(-200, -200, 1680, 1120), ui.Paint()..color = ui.Color.fromRGBO(120, 136, 160, 0.13 * a));
+  for (var i = 0; i < 13; i++) {
+    final w = 620.0 + 90 * (i % 4), x = ((i * 233.0 + t * (12 + 5 * (i % 3))) % (1280 + w)) - w * 0.5, y = 420.0 + (i * 71) % 300;
+    final r = ui.Rect.fromCenter(center: ui.Offset(x, y + 8 * math.sin(t * 0.4 + i)), width: w, height: 150.0 + 40 * (i % 3));
+    cv.drawOval(
+        r,
+        ui.Paint()
+          ..shader = ui.Gradient.radial(r.center, w / 2, [ui.Color.fromRGBO(196, 208, 226, 0.24 * a), const ui.Color.fromRGBO(196, 208, 226, 0)], null, ui.TileMode.clamp,
+              Aff.identity.translate(r.center.dx, r.center.dy).scale(1, r.height / w).translate(-r.center.dx, -r.center.dy).m4()));
+  }
+}
+
+/// The look of a frightening scene: colder, darker at the edges, the light held
+/// back to the middle, and the edges closing in very slowly.
+void paintDread(ui.Canvas cv, double t, double p) {
+  const all = ui.Rect.fromLTWH(-200, -200, 1680, 1120);
+  cv.drawRect(all, ui.Paint()
+    ..blendMode = ui.BlendMode.multiply
+    ..color = const ui.Color(0xFFCCD6E2));
+  final breath = 0.5 + 0.5 * math.sin(t * 1.15);
+  cv.drawRect(
+      all,
+      ui.Paint()
+        ..shader = ui.Gradient.radial(const ui.Offset(640, 350), 900 - 70 * p - 18 * breath, const [ui.Color(0x00000006), ui.Color(0x24000308), ui.Color(0xC4000206)], const [0.36, 0.62, 1.0]));
 }
 
 void paintLightning(ui.Canvas cv, double t) {
@@ -699,6 +748,16 @@ void _fx(Cx c, Map f, double t, double a, Map<String, _Body> bodies, double mid,
         c.curveTo(x + math.cos(an) * 5 * k, y - 8 + math.sin(an) * 5 * k, x + math.cos(an) * 5 * k, y - 8 + math.sin(an) * 5 * k, x + math.cos(an + 0.45) * 13 * k * g, y - 8 + math.sin(an + 0.45) * 13 * k * g);
         c.stroke();
       }
+    case 'wisps':
+      // breath-thin voices circling the head
+      for (var i = 0; i < 7; i++) {
+        final q = (dt * 0.35 + i / 7) % 1, an = i * 1.9 + dt * 0.9, r = (96 - 52 * q) * k;
+        c.setRgba(0.75, 0.85, 1, 0.55 * math.sin(q * math.pi) * a);
+        c.setLineWidth(2.4 * k);
+        c.moveTo(x + math.cos(an) * r, y + 10 * k + math.sin(an) * r * 0.55);
+        c.curveTo(x + math.cos(an + 0.35) * r * 1.12, y + 10 * k + math.sin(an + 0.35) * r * 0.7, x + math.cos(an + 0.7) * r * 0.9, y + 10 * k + math.sin(an + 0.7) * r * 0.45, x + math.cos(an + 1.05) * r, y + 10 * k + math.sin(an + 1.05) * r * 0.55);
+        c.stroke();
+      }
     case 'glow':
       glow(c, x, y, 130 * k, const C3(1, 0.85, 0.45), 0.75 * a);
     case 'shooting star':
@@ -747,7 +806,7 @@ void _fx(Cx c, Map f, double t, double a, Map<String, _Body> bodies, double mid,
 
 const stageThings = {
   'broom', 'banana peel', 'stone', 'laddu', 'pot', 'broken pot', 'torch', 'towel', 'bucket', 'cot', 'window', 'coconut tree', 'well', 'bush', //
-  'ladder', 'ball', 'rope', 'rope knot', 'kolam', 'bicycle', 'plate', 'cooking pot', 'mat', 'box', 'hole', 'umbrella', 'lamp',
+  'ladder', 'ball', 'rope', 'rope knot', 'kolam', 'bicycle', 'plate', 'cooking pot', 'mat', 'box', 'hole', 'umbrella', 'lamp', ...scaryThings,
 };
 
 /// A thing at (0, 0): what is held has its middle there, what stands has its foot there.
@@ -773,6 +832,7 @@ void stageThing(Cx c, String what, double s, double t, double open) {
     c.closePath();
   }
 
+  if (scaryThings.contains(what) && scaryThing(c, what, s, t, open)) return;
   switch (what) {
     case 'broom':
       line(0, s * 0.35, 0, -s * 0.5, s * 0.05, const C3(0.6, 0.42, 0.24));

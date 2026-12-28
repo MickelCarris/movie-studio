@@ -188,6 +188,8 @@ void _eye(Cx c, double x, double y, double r, double blink, Look look, double wi
 
 void face(Cx c, double hx, double hy, double r, double mouth, double blink, String expr,
     double t, Look look, [C3 nose = skinD, double eyeScale = 1, double eyeFlat = 1, double browW = 1]) {
+  final wasPainted = c.painted;
+  c.painted = false; // eyes and lips have their own shading
   // head turned towards the person being spoken to (2D three-quarter turn):
   // features slide that way, the far eye gets narrower and closer to the nose
   final turn = faceTurn.clamp(-1.0, 1.0);
@@ -328,10 +330,42 @@ void face(Cx c, double hx, double hy, double r, double mouth, double blink, Stri
     }
     c.stroke();
   }
+  c.painted = wasPainted;
 }
 
 
 /// Hair strands from the parting and a band of shine where the light hits.
+
+/// A soft dab of paint on the figure only (never on what is behind it).
+void _dab(Cx c, double x, double y, double rx, double ry, C3 k, double a, double blur, {double ang = 0}) {
+  final m = c.ctm, z = math.sqrt(m.det().abs());
+  c.cv.save();
+  c.cv.transform(m.m4());
+  c.cv.translate(x, y);
+  if (ang != 0) c.cv.rotate(ang);
+  c.cv.drawOval(
+      ui.Rect.fromCenter(center: ui.Offset.zero, width: rx * 2, height: ry * 2),
+      ui.Paint()
+        ..blendMode = ui.BlendMode.srcATop
+        ..maskFilter = blur * z > 0.4 ? ui.MaskFilter.blur(ui.BlurStyle.normal, blur) : null
+        ..color = col(k.r, k.g, k.b, a));
+  c.cv.restore();
+}
+
+/// Fine hairs along a lock from (x0,y0) over (x1,y1), (x2,y2) to (x3,y3).
+void _strands(Cx c, double x0, double y0, double x1, double y1, double x2, double y2, double x3, double y3, double w, C3 hairC, {int n = 9}) {
+  final light = hairC.r + hairC.g + hairC.b > 1.8;
+  for (var i = 0; i < n; i++) {
+    final q = (i + 0.5) / n * 2 - 1, lit = -q * (c.lightX < 0 ? 1 : -1); // the lit side has the brighter hairs
+    final k = light ? 0.62 + 0.3 * ((i * 7) % 5) / 5 : 0.16 + 0.17 * math.max(0, lit + 0.35) + 0.05 * ((i * 7) % 3);
+    c.setRgba(k * 1.06, k * 0.98, k * (light ? 1 : 0.92), (light ? 0.5 : 0.5) * (0.6 + 0.4 * ((i * 5) % 4) / 3));
+    c.setLineWidth(w * (0.03 + 0.035 * ((i * 3) % 4) / 3));
+    c.moveTo(x0 + q * w * 0.4, y0);
+    c.curveTo(x1 + q * w * 0.44, y1, x2 + q * w * 0.4, y2, x3 + q * w * 0.28, y3);
+    c.stroke();
+  }
+}
+
 void hairSheen(Cx c, double hx, double hy, double r, C3 hairC, {double partY = -0.72}) {
   // strands run along the head, parallel to the hairline, from each temple to the parting
   final light = hairC.r + hairC.g + hairC.b > 1.8;
@@ -367,9 +401,22 @@ void fold(Cx c, double x0, double y0, double cx, double cy, double x1, double y1
   c.stroke();
 }
 
+/// Arms and hands drawn outside a figure get the same paint.
+bool _alone(Cx c, void Function() draw) {
+  if (c.painted || !paintedFigures || figureLight == null) return false;
+  c.painted = true;
+  c.lightX = figureLight!.dx;
+  c.lightY = figureLight!.dy;
+  c.lightCol = figureLight!.color;
+  draw();
+  c.painted = false;
+  return true;
+}
+
 void taper(Cx c, double x0, double y0, double x1, double y1, double w0, double w1, C3 k,
     {C3 line = ink, double out = 0}) {
-  if (out != 0) taper(c, x0, y0, x1, y1, w0 + out, w1 + out, line);
+  if (_alone(c, () => taper(c, x0, y0, x1, y1, w0, w1, k, line: line, out: out))) return;
+  if (out != 0) taper(c, x0, y0, x1, y1, w0 + (c.painted ? out * 0.6 : out), w1 + (c.painted ? out * 0.6 : out), line);
   final dx = x1 - x0, dy = y1 - y0;
   final L = math.sqrt(dx * dx + dy * dy) + 1e-6;
   final nx = -dy / L, ny = dx / L;
@@ -380,6 +427,16 @@ void taper(Cx c, double x0, double y0, double x1, double y1, double w0, double w
   c.lineTo(x1 - nx * w1 / 2, y1 - ny * w1 / 2);
   c.lineTo(x0 - nx * w0 / 2, y0 - ny * w0 / 2);
   c.closePath();
+  if (c.painted) {
+    // one rounded limb, so the light runs along all of it
+    final a = math.atan2(ny, nx);
+    c.newPath();
+    c.arc(x0, y0, w0 / 2, a, a + pi);
+    c.arc(x1, y1, w1 / 2, a + pi, a + 2 * pi);
+    c.closePath();
+    c.fill();
+    return;
+  }
   c.fill();
   c.arc(x0, y0, w0 / 2, 0, 2 * pi);
   c.fill();
@@ -404,6 +461,7 @@ void markFocus(Cx c, double x, double y, double r) {
 }
 
 void hand(Cx c, double x, double y, double r, double ang, [C3 k = skin, double thumb = 1, double curl = 0]) {
+  if (_alone(c, () => hand(c, x, y, r, ang, k, thumb, curl))) return;
   // A hand with a palm, four fingers and a thumb. (x, y) = palm centre;
   // at ang 0 the fingers point down. thumb = +1/-1 picks the side of the
   // thumb, curl 0..1 bends the fingers in (a holding hand).
@@ -613,6 +671,9 @@ void _groundShadow(Cx c, double x, double y, double h, SceneLight l) {
   c.restore();
 }
 
+/// Characters painted with light and volume (false = the flat look of Episode 1).
+bool paintedFigures = true;
+
 void _shadeLayer(Cx c, double x, double y, double h, double flip, void Function() draw) {
   if (!shadeFigures) return draw();
   final light = figureLight;
@@ -629,7 +690,18 @@ void _shadeLayer(Cx c, double x, double y, double h, double flip, void Function(
   }
   final r = ui.Rect.fromLTRB(x0, y0, x1, y1);
   c.cv.saveLayer(r.inflate(4), ui.Paint());
-  draw();
+  final was = c.painted;
+  c.painted = paintedFigures;
+  if (light != null) {
+    c.lightX = light.dx;
+    c.lightY = light.dy;
+    c.lightCol = light.color;
+  }
+  try {
+    draw();
+  } finally {
+    c.painted = was;
+  }
   // side light (light comes from the left of the screen)
   c.cv.drawRect(
       r,
@@ -767,6 +839,11 @@ void _personRaw(Cx c, String who, double x, double y, double h,
       c.curveTo(bx + s * r * 0.35, hy + r * 1.2, bx + s * r * 0.15 + sw, hy + r * 2.2,
           bx + s * r * 0.2 + sw, hy + r * 2.9);
       c.stroke();
+      if (c.painted) {
+        _strands(c, bx, hy, bx + s * r * 0.35, hy + r * 1.2, bx + s * r * 0.15 + sw, hy + r * 2.2, bx + s * r * 0.2 + sw, hy + r * 2.9, r * 0.36, lk.hair);
+        // a band of shine where the hair bends
+        _dab(c, bx + s * r * 0.16, hy + r * 1.25, r * 0.13, r * 0.3, const C3(0.75, 0.72, 0.7), 0.16, r * 0.07);
+      }
       rgb(c, lk.accent2);
       ell(c, bx + s * r * 0.2 + sw, hy + r * 2.95, r * 0.2, r * 0.13);
       c.fill();
@@ -946,6 +1023,15 @@ void _personRaw(Cx c, String who, double x, double y, double h,
     c.stroke();
     tw = 11 * u;
   }
+  if (c.painted) {
+    // the head keeps the light off the chest
+    if (!back) _dab(c, hx + 1.5 * u, shy + 1.5 * u, 10.5 * u * chub, 4 * u, const C3(0.12, 0.04, 0.02), 0.32, 1.9 * u);
+    if (body == 'murugan') {
+      for (final (dx, y0, y1) in const [(-6.5, 12.0, 26.0), (5.0, 15.0, 27.0), (-10.0, 18.0, 27.0)]) {
+        fold(c, hx + dx * u, shy + y0 * u, hx + (dx + 1.2) * u, shy + (y0 + y1) / 2 * u, hx + (dx - 0.4) * u, shy + y1 * u, 0.7 * u, a: 0.13);
+      }
+    }
+  }
   // ---- arms
   final a = arm ?? const <int, double>{};
   for (final s in const [-1, 1]) {
@@ -978,6 +1064,24 @@ void _personRaw(Cx c, String who, double x, double y, double h,
   rgb(c, ink);
   c.setLineWidth(lw);
   c.stroke();
+  if (c.painted && !back) {
+    final lx = c.lightX < 0 ? -1.0 : 1.0;
+    // forehead and cheekbone in the light, warm skin where the shadow begins
+    _dab(c, hx + lx * r * 0.3, hy - r * 0.42, r * 0.5, r * 0.34, C3(math.min(1, lk.skin.r * 1.45), math.min(1, lk.skin.g * 1.45), math.min(1, lk.skin.b * 1.4)), 0.34, r * 0.17);
+    _dab(c, hx + lx * r * 0.5, hy + r * 0.24, r * 0.26, r * 0.17, C3(math.min(1, lk.skin.r * 1.5), math.min(1, lk.skin.g * 1.42), math.min(1, lk.skin.b * 1.35)), 0.3, r * 0.1);
+    _dab(c, hx - lx * r * 0.5, hy + r * 0.42, r * 0.3, r * 0.34, const C3(0.75, 0.26, 0.14), 0.16, r * 0.17);
+    // sockets, the shade under the nose, the lower lip and the chin
+    for (final s in const [-1.0, 1.0]) {
+      _dab(c, hx + faceTurn * r * 0.2 + s * r * 0.41, hy - r * 0.05, r * 0.3, r * 0.27, lk.skinD * 0.62, 0.34, r * 0.09);
+    }
+    _dab(c, hx + faceTurn * r * 0.2 + r * 0.02, hy + r * 0.37, r * 0.15, r * 0.045, lk.skinD * 0.6, 0.42, r * 0.035);
+    _dab(c, hx + faceTurn * r * 0.2, hy + r * 0.7, r * 0.2, r * 0.05, lk.skinD * 0.62, 0.36, r * 0.05);
+    _dab(c, hx + faceTurn * r * 0.2 + lx * r * 0.05, hy + r * 0.81, r * 0.17, r * 0.08, C3(math.min(1, lk.skin.r * 1.35), math.min(1, lk.skin.g * 1.3), lk.skin.b * 1.25), 0.3, r * 0.06);
+    // the hair throws its shadow on the forehead
+    if (body != 'murugan' || hs == 'full') {
+      _dab(c, hx, hy - r * 0.62, r * 0.92, r * 0.2, lk.skinD * 0.4, 0.5, r * 0.09);
+    }
+  }
   for (final s in const [-1.0, 1.0]) {
     ear(c, hx + s * r * 0.93 * fw, hy + r * 0.1, r, s, lk.skin, lk.skinD);
   }
@@ -1093,6 +1197,18 @@ void _personRaw(Cx c, String who, double x, double y, double h,
     c.lineTo(hx + r * 1.0, hy - r * 0.1);
     c.curveTo(hx + r * 0.5, hy - r * 0.55, hx - r * 0.5, hy - r * 0.55, hx - r * 1.0, hy - r * 0.1);
     c.fill();
+    if (c.painted) {
+      // hairs fanning out into every spike
+      for (var i = 0; i < 64; i++) {
+        final q = pi + (i + 0.5) / 64 * pi, tip = 0.88 + 0.16 * (0.5 + 0.5 * _cos((q - pi) * 16)), lit = _cos(q) * c.lightX - _sin(q) * -c.lightY;
+        final k = 0.15 + 0.15 * math.max(0, lit) + 0.03 * (i % 3);
+        c.setRgba(k * 1.08, k, k * 0.95, 0.6);
+        c.setLineWidth(r * 0.018);
+        c.moveTo(hx + _cos(q) * r * 0.42, hy - r * 0.34 + _sin(q) * r * 0.2);
+        c.curveTo(hx + _cos(q + 0.06) * r * 0.6, hy - r * 0.25 + _sin(q + 0.06) * r * 0.55, hx + _cos(q) * r * 0.8, hy - r * 0.2 + _sin(q) * r * 0.75, hx + _cos(q) * r * tip, hy - r * 0.17 + _sin(q) * r * tip * 0.95);
+        c.stroke();
+      }
+    }
     if (lk.glasses) {
       c.setLineWidth(r * 0.07);
       rgb(c, lk.glassCol);
@@ -1155,10 +1271,16 @@ void _personRaw(Cx c, String who, double x, double y, double h,
       for (final s in const [-1, 1]) {
         ell(c, hx + s * r * 0.9, hy - r * 0.25, r * 0.25, r * 0.42);
         c.fill();
+        if (c.painted) _strands(c, hx + s * r * 0.88, hy - r * 0.62, hx + s * r * 0.98, hy - r * 0.4, hx + s * r * 0.98, hy - r * 0.1, hx + s * r * 0.92, hy + r * 0.13, r * 0.44, lk.hair, n: 10);
+        rgb(c, lk.hair);
       }
-      rgb(c, const C3(1, 1, 1), 0.25);
-      ell(c, hx - r * 0.3, hy - r * 0.65, r * 0.3, r * 0.15);
-      c.fill();
+      if (c.painted) {
+        _dab(c, hx - r * 0.28, hy - r * 0.66, r * 0.26, r * 0.11, const C3(1, 0.95, 0.88), 0.55, r * 0.07, ang: -0.25);
+      } else {
+        rgb(c, const C3(1, 1, 1), 0.25);
+        ell(c, hx - r * 0.3, hy - r * 0.65, r * 0.3, r * 0.15);
+        c.fill();
+      }
     }
     c.save();
     c.translate(_turnDx, 0);
@@ -1175,6 +1297,17 @@ void _personRaw(Cx c, String who, double x, double y, double h,
         c.curveTo(hx + s * r * 0.5, my + r * 0.12, hx + s * r * 0.2, my + r * 0.08, hx, my + r * 0.05);
         c.closePath();
         c.fill();
+        if (c.painted) {
+          for (var i = 0; i < 11; i++) {
+            final q = (i + 0.5) / 11, x0 = hx + s * r * 0.62 * q, k = 0.17 + 0.06 * (i % 3);
+            c.setRgba(k, k * 0.94, k * 0.9, 0.7);
+            c.setLineWidth(r * 0.014);
+            c.moveTo(x0, my - r * 0.06);
+            c.curveTo(x0 + s * r * 0.04, my - r * 0.03, x0 + s * r * 0.07, my + r * 0.02, x0 + s * r * 0.09, my + r * 0.06);
+            c.stroke();
+          }
+          rgb(c, const C3(0.06, 0.05, 0.05));
+        }
       }
     }    c.restore();
 

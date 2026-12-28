@@ -80,6 +80,11 @@ Malli: What deal, Grandma?
 • The app also acts: trips, slips, falls into the mud, hides behind, climbs, chases, steals, throws, argues,
   whispers, tickles, pushes, slaps, dances, digs, snores, stirs the pot, opens the box, it starts to rain,
   the lamp goes out, lightning, red eyes in the dark… Other actions are made with Gemini and shown to you first.
+• Mystery and fear: fog rolls in, a shadow moves behind Malli, a dark figure stands in the lane, a hand comes out
+  of the tree and grabs Bala, the roots wrap around…, a face appears in the bark, the tree breathes, the door
+  creaks open by itself, someone knocks on the door, the lamp flickers, footprints appear, Bala vanishes,
+  Malli turns around slowly, her reflection in the mirror smiles, Kaakai's eye glows red. Write "Horror" in the
+  SCENE line for the cold look, the heartbeat and the slow camera through the whole scene.
 • Anything from your Drawings by its name: [A bullock cart stands by the well], [Bala holds the clay water pot].
 • Actions you taught the app (Drawings → Action): [Bala waves at Malli], [Murugan shrugs].
 • Name: line = who speaks. Names must match Characters (Narrator and Tree included).''';

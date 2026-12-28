@@ -164,7 +164,7 @@ bool paint5(ui.Canvas cv, Planned s, double t, PlaceImages pl, CastBook? cast) {
     case 'faint_any':
       final name = (ex['who'] as String?) ?? 'Murugan';
       final lk = cast?.byName(name)?.look ?? CharLook.murugan;
-      final z = shop ? 1.15 : 1.55, cy = shop ? 400.0 : 530.0;
+      final z = shop ? 1.15 : 1.55, cy = shop ? 400.0 : 486.0;
       drawPlace(cv, pl.get(place, false), z, 600, cy);
       final c = Cx(cv, _v(z, 600, cy));
       // nearer behind the shop counter, so the fall can be seen
@@ -213,8 +213,8 @@ bool paint5(ui.Canvas cv, Planned s, double t, PlaceImages pl, CastBook? cast) {
       final name = (ex['who'] as String?) ?? 'Malli';
       final lk = cast?.byName(name)?.look ?? CharLook.malli;
       final g = gestureBook['${ex['action']}'];
-      drawPlace(cv, pl.get(place, false), 1.5, 640, 520);
-      final c = Cx(cv, _v(1.5, 640, 520));
+      drawPlace(cv, pl.get(place, false), 1.5, 640, 479);
+      final c = Cx(cv, _v(1.5, 640, 479));
       final h = _height(lk);
       softShadow(c, 640, 662, 52, 9, 0.35);
       if (g == null) {
@@ -226,8 +226,8 @@ bool paint5(ui.Canvas cv, Planned s, double t, PlaceImages pl, CastBook? cast) {
       return true;
     case 'cheer':
       final who = ((ex['who'] as List?) ?? const ['Malli']).cast<String>();
-      drawPlace(cv, pl.get(place, false), 1.4, 640, 500);
-      final c = Cx(cv, _v(1.4, 640, 500));
+      drawPlace(cv, pl.get(place, false), 1.4, 640, 461);
+      final c = Cx(cv, _v(1.4, 640, 461));
       final n = who.length;
       for (var i = 0; i < n; i++) {
         final lk = cast?.byName(who[i])?.look ?? CharLook.malli;

@@ -18,6 +18,7 @@ import 'audio.dart' show soundNames;
 import 'gestures.dart' show gestureBook;
 import 'stage.dart' show stageBook, stageThings;
 import 'stage_acts.dart';
+import 'stage_scary.dart' show scaryFor, scaryWords;
 import 'props.dart' show propBook;
 import 'scenes.dart';
 import 'real.dart' show Motion;
@@ -443,7 +444,7 @@ PlanResult planEpisode(ParsedScript script, CastBook cast, {Set<String> props = 
     }
     if (shots.length == first) continue;
     // rain goes on until it stops; without the lamp it stays dark
-    var sky = _has(sc.heading, ['rain', 'rainy', 'raining', 'storm', 'stormy']) ? 'rain' : '';
+    var sky = _has(sc.heading, ['rain', 'rainy', 'raining', 'storm', 'stormy']) ? 'rain' : _has(sc.heading, ['fog', 'foggy', 'mist', 'misty']) ? 'fog' : '';
     final wet = <String>[];
     for (var i = first; i < shots.length; i++) {
       final s = shots[i], sets = s.ex['sets'];
@@ -454,6 +455,16 @@ PlanResult planEpisode(ParsedScript script, CastBook cast, {Set<String> props = 
       }
       if (sets != null) sky = sets == 'light' || sets == 'dry' ? '' : '$sets';
       if (s.ex['dry'] != null) sky = '';
+    }
+    // a frightening scene looks and sounds like one, from start to end
+    final fear = scaryWords.allMatches([sc.heading, for (final it in sc.items) if (it.speaker == null) it.text].join('\n')).length;
+    final dread = fear >= 2 || _has(sc.heading, ['horror', 'scary', 'creepy', 'haunted', 'eerie', 'frightening']);
+    if (dread) {
+      for (var i = first; i < shots.length; i++) {
+        final s = shots[i];
+        shots[i] = Shot(s.id, s.kind, dur: s.dur, speaker: s.speaker, line: s.line, ex: {...s.ex, 'dread': 1, if (s.talks && s.ex['cam'] == null) 'cam': 'creep'});
+      }
+      sound.add(_amb(shots[first].id, shots.last.id, 'pulse', 0.35, {'bpm': 58}));
     }
     if (wet.isNotEmpty) sound.add(_amb(wet.first, wet.last, 'rain', 0.8));
     // Background sound for the whole scene.
@@ -476,7 +487,7 @@ PlanResult planEpisode(ParsedScript script, CastBook cast, {Set<String> props = 
     }
     // Music under the scene follows its mood: eerie (the channel's sound),
     // funny, sad, happy or magical.
-    final mood = sceneMood(sc.heading, [for (final it in sc.items) it.text], night);
+    final mood = dread ? 'eerie' : sceneMood(sc.heading, [for (final it in sc.items) it.text], night);
     final layers = mood != 'eerie'
         ? <Map<String, Object>>[
             if (mood == 'funny') {'fx': 'pluck', 'g': 0.45, 'args': <String, num>{'bpm': 104}},
@@ -704,7 +715,7 @@ final _doing = [
   'throws?', 'catch(?:es)?', 'climbs?', 'slips?', 'trips?', 'digs?', 'pours?', 'spills?', 'breaks?', 'cuts?', 'sweeps?', 'washes', 'combs?', 'ties?',
   'steals?', 'snatch(?:es)?', 'grabs?', 'hides?', 'peeks?', 'crawls?', 'swims?', 'dives?', 'floats?', 'vanish(?:es)?', 'disappears?', 'transforms?',
   'spins?', 'rolls?', 'swings?', 'shoots?', 'blows?', 'closes?', 'shuts?', 'locks?', 'burns?', 'melts?', 'grows?', 'shrinks?', 'explodes?',
-  'whispers?', 'tickles?', 'pinches', 'twists?', 'argues?', 'quarrels?', 'snores?', 'sleeps?', 'stirs?', 'drinks?', 'juggles?', 'bows?', 'escapes?',
+  'whispers?', 'tickles?', 'pinches', 'twists?', 'argues?', 'quarrels?', 'snores?', 'sleeps?', 'stirs?', 'drinks?', 'juggles?', 'bows?', 'escapes?', 'touch(?:es)?', 'presses', 'stamps?', 'flees',
 ].join('|');
 
 /// Close work made for human arms (hugs, beds, palms) looks wrong on a bird or
@@ -779,7 +790,8 @@ Shot _seeShot(String id, String text, String place, bool night, CastBook cast, L
   }
   // "Malli laughs while Bala yawns": each has something of their own to do
   final busy = actsIn(text, cast);
-  final cue = isTwin || busy.length > 1 && busy.values.toSet().length > 1 ? null : stageFor(text, people: people, crow: crowName.isEmpty ? null : crowName, present: folk, thing: stageThing, night: night);
+  final scare = isTwin ? null : scaryFor(text, people: people, present: folk, place: place);
+  final cue = scare ?? (isTwin || busy.length > 1 && busy.values.toSet().length > 1 ? null : stageFor(text, people: people, crow: crowName.isEmpty ? null : crowName, present: folk, thing: stageThing, night: night));
   if (cue != null && cue.who.every((n) => cast.byName(n) != null)) {
     for (final (t, fx, g) in cue.sounds) {
       switch (fx) {
@@ -791,6 +803,10 @@ Shot _seeShot(String id, String text, String place, bool night, CastBook cast, L
           at(t, 'flap', g, d: 1.4, args: {'beats': 8});
         case 'pluck':
           at(t, 'pluck', g, d: 2.6);
+        case 'sting' || 'step':
+          at(t, fx, g);
+        case 'pulse' || 'drone':
+          at(t, fx, g, d: 3.4, args: fx == 'pulse' ? {'bpm': 84} : const {});
         case 'click' || 'thud' || 'crunch' || 'jingle' || 'drip' || 'hit':
           at(t, fx, g);
         default:
@@ -943,7 +959,7 @@ Shot _seeShot(String id, String text, String place, bool night, CastBook cast, L
   }
   if (order.isNotEmpty && says('eyes?') && says(r'glows?|glowing|glints?|gleams?|shines?|flash(?:es)?|turns? gold(?:en)?')) {
     at(0.8, 'shimmer', 0.9, d: 1.8);
-    return Shot(id, 'eyes_glow', dur: 2.8, ex: {'place': place, 'who': [order.first]});
+    return Shot(id, 'eyes_glow', dur: 2.8, ex: {'place': place, 'who': [order.first], if (says(r'red')) 'red': 1});
   }
   if (person.isNotEmpty && says(r'face lights up|beams|lights up with')) {
     at(0.6, 'chimes', 0.7, d: 2.0);

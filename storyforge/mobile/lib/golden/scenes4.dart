@@ -204,8 +204,8 @@ bool paint4(ui.Canvas cv, Planned s, double t, PlaceImages pl, CastBook? cast) {
       return true;
     case 'shop_two':
       // Young Grandma scolds old Kandasamy across his counter; his red book shakes.
-      drawPlace(cv, pl.get('shop', false), 1.55, 610, 530);
-      final c = Cx(cv, _v(1.55, 610, 530));
+      drawPlace(cv, pl.get('shop', false), 1.55, 610, 486);
+      final c = Cx(cv, _v(1.55, 610, 486));
       final yg = _lk(cast, 'Young Grandma', CharLook.malli), kd = _lk(cast, 'Kandasamy', CharLook.murugan);
       final talkY = s.shot.speaker == 'Young Grandma' ? m : 0.0, talkK = s.shot.speaker == 'Kandasamy' ? m : 0.0;
       // Kandasamy behind the counter (feet hidden by it)
@@ -254,8 +254,8 @@ bool paint4(ui.Canvas cv, Planned s, double t, PlaceImages pl, CastBook? cast) {
       return true;
     case 'knock':
       // Bala knocks on the golden bark; leaves fall on him with each guess.
-      drawPlace(cv, pl.get((ex['place'] as String?) ?? 'tree_door', false), 1.75, 640, 520);
-      final c = Cx(cv, _v(1.75, 640, 520));
+      drawPlace(cv, pl.get((ex['place'] as String?) ?? 'tree_door', false), 1.75, 640, 513);
+      final c = Cx(cv, _v(1.75, 640, 513));
       // anyone can knock (Episode 4: Bala)
       final knocker = (ex['who'] as String?) ?? 'Bala';
       final bala = _lk(cast, knocker, CharLook.bala);
@@ -389,8 +389,8 @@ bool paint4(ui.Canvas cv, Planned s, double t, PlaceImages pl, CastBook? cast) {
       return true;
     case 'valli_tree':
       // Valli waits outside at the tree with her ladle. ex: act = drop | raise | stand
-      drawPlace(cv, pl.get('tree_door', false), 1.6, 640, 500);
-      final c = Cx(cv, _v(1.6, 640, 500));
+      drawPlace(cv, pl.get('tree_door', false), 1.6, 640, 494);
+      final c = Cx(cv, _v(1.6, 640, 494));
       final val = _lk(cast, 'Valli', CharLook.grandma);
       final act = (ex['act'] as String?) ?? 'stand';
       final raise = act == 'raise' ? _e(t / 0.6) : (act == 'drop' ? 1 - _e((t - 0.4) / 0.25) : 0.25);
@@ -442,8 +442,8 @@ bool paint4(ui.Canvas cv, Planned s, double t, PlaceImages pl, CastBook? cast) {
       return true;
     case 'snack_hug':
       // Bala hugs a mountain of forgotten snacks; Kaakai tugs his collar.
-      drawPlace(cv, pl.get('tree_world', false), 1.6, 760, 500);
-      final c = Cx(cv, _v(1.6, 760, 500));
+      drawPlace(cv, pl.get('tree_world', false), 1.6, 760, 494);
+      final c = Cx(cv, _v(1.6, 760, 494));
       final r = PyRandom(91);
       // snack mountain
       c.setSource(LinearGradient(0, 420, 0, 660)..stopRgb(0, 0.85, 0.6, 0.25)..stopRgb(1, 0.5, 0.3, 0.1));
@@ -668,8 +668,8 @@ bool paint4(ui.Canvas cv, Planned s, double t, PlaceImages pl, CastBook? cast) {
       return true;
     case 'no_shadow':
       // Low view of the floor under the lamp: Bala casts a long shadow, Malli casts none.
-      drawPlace(cv, pl.get('malli_night', false), 2.2, 590, 590);
-      final c = Cx(cv, _v(2.2, 590, 590));
+      drawPlace(cv, pl.get('malli_night', false), 2.2, 590, 555);
+      final c = Cx(cv, _v(2.2, 590, 555));
       brassLamp(c, 330, 655, 0.38, flick: t);
       final ml = _lk(cast, 'Malli', CharLook.malli), bala = _lk(cast, 'Bala', CharLook.bala);
       // Bala's shadow stretches away from the lamp

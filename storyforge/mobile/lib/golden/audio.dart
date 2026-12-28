@@ -523,6 +523,44 @@ class Sfx {
     return norm(x, 0.2);
   }
 
+  /// Voices without words: breath shaped into syllables, now near, now far.
+  Float64List whispers(double d) {
+    final n = _n(d);
+    final a = bp(R.noise(n), 1700, 3600), b = bp(R.noise(n), 2600, 5200);
+    final env = Float64List(n), env2 = Float64List(n);
+    void say(Float64List e) {
+      var at = R.uniform(0, 0.15);
+      while (at < d) {
+        final l = R.uniform(0.06, 0.2), g = R.uniform(0.35, 1), s = _n(at), m = _n(l);
+        for (var i = 0; i < m && s + i < n; i++) {
+          e[s + i] += g * math.sin(math.pi * i / m);
+        }
+        at += l + (R.uniform(0, 1) < 0.22 ? R.uniform(0.2, 0.45) : R.uniform(0.01, 0.06));
+      }
+    }
+
+    say(env);
+    say(env2);
+    for (var i = 0; i < n; i++) {
+      a[i] = a[i] * env[i] + b[i] * env2[i] * 0.6;
+    }
+    return fade(norm(a, 0.28), 0.1, 0.4);
+  }
+
+  /// The fright: high strings that cut in at once, over a deep blow.
+  Float64List sting() {
+    final x = hit(), n = _n(1.7);
+    for (var i = 0; i < n && i < x.length; i++) {
+      final t = i / sr, e = math.min(1.0, t / 0.012) * math.exp(-t * 2.1), v = 1 + 0.004 * math.sin(_tau * 7 * t);
+      var s = 0.0;
+      for (final f in const [1244.5, 1318.5, 1396.9, 1864.7]) {
+        s += _saw(f * v, t, 0);
+      }
+      x[i] = x[i] * 0.8 + s * 0.1 * e;
+    }
+    return norm(x, 0.85);
+  }
+
   Float64List crackle(double d) {
     final n = _n(d);
     final x = lp(R.noise(n), 300);
@@ -945,6 +983,10 @@ class Sfx {
         return wind(d, g('amt', 0.12));
       case 'rain':
         return rain(d);
+      case 'whispers':
+        return whispers(d);
+      case 'sting':
+        return sting();
       case 'crackle':
         return crackle(d);
       case 'bubbles':
@@ -993,7 +1035,7 @@ class Sfx {
 
 const soundNames = {
   'jingle', 'step', 'scrape', 'flap', 'hum', 'shimmer', 'drip', 'ripple_wash', 'crickets',
-  'birds', 'wind', 'rain', 'crackle', 'bubbles', 'click', 'thud', 'crunch', 'creak', 'chimes', 'rustle',
+  'birds', 'wind', 'rain', 'whispers', 'sting', 'crackle', 'bubbles', 'click', 'thud', 'crunch', 'creak', 'chimes', 'rustle',
   'whoosh', 'sparkle', 'rumble', 'drone', 'cluster', 'glass', 'pulse', 'riser', 'hit', 'musicbox',
   'pads', 'pluck',
 };

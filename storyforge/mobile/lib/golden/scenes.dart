@@ -16,7 +16,7 @@ import 'scenes_more.dart';
 import 'scenes4.dart' show bentArm;
 import 'scenes6.dart' show scenes6Kinds, applyCamera;
 import 'scenes7.dart' show scenes7Kinds;
-import 'stage.dart' show paintDark, paintRain;
+import 'stage.dart' show paintDark, paintDread, paintFog, paintRain;
 import 'scenes5.dart' show scenes5Kinds, giveThings, handedThing;
 
 const int vw = 1280, vh = 720, fps = 30;
@@ -216,6 +216,10 @@ void paintScene(ui.Canvas cv, Planned s, double t, PlaceImages pl, [CastBook? ca
     // the weather of the scene goes on over every shot of it
     if (s.ex['weather'] == 'rain') paintRain(cv, s.t0 + t, 1);
     if (s.ex['weather'] == 'dark') paintDark(cv, 0.8);
+    if (s.ex['weather'] == 'fog') paintFog(cv, s.t0 + t, 1);
+    // a moment with its own gloom is dark enough
+    final gloomy = s.kind == 'stage' && (((s.ex['stage'] as Map)['fx'] as List?) ?? const []).any((f) => (f as Map)['what'] == 'gloom');
+    if (s.ex['dread'] != null && !gloomy) paintDread(cv, s.t0 + t, t / s.d);
   } finally {
     figureLight = null;
     figureShadow = true;

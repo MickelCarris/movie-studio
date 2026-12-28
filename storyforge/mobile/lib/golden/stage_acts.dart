@@ -191,6 +191,35 @@ StageCue? stageFor(String text, {required List<String> people, required String? 
   if (people.isNotEmpty && RegExp(r'^(?:a|an|the|some|his|her|[a-z]+ing)\s').hasMatch(low)) return null;
   final a = who[0], b = n > 1 ? who[1] : null;
 
+  // ---- telling somebody something: the one who speaks is not the one who runs
+  if (has('tells?|asks?|warns?|orders?|begs?|explains?|teach(?:es)?|scolds?') && n > 1) {
+    final hard = has('warns?|orders?|scolds?'), rest = who.skip(1).take(3).toList();
+    return StageCue(
+        _s(3.4, [
+          _a('A', [
+            for (var q = 0; q < 9; q++)
+              {
+                't': q * 0.38,
+                'x': -95.0,
+                'face': 0.75,
+                'expr': hard ? 'angry' : has('begs?') ? 'worried' : 'smile',
+                'mouth': q.isEven ? 0.6 : 0.15,
+                'front': hard ? [24, q.isEven ? 74 : 64] : const [[20, 60], [22, 74], [16, 52]][q % 3],
+                'back': const [[-10, 42], [8, 50], [-12, 46]][q % 3],
+                'lean': q.isEven ? 3 : 0,
+              }
+          ]),
+          for (var i = 0; i < rest.length; i++)
+            _a('BCD'[i], [
+              {'t': 0, 'x': 65.0 + i * 95, 'face': -0.8, 'expr': hard ? 'worried' : 'blank'},
+              {'t': 1.4, 'lean': -3},
+              {'t': 1.8, 'lean': 3, 'expr': hard ? 'worried' : 'smile'},
+              {'t': 2.3, 'lean': 0},
+            ]),
+        ]),
+        [a, ...rest]);
+  }
+
   // ---- one against the other
   if (has('chases?|chasing|runs? after|run after')) {
     final prey = b ?? crow;
@@ -996,7 +1025,7 @@ KEY: {"t": seconds, ...only what changes; values glide to the next key}
 - "front", "back": where the hand is. front = the hand on the side they face. Either [forward, up] in % of body height
   (hanging [14,34], chest [6,55], pointing ahead [24,60], above the head [8,100]; an arm reaches about 26 from the shoulder at [10,60]),
   or a spot on the body: "head", "mouth", "belly", or on someone else: "B.ear", "B.hand". null = let it hang.
-- "expr": smile, angry, blank, confused, dazed, smug, surprised or worried; "mouth": 0..1; "eyes": 1 = closed; "look_up": -1..1; "shake": 0..4.
+- "expr": smile, angry, blank, confused, dazed, smug, surprised or worried; "mouth": 0..1; "eyes": 1 = closed; "fade": 1 = invisible; "look_up": -1..1; "shake": 0..4.
 THING: {"what": name, "size": pixels, "behind": true if it stands behind people, "keys": [{"t", "x", "y", "turn": degrees, "in": "A.hand" (held; null = let go), "hide": true, "open": 0..1}]}
 - names the app can draw: ${(stageThings.toList()..sort()).join(', ')}, ladle, book, money, letter, murukku. Other names only if the line needs them.
 FX: {"what", "from", "to", "x", "y" or "at": "A.head"}: ${(stageFx.toList()..sort()).join(', ')}.

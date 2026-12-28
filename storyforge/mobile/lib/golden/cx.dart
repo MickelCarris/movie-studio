@@ -131,6 +131,49 @@ class Cx {
 
   Aff get ctm => s.ctm;
 
+  // ---- painted figures: every solid shape gets light, shade and a round edge
+  /// On while a character is drawn. Shapes and colours stay exactly the same.
+  bool painted = false;
+  double lightX = -0.55, lightY = -0.83; // towards the light, on the screen
+  C3 lightCol = const C3(1, 0.95, 0.84);
+  bool _ink = false; // the black outline colour is set
+
+  /// The colour of the shape being filled, when it can be shaded.
+  ui.Color? get _solid {
+    final p = s.pattern;
+    if (p == null) return s.color;
+    if (p is LinearGradient && p.colors.length == 2 && p.colors.every((k) => k.alpha == 255)) return p.colors.first;
+    return null;
+  }
+
+  void _shade(ui.Path path) {
+    final k = _solid;
+    if (k == null || k.alpha < 250 || _ink) return;
+    final b = path.getBounds(), small = math.min(b.width, b.height);
+    if (small < 9 || !small.isFinite) return; // too small to see
+    final r = k.red / 255, g = k.green / 255, bl = k.blue / 255, lum = r * 0.3 + g * 0.6 + bl * 0.1;
+    final w = (small * 0.2).clamp(1.6, 46.0);
+    cv.save();
+    cv.clipPath(path);
+    // the side away from the light turns into its own deep colour
+    cv.drawPath(
+        path.shift(ui.Offset(lightX * w * 0.95, lightY * w * 0.95)),
+        ui.Paint()
+          ..style = ui.PaintingStyle.stroke
+          ..strokeWidth = w * 1.9
+          ..maskFilter = ui.MaskFilter.blur(ui.BlurStyle.normal, w * 0.55)
+          ..color = col(r * 0.3 + 0.03, g * 0.22, bl * 0.24 + 0.02, lum > 0.75 ? 0.4 : 0.55));
+    // and the side facing it catches a soft edge of light
+    cv.drawPath(
+        path.shift(ui.Offset(-lightX * w * 0.62, -lightY * w * 0.62)),
+        ui.Paint()
+          ..style = ui.PaintingStyle.stroke
+          ..strokeWidth = w * 0.9
+          ..maskFilter = ui.MaskFilter.blur(ui.BlurStyle.normal, w * 0.4)
+          ..color = col(r + (lightCol.r - r) * 0.6, g + (lightCol.g - g) * 0.6, bl + (lightCol.b - bl) * 0.6, lum < 0.15 ? 0.1 : lum > 0.75 ? 0.5 : 0.36));
+    cv.restore();
+  }
+
   // ---- state
   void save() {
     _stack.add(s.copy());
@@ -152,11 +195,14 @@ class Cx {
   void rotate(double r) => s.ctm = s.ctm.rotate(r);
 
   void setRgba(double r, double g, double b, [double a = 1]) {
-    s.color = col(r, g, b, a);
+    _ink = painted && r == 0.12 && g == 0.07 && b == 0.05;
+    // the hard black line becomes a thin, dark edge of paint
+    s.color = _ink ? col(0.2, 0.1, 0.07, a * 0.78) : col(r, g, b, a);
     s.pattern = null;
   }
 
   void setSource(Pattern p) {
+    _ink = false;
     s.pattern = p;
     s.patternCtm = s.ctm;
     s.color = null;
@@ -245,6 +291,7 @@ class Cx {
   void fillPreserve() {
     if (!_has) return;
     cv.drawPath(_path, _paint(Aff.identity)..style = ui.PaintingStyle.fill);
+    if (painted) _shade(_path);
   }
 
   void fill() {
@@ -257,7 +304,7 @@ class Cx {
     final m = s.ctm;
     final p = _paint(m)
       ..style = ui.PaintingStyle.stroke
-      ..strokeWidth = s.lw
+      ..strokeWidth = _ink ? s.lw * 0.62 : s.lw
       ..strokeCap = s.cap
       ..strokeJoin = s.join
       ..strokeMiterLimit = 10;

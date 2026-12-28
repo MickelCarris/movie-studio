@@ -541,6 +541,11 @@ void applyCamera(ui.Canvas cv, String cam, double t, double d) {
       x = 15 * a * math.sin(t * 47) + 6 * a * math.sin(t * 83);
       y = 11 * a * math.sin(t * 59 + 1);
       turn = 0.008 * a * math.sin(t * 37);
+    case 'creep':
+      // closer and closer, hardly noticed; never quite level
+      z = 1.02 + 0.1 * (t / d).clamp(0.0, 1.0);
+      y = 9 * (t / d);
+      turn = 0.006 * math.sin(t * 0.7);
     case 'pan_right' || 'pan_left':
       z = 1.16;
       x = (cam == 'pan_right' ? -1 : 1) * 88 * (2 * p - 1);

@@ -118,7 +118,7 @@ void main() {
     http.Response say(Object o) => http.Response.bytes(
         utf8.encode(jsonEncode({'candidates': [{'content': {'parts': [{'text': jsonEncode(o)}]}}]})), 200);
     final client = MockClient((r) async => ++asked == 1 ? say({'actors': 'x'}) : say(good));
-    const line = 'Malli teaches Bala';
+    const line = 'Malli measures Bala';
     expect(plan('Morning. The village square.', [line]).newActions, [line]);
     final need = findNeeds(parseScript('TITLE: T\nSCENE 1 - Morning. The village square.\n[$line]'), cast).single;
     expect(need.kind, NeedKind.action);

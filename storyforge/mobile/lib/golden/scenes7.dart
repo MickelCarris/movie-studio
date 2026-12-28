@@ -282,8 +282,17 @@ bool paint7(ui.Canvas cv, Planned s, double t, PlaceImages pl, CastBook? cast) {
       if (who.first.kind == 'crow') {
         crow(c, 470, 600, 560, t, blink: 0);
         final f = math.sin(((t - 0.9) / 1.0).clamp(0.0, 1.0) * pi), x = 470 + 31 * 5.6, y = 600 - 51 * 5.6;
-        glow(c, x, y, 120 * f + 1, const C3(0.9, 0.95, 1), 0.85 * f);
-        c.setRgba(1, 1, 1, f);
+        final red = ex['red'] != null, f2 = red ? on : f;
+        glow(c, x, y, 120 * f2 + 1, red ? const C3(1, 0.1, 0.05) : const C3(0.9, 0.95, 1), 0.85 * f2);
+        if (red) {
+          c.setRgba(1, 0.25, 0.1, f2);
+          ell(c, x, y, 27, 27);
+          c.fill();
+          c.setRgba(0.1, 0, 0, f2);
+          ell(c, x + 4, y, 5, 22);
+          c.fill();
+        }
+        c.setRgba(1, 1, 1, red ? 0 : f);
         for (final (w, l) in const [(5.0, 130.0), (130.0, 5.0)]) {
           c.newPath();
           c.moveTo(x - w * f, y);
