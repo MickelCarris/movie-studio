@@ -75,26 +75,41 @@ void murukku(Cx c, double x, double y, double r, [double rot = 0]) {
   c.translate(x, y);
   c.rotate(rot);
   c.setLineCap(ui.StrokeCap.round);
-  for (final pass in const [0, 1]) {
+  (double, double, double) at(double f) {
+    final a = f * 3.2 * 2 * pi, rr = r * (0.13 + 0.87 * f);
+    return (math.cos(a) * rr, math.sin(a) * rr, a);
+  }
+
+  void coil(double w, C3 k, double a, double dx, double dy) {
     c.newPath();
-    for (var i = 0; i <= 80; i++) {
-      final a = i / 80 * 3.2 * 2 * pi, rr = r * (0.15 + 0.85 * i / 80);
-      final px = math.cos(a) * rr, py = math.sin(a) * rr;
-      if (i == 0) {
-        c.moveTo(px, py);
-      } else {
-        c.lineTo(px, py);
-      }
+    for (var i = 0; i <= 90; i++) {
+      final (px, py, _) = at(i / 90);
+      i == 0 ? c.moveTo(px + dx, py + dy) : c.lineTo(px + dx, py + dy);
     }
-    if (pass == 0) {
-      c.setLineWidth(r * 0.3);
-      c.setRgba(0.62, 0.38, 0.12);
-    } else {
-      c.setLineWidth(r * 0.14);
-      c.setRgba(0.93, 0.72, 0.35);
-    }
+    c.setLineWidth(r * w);
+    rgb(c, k, a);
     c.stroke();
   }
+
+  coil(0.3, const C3(0.36, 0.17, 0.05), 1, r * 0.03, r * 0.04);
+  coil(0.25, const C3(0.72, 0.42, 0.13), 1, 0, 0);
+  coil(0.15, const C3(0.93, 0.66, 0.27), 1, -r * 0.02, -r * 0.03);
+  // the ridges the press leaves across the dough, and a few sesame seeds
+  c.setLineWidth(r * 0.022);
+  for (var i = 2; i < 96; i++) {
+    final (px, py, a) = at(i / 96);
+    final ox = math.cos(a) * r * 0.1, oy = math.sin(a) * r * 0.1, tx = -math.sin(a) * r * 0.035, ty = math.cos(a) * r * 0.035;
+    c.setRgba(0.5, 0.25, 0.06, 0.55);
+    c.moveTo(px - ox, py - oy);
+    c.curveTo(px + tx, py + ty, px + tx, py + ty, px + ox, py + oy);
+    c.stroke();
+    if (i % 11 == 4) {
+      c.setRgba(1, 0.92, 0.72, 0.95);
+      ell(c, px, py, r * 0.035, r * 0.022);
+      c.fill();
+    }
+  }
+  coil(0.035, const C3(1, 0.9, 0.62), 0.6, -r * 0.045, -r * 0.06);
   c.restore();
 }
 

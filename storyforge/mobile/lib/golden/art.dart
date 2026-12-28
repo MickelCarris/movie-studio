@@ -76,6 +76,11 @@ typedef Look = (double, double);
 /// Set by the figure being drawn: girls and women get eyelashes.
 bool eyeLashes = false;
 
+/// Food in the mouth (set by the eating scene): 0 = none, 1 = a full cheek.
+/// [chewBeat] is the jaw's turn: the closed mouth rolls round and the food
+/// moves from cheek to cheek.
+double chewing = 0, chewBeat = 0;
+
 /// Head turn of the face being drawn (-1 left .. 1 right); set by person(turn:).
 double faceTurn = 0;
 double _turnDx = 0;
@@ -326,6 +331,20 @@ void face(Cx c, double hx, double hy, double r, double mouth, double blink, Stri
   }
   final my = hy + r * 0.52, mw0 = r * 0.26;
   _lastMouth = mouth;
+  final chews = chewing > 0.02;
+  if (chews) {
+    // the full cheek, round and lit; it changes side now and then
+    final side = _sin(chewBeat * 0.27) >= 0 ? 1.0 : -1.0;
+    final puff = chewing * (0.72 + 0.28 * _sin(chewBeat));
+    final px = hx + side * r * 0.43, py = hy + r * 0.44;
+    glow(c, px + r * 0.03, py + r * 0.06, r * 0.29, nose * 0.72, 0.5 * puff);
+    glow(c, px + softLightX * r * 0.05, py - r * 0.04, r * 0.23, C3(math.min(1, nose.r * 1.5), math.min(1, nose.g * 1.5), math.min(1, nose.b * 1.45)), 0.75 * puff);
+    c.save();
+    c.translate(hx + r * 0.055 * _cos(chewBeat) * chewing + side * r * 0.03, my + r * 0.028 * _sin(chewBeat) * chewing);
+    c.rotate(0.13 * _cos(chewBeat) * chewing);
+    c.scale(1 - chewing * (0.3 + 0.08 * _sin(chewBeat)), 1 + 0.12 * _sin(chewBeat) * chewing);
+    c.translate(-hx, -my);
+  }
   if (mouth > 0.04) {
     // lip shape from the sound: round ("oo") narrows and rounds the mouth,
     // wide ("ee") stretches it and shows the teeth; open is the jaw drop.
@@ -413,6 +432,7 @@ void face(Cx c, double hx, double hy, double r, double mouth, double blink, Stri
     }
     c.stroke();
   }
+  if (chews) c.restore();
   flatForms = flatWas;
 }
 

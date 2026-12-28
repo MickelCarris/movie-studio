@@ -726,6 +726,10 @@ bool ridable(String prop) => RegExp(
     .hasMatch(prop);
 
 /// A [what we see] line as a shot, plus its sound effects.
+/// When the teeth close in the eating shot, and how long it is.
+const eatBites = [1.15, 3.15];
+const eatLength = 4.8;
+
 Shot _seeShot(String id, String text, String place, bool night, CastBook cast, List<String> present,
     List<Map<String, Object>> sound, [Set<String> props = const {}, List<String> folk = const []]) {
   final named = <String>[
@@ -801,10 +805,13 @@ Shot _seeShot(String id, String text, String place, bool night, CastBook cast, L
   }
 
   if (person.isNotEmpty && RegExp(r'\b(bites?|biting|eats?|eating|munch(es|ing)?|chews?|chewing|tastes?|takes? a bite)\b', caseSensitive: false).hasMatch(text)) {
-    for (final b in const [0.95, 2.35]) {
-      at(b, 'crunch', 0.6);
+    for (final b in eatBites) {
+      at(b, 'crunch', 0.7);
+      for (var k = 0; k < 4; k++) {
+        at(b + 0.42 + k * 0.28, 'crunch', 0.16); // chewing
+      }
     }
-    return Shot(id, 'eat', dur: 3.6, ex: {'place': place, 'who': inOrder.take(2).toList(), 'thing': food()});
+    return Shot(id, 'eat', dur: eatLength, ex: {'place': place, 'who': inOrder.take(2).toList(), 'thing': food()});
   }
   // one drags another along: "pulling Murugan by the towel"
   final drag = RegExp("\\b(?:pull(?:s|ing)?|drag(?:s|ging)?|tug(?:s|ging)?)\\s+(${_names(cast)})\\b(?:[^,.;]*?\\bby\\s+(?:the|his|her|its|one)\\s+([a-z]+))?", caseSensitive: false).firstMatch(text);

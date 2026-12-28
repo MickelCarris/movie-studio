@@ -212,62 +212,132 @@ bool paint6(ui.Canvas cv, Planned s, double t, PlaceImages pl, CastBook? cast) {
       return true;
     case 'eat':
       final thing = (ex['thing'] as String?) ?? 'murukku';
-      final n = who.length, z = (shop ? 1.72 : n > 1 ? 2.35 : 2.7) + 0.12 * p;
-      final tall = [for (final w in who) _h(w.look)].fold(150.0, math.max) * k, cy = math.min(gy - tall * 0.66, 719 - 360 / z);
+      final n = who.length, z = (shop ? 1.72 : n > 1 ? 2.6 : 3.5) + 0.14 * p;
+      final tall = [for (final w in who) _h(w.look)].fold(150.0, math.max) * k, cy = math.min(gy - tall * (n > 1 ? 0.66 : 0.63), 719 - 360 / z);
       drawPlace(cv, pl.get(place, false), z, mid, cy);
       final c = Cx(cv, _v(z, mid, cy));
+      // the two bites, closer together when the shot is short
+      final pace = math.min(1.0, s.d / 4.8), at = [1.15 * pace, 3.15 * pace];
+      double go(double a, double b, double v) => ease(((v - a) / (b - a)).clamp(0.0, 1.0));
       for (var i = 0; i < n; i++) {
         final ch = who[i], lk = ch.look, h = _h(lk) * k, u = h / 100, x = mid + (i - (n - 1) / 2) * 150.0 * k;
-        final dirn = n == 1 ? 0.25 : i == 0 ? 1.0 : -1.0, tt = t - i * 0.35;
-        // up to the mouth, a bite, away; then again
-        const at = [0.95, 2.35];
-        var near = 0.0, bites = 0;
+        final face = n == 1 ? 0.35 : i == 0 ? 0.8 : -0.8, tt = t - i * 0.3;
+        var up = 0.0, open = 0.0, tug = 0.0, dip = 0.0, chew = 0.0, since = 99.0;
+        var bites = 0;
         for (final b in at) {
-          near = math.max(near, 1 - ((tt - b).abs() / 0.5).clamp(0.0, 1.0));
-          if (tt > b) bites++;
+          up = math.max(up, go(b - 0.62, b - 0.14, tt) * (1 - go(b + 0.2, b + 0.72, tt)));
+          // the mouth opens as the food arrives, waits, then shuts on it
+          open = math.max(open, go(b - 0.34, b - 0.1, tt) * (1 - go(b - 0.05, b + 0.06, tt)));
+          dip = math.max(dip, go(b - 0.32, b, tt) * (1 - go(b + 0.12, b + 0.34, tt)));
+          tug = math.max(tug, go(b + 0.04, b + 0.15, tt) * (1 - go(b + 0.2, b + 0.5, tt)));
+          if (tt > b + 0.1) {
+            bites++;
+            since = tt - b;
+          }
         }
-        near = ease(near);
-        final biting = at.any((b) => tt > b - 0.22 && tt < b);
-        final chewing = bites > 0 && !biting ? 0.12 + 0.2 * math.sin(tt * 13).abs() : 0.0;
+        if (bites > 0) chew = go(0.16, 0.36, since) * (1 - go(1.35, 1.7, since)) * (1 - open);
+        final swallow = go(1.5, 1.62, since) * (1 - go(1.66, 1.85, since));
+        final savour = bites > 0 ? go(0.3, 0.6, since) * (1 - go(1.0, 1.25, since)) : 0.0;
+        // the whole body goes with it: down to the bite, back with the tug, a nod for each chew
+        final side = face < 0 ? -1.0 : 1.0;
+        final lean = side * (0.045 * dip - 0.05 * tug) + 0.012 * chew * math.sin(tt * 11);
+        final bob = (1.3 * dip - 0.8 * tug + 0.35 * chew * math.sin(tt * 22) + 0.5 * swallow) * u;
+        c.save();
+        c.translate(x, gy);
+        c.rotate(lean);
+        c.translate(-x, -gy + bob);
+        chewing = chew;
+        chewBeat = tt * 11;
+        // eyes: on the food as it comes, half shut while it tastes good
+        final watch = math.max(up * (1 - tug), 1 - go(0.0, 0.5, tt));
         person(c, lk.body, x, gy, h,
-            charLook: lk, t: t, blink: blinkAt(t, i + 1), stick: false,
-            mouth: biting ? 0.85 : chewing, expr: bites > 0 ? 'smile' : ch.expr,
-            turn: 0.7 * dirn, look: (0.5 * dirn, 0.15 * near), arm: const {1: double.nan, -1: 0.15});
+            charLook: lk, t: t, stick: false,
+            blink: savour > 0.75 ? 1 : math.max(blinkAt(t, i + 1), 0.34 * chew),
+            mouth: open > 0.05 ? 0.12 + 0.8 * open : 0,
+            expr: ch.expr == 'angry' || ch.expr == 'worried' ? ch.expr : 'smile',
+            turn: face, look: (0.55 * side * watch, 0.75 * watch * (1 - 0.6 * up)), arm: const {1: double.nan, -1: 0.15});
+        chewing = 0;
         final (sx, sy) = shoulderPos[1] ?? (x + 11 * u, gy - 60 * u);
-        final mx = x + (3 + 2.5 * dirn) * u, my = gy - 70 * u; // just in front of the mouth
-        final hx = sx + 7 * u + (mx + 3 * u - sx - 7 * u) * near, hy = sy + 15 * u + (my + 3 * u - sy - 15 * u) * near;
-        final size = h * 0.42;
-        void food() {
-          cv.save();
-          cv.transform(c.ctm.m4());
-          final o = ui.Offset(hx - 2 * u, hy - 3.4 * u);
-          cv.saveLayer(ui.Rect.fromCircle(center: o, radius: size), ui.Paint());
-          final inner = Cx(cv);
-          handedThing(inner, thing, o.dx, o.dy, size, 0);
-          for (var b = 0; b < bites; b++) {
-            // what the teeth took: three small round bites side by side
-            for (var q = -1; q <= 1; q++) {
-              cv.drawCircle(o + ui.Offset(-size * (0.17 - b * 0.12) + q.abs() * size * 0.012, -size * 0.06 + q * size * 0.06), size * 0.068, ui.Paint()..blendMode = ui.BlendMode.clear);
+        final hr = 14 * u * (lk.body == 'bala' ? 1.06 : 1.0);
+        final mouthX = x + face * hr * 0.2, mouthY = gy - 77 * u + math.sin(t * 2.2) * 0.6 * u + hr * 0.52;
+        final size = h * 0.42, rad = size * 0.16;
+        // each bite goes deeper, so the hand comes further in
+        final edge = rad * (0.78 - 0.5 * math.min(bites, 1));
+        final fx0 = sx + 1.5 * u, fy0 = sy + 13.5 * u + 0.5 * math.sin(t * 2.2) * u;
+        final fx1 = mouthX + edge + 2.4 * u * tug, fy1 = mouthY + 0.6 * u + 2.2 * u * tug;
+        // up in a curve: out from the chest, then in to the mouth
+        final fx = fx0 + (fx1 - fx0) * up + 3.5 * u * math.sin(up * math.pi), fy = fy0 + (fy1 - fy0) * up;
+        final hx = fx + rad * 0.72, hy = fy + rad * 0.98;
+        final biped = lk.creature == null || lk.creature!.plan == 'biped';
+        // the hand is behind the food, the thumb in front of it
+        if (biped) bentArm(c, lk, 1, (sx + (7.5 + 1.5 * up) * u, sy + (15 - 1.5 * up) * u), (hx, hy), u);
+        cv.save();
+        cv.transform(c.ctm.m4());
+        final o = ui.Offset(fx, fy);
+        cv.drawCircle(o + ui.Offset(0.8 * u, 1.3 * u), rad * 0.95, ui.Paint()
+          ..color = ui.Color.fromRGBO(40, 14, 8, 0.28 * (0.4 + 0.6 * up))
+          ..maskFilter = ui.MaskFilter.blur(ui.BlurStyle.normal, 1.6 * u));
+        cv.saveLayer(ui.Rect.fromCircle(center: o, radius: size), ui.Paint());
+        handedThing(Cx(cv), thing, fx, fy + 4, size, 0);
+        final bite = ui.Paint()..blendMode = ui.BlendMode.clear;
+        for (var b = 0; b < bites; b++) {
+          // a round mouthful with the marks of the teeth along it
+          final bx = fx - rad * (1.12 - b * 0.55), br = rad * (0.62 + b * 0.12);
+          cv.drawCircle(ui.Offset(bx, fy), br, bite);
+          for (var q = -3; q <= 3; q++) {
+            final a = q * 0.34;
+            cv.drawCircle(ui.Offset(bx + math.cos(a) * br, fy + math.sin(a) * br), rad * 0.115, bite);
+          }
+        }
+        cv.restore();
+        cv.restore();
+        if (biped) {
+          final sk = inAir(lk.skin);
+          taper(c, hx + 0.4 * u, hy - 0.4 * u, fx + rad * 0.34, fy + rad * 0.5, 2.3 * u, 1.7 * u, sk);
+          ell(c, fx + rad * 0.36, fy + rad * 0.52, 0.5 * u, 0.42 * u);
+          c.setRgba(1, 0.86, 0.78, 0.6);
+          c.fill();
+        }
+        // the upper teeth and lip come down over the food
+        final hold = math.max(0.0, dip - open) * (1 - go(0.3, 0.8, tug));
+        if (hold > 0.05 && biped) {
+          c.setRgba(0.93, 0.89, 0.8, hold);
+          for (var q = 0; q < 4; q++) {
+            ell(c, mouthX + (0.5 + (q - 1.5) * 0.9) * u, mouthY - 0.4 * u, 0.48 * u, 0.62 * u);
+            c.fill();
+          }
+          c.setLineWidth(1.15 * u);
+          c.setLineCap(ui.StrokeCap.round);
+          c.setRgba(0.6, 0.27, 0.22, hold);
+          c.moveTo(mouthX - 3.4 * u, mouthY - 0.5 * u);
+          c.curveTo(mouthX - 1.6 * u, mouthY - 1.7 * u, mouthX + 1.6 * u, mouthY - 1.7 * u, mouthX + 3.4 * u, mouthY - 0.5 * u);
+          c.stroke();
+        }
+        // crumbs: they jump out with the crack, fall and tumble; two stay on the chin
+        for (final b in at) {
+          final q = tt - b - 0.05;
+          if (q > 0 && q < 0.95) {
+            for (var r = 0; r < 12; r++) {
+              final a = math.sin(r * 12.9) * 43758.5, v = a - a.floorToDouble(), w = math.sin(r * 4.7) * 0.5 + 0.5;
+              final px = mouthX + 2 * u + (v - 0.4) * 17 * u * q, py = mouthY + 1.5 * u + (-9 * w * q + 42 * q * q) * u;
+              rgb(c, r.isEven ? const C3(0.9, 0.64, 0.28) : const C3(0.66, 0.38, 0.12), 1 - go(0.7, 0.95, q));
+              c.save();
+              c.translate(px, py);
+              c.rotate(q * 9 + r);
+              ell(c, 0, 0, (0.28 + 0.4 * v) * u, (0.2 + 0.24 * w) * u);
+              c.fill();
+              c.restore();
             }
           }
-          cv.restore();
-          cv.restore();
         }
-
-        food();
-        if (lk.creature == null || lk.creature!.plan == 'biped') {
-          bentArm(c, lk, 1, (sx + (9 - 1 * near) * u, sy + (12 - 1 * near) * u), (hx, hy), u);
-        }
-        // crumbs
-        for (final b in at) {
-          final q = tt - b;
-          if (q < 0 || q > 0.8) continue;
-          for (var r = 0; r < 7; r++) {
-            rgb(c, const C3(0.86, 0.62, 0.3), 1 - q / 0.8);
-            ell(c, mx + (r - 3) * 1.4 * u + math.sin(r * 9.0) * q * 9, my + (2 + q * 26 + r % 3 * 2) * u * 0.8, 0.55 * u, 0.45 * u);
+        if (bites > 0) {
+          for (final (dx, dy) in const [(2.6, 2.4), (-1.9, 2.9)]) {
+            rgb(c, const C3(0.9, 0.64, 0.28));
+            ell(c, mouthX + dx * u, mouthY + dy * u, 0.36 * u, 0.28 * u);
             c.fill();
           }
         }
+        c.restore();
       }
       if (shop) shopCounter(c);
       return true;
