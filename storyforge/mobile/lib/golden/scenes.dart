@@ -10,6 +10,7 @@ import 'cx.dart';
 import 'episode.dart' show mouthShapes;
 import 'places4.dart' show shopCounter, softShadow;
 import 'real.dart';
+import 'rich_places.dart' show villageWall;
 import 'props.dart';
 import 'pyrandom.dart';
 import 'scenes_more.dart';
@@ -238,21 +239,16 @@ void _paintScene(ui.Canvas cv, Planned s, double t, PlaceImages pl, [CastBook? c
       final ch = cast?.byName(sp);
       if (sp == 'Kaakai' || ch?.kind == 'crow') {
         if (s.flag('wall')) {
-          rgb(c, const C3(0.45, 0.42, 0.4));
-          c.rectangle(0, 630, 1280, 90);
-          c.fill();
-          rgb(c, const C3(0.35, 0.32, 0.3));
-          c.setLineWidth(3);
-          for (var xx = 0; xx < 1280; xx += 110) {
-            c.moveTo(xx.toDouble(), 630);
-            c.lineTo(xx.toDouble(), 720);
-            c.stroke();
-          }
-          c.moveTo(0, 675);
-          c.lineTo(1280, 675);
-          c.stroke();
+          c.save();
+          c.translate(0, 642);
+          c.scale(2.4, 2.4);
+          villageWall(c, -10, 0, 560, 45);
+          c.restore();
         } else if (bg == 'bedroom' || bg == 'kitchen' || bg == 'kitchen_day') {
-          rgb(c, const C3(0.35, 0.24, 0.15));
+          c.setSource(LinearGradient(0, 620, 0, 720)
+            ..stopRgb(0, 0.62, 0.43, 0.27)
+            ..stopRgb(0.1, 0.42, 0.28, 0.17)
+            ..stopRgb(1, 0.2, 0.12, 0.07));
           c.rectangle(0, 620, 1280, 100);
           c.fill();
         } else {
@@ -260,7 +256,9 @@ void _paintScene(ui.Canvas cv, Planned s, double t, PlaceImages pl, [CastBook? c
           rgb(c, const C3(0.25, 0.15, 0.08));
           c.moveTo(0, 640);
           c.curveTo(400, 610, 800, 630, 1280, 600);
+          softDepth++;
           c.stroke();
+          softDepth--;
         }
         // feet grip the wall/branch top (feet reach 11% of the size below the body point)
         final perchY = s.flag('wall') ? 630.0 : (bg == 'bedroom' || bg == 'kitchen' || bg == 'kitchen_day') ? 620.0 : 622.0;
@@ -807,16 +805,7 @@ void _paintScene(ui.Canvas cv, Planned s, double t, PlaceImages pl, [CastBook? c
     case 'crow_wall':
       drawPlace(cv, pl.get('square', false), 1.15, 640, 420);
       final c = Cx(cv, _view(1.15, 640, 420));
-      rgb(c, const C3(0.55, 0.5, 0.46));
-      c.rectangle(300, 500, 700, 70);
-      c.fill();
-      rgb(c, const C3(0.42, 0.38, 0.35));
-      c.setLineWidth(3);
-      for (var xx = 300; xx < 1000; xx += 70) {
-        c.moveTo(xx.toDouble(), 500);
-        c.lineTo(xx.toDouble(), 570);
-        c.stroke();
-      }
+      villageWall(c, 300, 500, 700, 70);
       final q = ease(p / 0.55);
       final x = 1150 - 450 * q, y = 100 + 400 * q - 50 * math.sin(q * pi);
       crow(c, x, y - 2, 170, t, flap: q < 1 ? math.sin(t * 22) * 0.8 : 0, look: -1, blink: blinkAt(t, 3));

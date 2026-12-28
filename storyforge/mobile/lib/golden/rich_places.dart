@@ -1412,3 +1412,51 @@ void _treeDoor(ui.Canvas cv, _Hour h, {required bool night}) {
   if (night) _shine(cv, 640, 470, 460, const C3(1, 0.74, 0.3), 0.16);
   _finish(cv, h, edge: 0.45);
 }
+
+/// A low village wall: old bricks showing through lime plaster, a rounded cap,
+/// moss at the foot and its shadow on the ground.
+void villageWall(Cx c, double x, double y, double w, double h) {
+  double rnd(int a, int b) {
+    final v = math.sin(a * 91.7 + b * 47.3) * 43758.5453;
+    return v - v.floorToDouble();
+  }
+
+  final cv = c.cv;
+  cv.save();
+  cv.transform(c.ctm.m4());
+  cv.drawRect(_r(x - 6, y + h - 6, w + 26, 20), _fill(const C3(0.12, 0.05, 0.04), 0.5, 8));
+  cv.save();
+  cv.clipRect(_r(x, y, w, h));
+  cv.drawRect(_r(x, y, w, h), _fill(const C3(0.4, 0.3, 0.25)));
+  const bw = 34.0, bh = 13.0;
+  for (var j = 0; j * bh < h; j++) {
+    for (var i = -1; i * bw < w; i++) {
+      final f = 0.8 + 0.35 * rnd(i, j), bx = x + i * bw + (j.isOdd ? bw / 2 : 0), by = y + j * bh;
+      final q = _r(bx + 1.2, by + 1.2, bw - 2.4, bh - 2.4);
+      cv.drawRRect(ui.RRect.fromRectAndRadius(q, const ui.Radius.circular(2)), _down(q, [C3(0.72 * f, 0.37 * f, 0.26 * f), C3(0.5 * f, 0.24 * f, 0.17 * f)]));
+      cv.drawLine(ui.Offset(bx + 3, by + 2), ui.Offset(bx + bw - 5, by + 2), _pen(const C3(1, 0.8, 0.62), 0.9, 0.3));
+    }
+  }
+  // plaster that is still there
+  for (var i = 0; i < 11; i++) {
+    final px = x + w * rnd(i, 40), py = y + h * (0.15 + 0.6 * rnd(i, 41)), pw = 50 + 80 * rnd(i, 42), ph = 16 + 26 * rnd(i, 43);
+    final p = ui.Path();
+    for (var k = 0; k <= 16; k++) {
+      final a = k * math.pi / 8, q = 0.8 + 0.3 * rnd(i * 20 + (k % 16), 44);
+      final o = ui.Offset(px + math.cos(a) * pw / 2 * q, py + math.sin(a) * ph / 2 * q);
+      k == 0 ? p.moveTo(o.dx, o.dy) : p.lineTo(o.dx, o.dy);
+    }
+    cv.drawPath(p.shift(const ui.Offset(1.5, 2)), _fill(const C3(0.18, 0.08, 0.06), 0.45, 1.2));
+    cv.drawPath(p, _fill(C3(0.86 - 0.08 * rnd(i, 45), 0.76, 0.62)));
+  }
+  for (var i = 0; i < 60; i++) {
+    cv.drawCircle(ui.Offset(x + w * rnd(i, 50), y + h - 9 * rnd(i, 51)), 1.5 + 4 * rnd(i, 52), _fill(const C3(0.3, 0.4, 0.16), 0.4, 1.5));
+  }
+  final all = _r(x, y, w, h);
+  cv.drawRect(all, ui.Paint()..shader = ui.Gradient.linear(all.topCenter, all.bottomCenter, [_c(const C3(1, 0.9, 0.7), 0.16), _c(const C3(0, 0, 0), 0), _c(const C3(0.1, 0.03, 0.03), 0.45)], [0, 0.3, 1]));
+  cv.restore();
+  final cap = _r(x - 7, y - 5, w + 14, 14);
+  cv.drawRRect(ui.RRect.fromRectAndRadius(cap.shift(const ui.Offset(0, 5)), const ui.Radius.circular(6)), _fill(const C3(0.1, 0.04, 0.03), 0.5, 3));
+  cv.drawRRect(ui.RRect.fromRectAndRadius(cap, const ui.Radius.circular(6)), _down(cap, const [C3(0.98, 0.88, 0.7), C3(0.8, 0.66, 0.52), C3(0.5, 0.38, 0.3)], const [0, 0.45, 1]));
+  cv.restore();
+}

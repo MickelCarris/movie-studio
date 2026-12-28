@@ -159,11 +159,15 @@ void _eye(Cx c, double x, double y, double r, double blink, Look look, double wi
   c.fill();
   c.restore();
   // outline: heavier upper lid, lighter lower lid
-  c.setLineWidth(r * 0.12);
-  rgb(c, const C3(0.1, 0.06, 0.05));
+  c.setLineWidth(r * (softOn ? 0.07 : 0.12));
+  rgb(c, softOn ? const C3(0.3, 0.13, 0.09) : const C3(0.1, 0.06, 0.05));
   ell(c, x, y, r, ry);
   c.stroke();
-  c.setLineWidth(r * 0.24);
+  c.setLineWidth(r * (softOn ? 0.17 : 0.24));
+  if (softOn) {
+    rgb(c, const C3(0.09, 0.05, 0.045));
+    c.setLineCap(ui.StrokeCap.round);
+  }
   c.moveTo(x - r * 1.02, y + ry * 0.05);
   c.curveTo(x - r * 0.6, y - ry * 1.15, x + r * 0.6, y - ry * 1.15, x + r * 1.02, y + ry * 0.05);
   c.stroke();
@@ -190,6 +194,8 @@ void face(Cx c, double hx, double hy, double r, double mouth, double blink, Stri
     double t, Look look, [C3 nose = skinD, double eyeScale = 1, double eyeFlat = 1, double browW = 1]) {
   // head turned towards the person being spoken to (2D three-quarter turn):
   // features slide that way, the far eye gets narrower and closer to the nose
+  final flatWas = flatForms;
+  flatForms = true;
   final turn = faceTurn.clamp(-1.0, 1.0);
   hx = hx + turn * r * 0.2;
   _turnDx = turn * r * 0.2;
@@ -199,6 +205,23 @@ void face(Cx c, double hx, double hy, double r, double mouth, double blink, Stri
   double sepOf(int s) => sep * (1 - 0.28 * math.max(0, turn * s));
   double erOf(int s) => er * (1 - 0.25 * math.max(0, turn * s));
   final wide = (const {'surprised': 1.25, 'dazed': 0.8, 'angry': 0.9, 'blank': 0.72, 'smug': 0.6, 'confused': 1.05}[expr] ?? 1.0) * eyeFlat;
+  if (softOn) {
+    // the face has depth: eye sockets, a warm bloom on the cheeks, light on the forehead
+    for (final s in const [-1, 1]) {
+      c.save();
+      c.translate(hx + s * sepOf(s), ey);
+      c.scale(1, 0.92);
+      glow(c, 0, 0, er * 2.0, nose * 0.62, 0.55);
+      c.restore();
+      c.save();
+      c.translate(hx + s * r * 0.55, hy + r * 0.33);
+      c.scale(1, 0.72);
+      glow(c, 0, 0, r * 0.32, const C3(0.86, 0.3, 0.22), 0.34);
+      c.restore();
+    }
+    glow(c, hx + softLightX * r * 0.28, hy - r * 0.34, r * 0.5, const C3(1, 0.86, 0.68), 0.2);
+    glow(c, hx, hy + r * 0.8, r * 0.3, const C3(1, 0.86, 0.68), 0.12);
+  }
   _lashSide = -1;
   _eye(c, hx - sepOf(-1), ey, erOf(-1), blink, look, wide);
   _lashSide = 1;
@@ -236,6 +259,51 @@ void face(Cx c, double hx, double hy, double r, double mouth, double blink, Stri
         bx + er * 0.9, by - lift - tilt * er * 1.2);
     c.stroke();
   }
+  if (softOn) {
+    // fine hairs along each brow, and a rounded nose with nostrils
+    if (r > 40) {
+      c.setLineWidth(r * 0.02);
+      for (final s in const [-1, 1]) {
+        final bx = hx + s * sepOf(s), by = ey - er * 1.75;
+        final tilt = (expr == 'confused' ? (s < 0 ? -0.4 : 0.3) : (const {'angry': 0.35, 'worried': -0.35, 'surprised': -0.1}[expr] ?? 0)) * s;
+        final lift = expr == 'surprised' ? er * 0.4 : expr == 'smug' ? (s > 0 ? er * 0.55 : -er * 0.15) : expr == 'confused' ? (s < 0 ? er * 0.75 : -er * 0.2) : 0.0;
+        for (var k = 0; k < 13; k++) {
+          final v = k / 12, q = 1 - v;
+          final px = bx - er * 0.9 + er * 1.8 * v, py = by - lift + tilt * er * 1.2 * (1 - 2 * v) - er * 1.2 * v * q;
+          c.setRgba(0.07, 0.04, 0.03, 0.8);
+          c.moveTo(px - s * r * 0.02, py + r * 0.02);
+          c.lineTo(px + s * r * 0.05, py - r * 0.022);
+          c.stroke();
+        }
+      }
+    }
+    c.save();
+    c.translate(hx, hy + r * 0.22);
+    C3 up(double f) => C3(math.min(1, nose.r * f), math.min(1, nose.g * f * 1.04), math.min(1, nose.b * f * 1.04));
+    glow(c, r * 0.05 * -softLightX.sign, r * 0.07, r * 0.21, nose * 0.62, 0.7); // its shadow
+    for (final s in const [-1, 1]) {
+      // the wings of the nose
+      c.setSource(RadialGradient(s * r * 0.085, r * 0.05, 0, s * r * 0.09, r * 0.055, r * 0.07)
+        ..stopRgba(0, up(1.2).r, up(1.2).g, up(1.2).b, 0.95)
+        ..stopRgba(1, up(0.86).r, up(0.86).g, up(0.86).b, 0));
+      ell(c, s * r * 0.09, r * 0.055, r * 0.07, r * 0.058);
+      c.fill();
+    }
+    final hot = up(1.42), low = up(0.95);
+    c.setSource(RadialGradient(softLightX * r * 0.04, -r * 0.03, 0, 0, r * 0.01, r * 0.115)
+      ..stopRgba(0, hot.r, hot.g, hot.b, 1)
+      ..stopRgba(0.6, up(1.18).r, up(1.18).g, up(1.18).b, 0.95)
+      ..stopRgba(1, low.r, low.g, low.b, 0));
+    ell(c, 0, r * 0.01, r * 0.115, r * 0.1);
+    c.fill();
+    glow(c, softLightX * r * 0.05, -r * 0.035, r * 0.04, const C3(1, 0.96, 0.9), 0.55);
+    for (final s in const [-1, 1]) {
+      rgb(c, nose * 0.4, 0.75);
+      ell(c, s * r * 0.055, r * 0.092, r * 0.026, r * 0.014);
+      c.fill();
+    }
+    c.restore();
+  } else {
   // nose: soft shadow on the side away from the light, lit tip
   glow(c, hx + r * 0.09, hy + r * 0.2, r * 0.13, nose * 0.85, 0.5);
   c.setLineWidth(r * 0.025);
@@ -255,6 +323,7 @@ void face(Cx c, double hx, double hy, double r, double mouth, double blink, Stri
   c.fill();
   ell(c, hx + r * 0.55, hy + r * 0.32, r * 0.15, r * 0.09);
   c.fill();
+  }
   final my = hy + r * 0.52, mw0 = r * 0.26;
   _lastMouth = mouth;
   if (mouth > 0.04) {
@@ -304,12 +373,28 @@ void face(Cx c, double hx, double hy, double r, double mouth, double blink, Stri
     c.stroke();
   } else {
     final mw = mw0;
-    if (eyeLashes) {
+    if (softOn) {
+      // two soft lips, not just a line
+      final up = const {'worried', 'angry', 'dazed', 'blank', 'confused'}.contains(expr);
+      c.setSource(LinearGradient(hx, my - r * 0.04, hx, my + r * 0.13)
+        ..stopRgba(0, 0.5, 0.2, 0.17, 0.85)
+        ..stopRgba(0.45, 0.74, 0.36, 0.31, 0.9)
+        ..stopRgba(1, 0.6, 0.28, 0.23, 0.75));
+      final b = up ? 0.0 : r * 0.055;
+      c.moveTo(hx - mw * 0.86, my + r * 0.01);
+      c.curveTo(hx - mw * 0.4, my + b - r * 0.035, hx - mw * 0.15, my + b - r * 0.05, hx, my + b - r * 0.028);
+      c.curveTo(hx + mw * 0.15, my + b - r * 0.05, hx + mw * 0.4, my + b - r * 0.035, hx + mw * 0.86, my + r * 0.01);
+      c.curveTo(hx + mw * 0.45, my + b + r * 0.085, hx - mw * 0.45, my + b + r * 0.085, hx - mw * 0.86, my + r * 0.01);
+      c.closePath();
+      c.fill();
+      glow(c, hx - r * 0.03, my + b + r * 0.035, r * 0.06, const C3(1, 0.85, 0.8), 0.4);
+      glow(c, hx, my + b + r * 0.13, r * 0.13, const C3(0.3, 0.1, 0.06), 0.28);
+    } else if (eyeLashes) {
       c.setRgba(0.72, 0.32, 0.3, 0.55);
       ell(c, hx, my + r * 0.075, mw * 0.55, r * 0.045);
       c.fill();
     }
-    c.setLineWidth(r * 0.05);
+    c.setLineWidth(r * (softOn ? 0.028 : 0.05));
     rgb(c, const C3(0.3, 0.1, 0.08));
     if (expr == 'confused') {
       // small wobbly mouth pushed to one side
@@ -328,6 +413,7 @@ void face(Cx c, double hx, double hy, double r, double mouth, double blink, Stri
     }
     c.stroke();
   }
+  flatForms = flatWas;
 }
 
 
@@ -335,6 +421,50 @@ void face(Cx c, double hx, double hy, double r, double mouth, double blink, Stri
 void hairSheen(Cx c, double hx, double hy, double r, C3 hairC, {double partY = -0.72}) {
   // strands run along the head, parallel to the hairline, from each temple to the parting
   final light = hairC.r + hairC.g + hairC.b > 1.8;
+  if (softOn) {
+    final base = partY > -0.94 ? 0.52 : 0.74; // where the hairline meets the parting
+    // many fine strands from the parting down to each temple
+    final n = r > 60 ? 34 : r > 24 ? 14 : 5;
+    c.setLineWidth(r * (n > 20 ? 0.011 : 0.022));
+    for (final s in const [-1.0, 1.0]) {
+      for (var k = 0; k < n; k++) {
+        final v = k / (n - 1), w = _sin(k * 12.9 + s) * 0.5 + 0.5; // v: hairline .. crown
+        final tone = light ? 0.55 + 0.45 * w : 0.02 + 0.3 * w * w;
+        c.setRgba(tone, tone * (light ? 1 : 0.86), tone * (light ? 0.98 : 0.8), light ? 0.5 : 0.62);
+        final y0 = hy - r * (base + (1.1 - base) * v), x1 = hx + s * r * (1.01 + 0.03 * v);
+        c.moveTo(hx + s * r * 0.01, y0);
+        c.curveTo(hx + s * r * (0.3 + 0.25 * v), y0 - r * 0.03, hx + s * r * (0.82 + 0.22 * v), hy - r * (base - 0.19 + (1.06 - base) * v), x1, hy + r * (0.04 - 0.1 * v));
+        c.stroke();
+      }
+    }
+    // the shine: a soft band that follows the head
+    void band(double a, double w, double sigma, double x0, double x1) {
+      c.cv.save();
+      c.cv.transform(c.ctm.m4());
+      c.cv.drawPath(
+          ui.Path()
+            ..moveTo(hx + r * x0, hy - r * 0.52)
+            ..cubicTo(hx + r * x0 * 0.72, hy - r * 0.93, hx + r * (x0 + x1) * 0.4, hy - r * 1.0, hx + r * x1, hy - r * 0.9),
+          ui.Paint()
+            ..style = ui.PaintingStyle.stroke
+            ..strokeCap = ui.StrokeCap.round
+            ..strokeWidth = r * w
+            ..color = ui.Color.fromRGBO(255, 238, 220, a)
+            ..maskFilter = ui.MaskFilter.blur(ui.BlurStyle.normal, r * sigma));
+      c.cv.restore();
+    }
+
+    final lit = softLightX < 0 ? 1.0 : -1.0;
+    band(light ? 0.5 : 0.26, 0.16, 0.06, -0.82 * lit, -0.02 * lit);
+    band(light ? 0.3 : 0.12, 0.1, 0.05, 0.8 * lit, 0.2 * lit);
+    // the parting
+    c.setLineWidth(r * 0.016);
+    c.setRgba(0.45, 0.28, 0.2, light ? 0.5 : 0.7);
+    c.moveTo(hx, hy - r * (base - 0.01));
+    c.lineTo(hx, hy - r * 1.02);
+    c.stroke();
+    return;
+  }
   c.setLineWidth(r * 0.02);
   for (var k = 1; k < 7; k++) {
     final dy = -k * r * 0.075, sx = 1 - k * 0.035;
@@ -373,7 +503,35 @@ void taper(Cx c, double x0, double y0, double x1, double y1, double w0, double w
   final dx = x1 - x0, dy = y1 - y0;
   final L = math.sqrt(dx * dx + dy * dy) + 1e-6;
   final nx = -dy / L, ny = dx / L;
-  rgb(c, k);
+  final flatWas = flatForms;
+  if (softLook) {
+    if (identical(k, ink)) {
+      // the line round a limb: thin and warm (only its size changes)
+      final cut = math.min(w0, w1) * 0.05;
+      w0 -= cut;
+      w1 -= cut;
+      rgb(c, const C3(0.36, 0.19, 0.13));
+    } else {
+      // a round limb: light falls across it, whichever way it points
+      final m = c.ctm;
+      final gx = m.a * nx + m.c * ny, gy = m.b * nx + m.d * ny, gl = math.sqrt(gx * gx + gy * gy) + 1e-6;
+      final d = (gx * softLightX + gy * softLightY) / gl; // +1: the +n side faces the light
+      final w = math.max(w0, w1) / 2, mx = (x0 + x1) / 2, my = (y0 + y1) / 2;
+      final hi = 0.5 - 0.27 * d;
+      C3 q(double f, double red) => C3(k.r * f + red, k.g * f, k.b * f);
+      final bright = q(1.14, 0.02), low = q(0.55, 0.05), mid = q(0.95, 0);
+      final e0 = 0.5 - 0.5 * d, e1 = 0.5 + 0.5 * d; // how dark each edge is
+      C3 edge(double f) => C3(mid.r + (low.r - mid.r) * (0.35 + 0.65 * f), mid.g + (low.g - mid.g) * (0.35 + 0.65 * f), mid.b + (low.b - mid.b) * (0.35 + 0.65 * f));
+      final a = edge(e0), b = edge(e1);
+      c.setSource(LinearGradient(mx + nx * w, my + ny * w, mx - nx * w, my - ny * w)
+        ..stopRgb(0, a.r, a.g, a.b)
+        ..stopRgb(hi.clamp(0.12, 0.88), bright.r, bright.g, bright.b)
+        ..stopRgb(1, b.r, b.g, b.b));
+    }
+    flatForms = true;
+  } else {
+    rgb(c, k);
+  }
   c.newPath();
   c.moveTo(x0 + nx * w0 / 2, y0 + ny * w0 / 2);
   c.lineTo(x1 + nx * w1 / 2, y1 + ny * w1 / 2);
@@ -385,6 +543,7 @@ void taper(Cx c, double x0, double y0, double x1, double y1, double w0, double w
   c.fill();
   c.arc(x1, y1, w1 / 2, 0, 2 * pi);
   c.fill();
+  flatForms = flatWas;
 }
 
 /// taper() with a sleeve outline (the `lw=` form in art.py draws no outline).
@@ -415,7 +574,9 @@ void hand(Cx c, double x, double y, double r, double ang, [C3 k = skin, double t
   const fl = [0.62, 0.74, 0.7, 0.52];
   void parts(C3 col, double out) {
     // palm
-    rgb(c, col);
+    rgb(c, softLook && identical(col, ink) ? const C3(0.36, 0.19, 0.13) : col);
+    final flatWas = flatForms;
+    if (identical(col, ink)) flatForms = true;
     c.moveTo(-r * 0.58 - out, -r * 0.55);
     c.curveTo(-r * 0.66 - out, -r * 0.05, -r * 0.62 - out, r * 0.32 + out, -r * 0.5, r * 0.42 + out);
     c.lineTo(r * 0.5, r * 0.42 + out);
@@ -423,6 +584,7 @@ void hand(Cx c, double x, double y, double r, double ang, [C3 k = skin, double t
     c.curveTo(r * 0.3, -r * 0.7 - out, -r * 0.3, -r * 0.7 - out, -r * 0.58 - out, -r * 0.55);
     c.closePath();
     c.fill();
+    flatForms = flatWas;
     for (var i = 0; i < 4; i++) {
       final x0 = fx[i] * r, y0 = r * 0.32, L = fl[i] * r * (1 - 0.45 * curl);
       final x1 = x0 * (1 + 0.12 * (1 - curl)), y1 = y0 + L;
@@ -482,6 +644,122 @@ void earSide(Cx c, double x, double y, double r, C3 k, C3 kd) {
   c.stroke();
 }
 
+
+/// A soft dark shape that only falls on what is already drawn of this figure.
+void castOn(Cx c, double x, double y, double rx, double ry, double a, double sigma) {
+  if (!softOn) return;
+  c.cv.save();
+  c.cv.transform(c.ctm.m4());
+  c.cv.drawOval(
+      ui.Rect.fromCenter(center: ui.Offset(x, y), width: rx * 2, height: ry * 2),
+      ui.Paint()
+        ..blendMode = ui.BlendMode.srcATop
+        ..color = ui.Color.fromRGBO(46, 12, 10, a)
+        ..maskFilter = ui.MaskFilter.blur(ui.BlurStyle.normal, sigma));
+  c.cv.restore();
+}
+
+/// The hair's shadow on the forehead: a blurred line along the hairline.
+void hairShadow(Cx c, double hx, double hy, double r, double top) {
+  if (!softOn) return;
+  c.save();
+  ell(c, hx, hy, r, r * 1.05);
+  c.clip();
+  c.cv.save();
+  c.cv.transform(c.ctm.m4());
+  c.cv.drawPath(
+      ui.Path()
+        ..moveTo(hx - r * 1.02, hy + r * 0.1)
+        ..cubicTo(hx - r * 0.8, hy - r * (top - 0.12), hx - r * 0.2, hy - r * top, hx, hy - r * top)
+        ..cubicTo(hx + r * 0.2, hy - r * top, hx + r * 0.8, hy - r * (top - 0.12), hx + r * 1.02, hy + r * 0.1),
+      ui.Paint()
+        ..style = ui.PaintingStyle.stroke
+        ..strokeWidth = r * 0.16
+        ..color = const ui.Color.fromRGBO(52, 16, 8, 0.5)
+        ..maskFilter = ui.MaskFilter.blur(ui.BlurStyle.normal, r * 0.06));
+  c.cv.restore();
+  c.restore();
+}
+
+/// Spectacles: a round metal rim, its shadow on the cheek and light on the glass.
+void _glasses(Cx c, double hx, double hy, double r, C3 k, double w, double ry) {
+  void rims() {
+    for (final s in const [-1, 1]) {
+      ell(c, hx + s * r * 0.42, hy + r * 0.02, r * 0.3, ry);
+      c.stroke();
+    }
+    c.moveTo(hx - r * 0.12, hy);
+    c.lineTo(hx + r * 0.12, hy);
+    c.stroke();
+  }
+
+  if (softOn) {
+    c.save();
+    c.translate(r * 0.03, r * 0.05);
+    c.setLineWidth(w);
+    c.setRgba(0.2, 0.06, 0.03, 0.28);
+    rims();
+    c.restore();
+    for (final s in const [-1, 1]) {
+      c.save();
+      ell(c, hx + s * r * 0.42, hy + r * 0.02, r * 0.3, ry);
+      c.clip();
+      for (final (dx, ww, a) in const [(-0.14, 0.09, 0.2), (0.0, 0.035, 0.14)]) {
+        c.setRgba(1, 1, 1, a);
+        c.moveTo(hx + s * r * 0.42 + r * (dx - ww + 0.14), hy - r * 0.32);
+        c.lineTo(hx + s * r * 0.42 + r * (dx + ww + 0.14), hy - r * 0.32);
+        c.lineTo(hx + s * r * 0.42 + r * (dx + ww - 0.16), hy + r * 0.34);
+        c.lineTo(hx + s * r * 0.42 + r * (dx - ww - 0.16), hy + r * 0.34);
+        c.closePath();
+        c.fill();
+      }
+      c.restore();
+    }
+  }
+  final flatWas = flatForms;
+  flatForms = true;
+  c.setLineWidth(w);
+  rgb(c, k);
+  rims();
+  if (softOn) {
+    c.setLineWidth(w * 0.3);
+    c.setRgba(1, 1, 1, 0.45);
+    for (final s in const [-1, 1]) {
+      c.arc(hx + s * r * 0.42, hy + r * 0.02, r * 0.3, pi * 1.05, pi * 1.6);
+      c.stroke();
+    }
+  }
+  flatForms = flatWas;
+}
+
+/// The crossing strands of a plait, drawn over its thick line.
+void _plait(Cx c, List<double> b, double w, C3 k) {
+  if (!softOn) return;
+  (double, double) at(double t) {
+    final q = 1 - t;
+    double f(int i) => q * q * q * b[i] + 3 * q * q * t * b[i + 2] + 3 * q * t * t * b[i + 4] + t * t * t * b[i + 6];
+    return (f(0), f(1));
+  }
+
+  const n = 11;
+  c.setLineCap(ui.StrokeCap.round);
+  for (var i = 0; i < n; i++) {
+    final (x0, y0) = at((i + 0.1) / n);
+    final (x1, y1) = at((i + 0.95) / n);
+    for (final s in const [-1.0, 1.0]) {
+      c.setLineWidth(w * 0.07);
+      c.setRgba(0.01, 0, 0, 0.75);
+      c.moveTo(x0 + s * w * 0.46, y0);
+      c.curveTo(x0 + s * w * 0.4, y0 + (y1 - y0) * 0.6, x1 + s * w * 0.15, y1, x1, y1);
+      c.stroke();
+      c.setLineWidth(w * 0.045);
+      c.setRgba(0.62, 0.52, 0.46, 0.3);
+      c.moveTo(x0 + s * w * 0.32, y0);
+      c.curveTo(x0 + s * w * 0.28, y0 + (y1 - y0) * 0.4, x1 + s * w * 0.1, y1 - (y1 - y0) * 0.25, x1, y1 - (y1 - y0) * 0.22);
+      c.stroke();
+    }
+  }
+}
 
 /// How a character looks. The four Episode 1 characters are presets, so they
 /// are drawn exactly as before; new characters pick a body and colours.
@@ -629,7 +907,15 @@ void _shadeLayer(Cx c, double x, double y, double h, double flip, void Function(
   }
   final r = ui.Rect.fromLTRB(x0, y0, x1, y1);
   c.cv.saveLayer(r.inflate(4), ui.Paint());
-  draw();
+  final lx = softLightX;
+  if (light != null && light.dx > 0) softLightX = lx.abs();
+  softDepth++;
+  try {
+    draw();
+  } finally {
+    softDepth--;
+    softLightX = lx;
+  }
   // side light (light comes from the left of the screen)
   c.cv.drawRect(
       r,
@@ -767,6 +1053,7 @@ void _personRaw(Cx c, String who, double x, double y, double h,
       c.curveTo(bx + s * r * 0.35, hy + r * 1.2, bx + s * r * 0.15 + sw, hy + r * 2.2,
           bx + s * r * 0.2 + sw, hy + r * 2.9);
       c.stroke();
+      _plait(c, [bx, hy, bx + s * r * 0.35, hy + r * 1.2, bx + s * r * 0.15 + sw, hy + r * 2.2, bx + s * r * 0.2 + sw, hy + r * 2.9], r * 0.36, lk.hair);
       rgb(c, lk.accent2);
       ell(c, bx + s * r * 0.2 + sw, hy + r * 2.95, r * 0.2, r * 0.13);
       c.fill();
@@ -794,10 +1081,16 @@ void _personRaw(Cx c, String who, double x, double y, double h,
   } else {
     for (final (s, phase) in const [(-1, 0.0), (1, pi)]) {
       final sw = _sin(ph + phase) * (walk != 0 ? 12 * u : 0);
+      if (softLook) {
+        // the line round the whole leg first, so the knee has no seam
+        taper(c, x + s * 4.5 * u * chub, hipy, x + s * 4.6 * u + sw * 0.5, hipy + 17 * u, legw * 1.1 + 1.3 * u, legw * 0.85 + 1.3 * u, ink);
+        taper(c, x + s * 4.6 * u + sw * 0.5, hipy + 17 * u, x + s * 4.5 * u + sw, y - 3 * u, legw * 0.85 + 1.3 * u, legw * 0.65 + 1.3 * u, ink);
+      }
+      final edge = softLook ? 0.0 : 1.3 * u;
       taper(c, x + s * 4.5 * u * chub, hipy, x + s * 4.6 * u + sw * 0.5, hipy + 17 * u,
-          legw * 1.1, legw * 0.85, lk.skin, out: 1.3 * u);
+          legw * 1.1, legw * 0.85, lk.skin, out: edge);
       taper(c, x + s * 4.6 * u + sw * 0.5, hipy + 17 * u, x + s * 4.5 * u + sw, y - 3 * u,
-          legw * 0.85, legw * 0.65, lk.skin, out: 1.3 * u);
+          legw * 0.85, legw * 0.65, lk.skin, out: edge);
       rgb(c, lk.skin);
       c.save();
       c.translate(x + s * 4.5 * u + sw + s * 1.5 * u, y - 1.5 * u);
@@ -821,6 +1114,7 @@ void _personRaw(Cx c, String who, double x, double y, double h,
   // ---- body
   final shy = y - 62 * u + (kneel ? 30 * u : 0) + breathe;
   double tw = 10 * u;
+  softWeave = true;
   if (body == 'malli') {
     final hem = shy + 31 * u + (!kneel ? 0 : -6 * u);
     final fl = _sin(t * 2.5) * 0.8 * u;
@@ -946,6 +1240,7 @@ void _personRaw(Cx c, String who, double x, double y, double h,
     c.stroke();
     tw = 11 * u;
   }
+  softWeave = false;
   // ---- arms
   final a = arm ?? const <int, double>{};
   for (final s in const [-1, 1]) {
@@ -971,15 +1266,23 @@ void _personRaw(Cx c, String who, double x, double y, double h,
     }
   }
   if (seedr != 0) seed(c, hx + 3 * u, shy + 11 * u, seedr * u, t);
-  // ---- head
-  c.setSource(shadeGrad(hx - r, hy - r, hx + r, hy + r, lk.skin, 0.82));
+  // ---- head (its shadow on the shoulders first)
+  if (softOn) {
+    for (final s in const [-1.0, 1.0]) {
+      ear(c, hx + s * r * 0.95 * fw, hy + r * 0.1, r, s, lk.skin, lk.skinD);
+    }
+  }
+  castOn(c, hx + r * 0.1, hy + r * 1.08, r * 0.86, r * 0.24, 0.62, r * 0.1);
+  c.setSource(shadeGrad(hx - r, hy - r, hx + r, hy + r, lk.skin, softOn ? 0.94 : 0.82));
   ell(c, hx, hy, r * fw, r * 1.05 * fh);
   c.fillPreserve();
   rgb(c, ink);
   c.setLineWidth(lw);
   c.stroke();
-  for (final s in const [-1.0, 1.0]) {
-    ear(c, hx + s * r * 0.93 * fw, hy + r * 0.1, r, s, lk.skin, lk.skinD);
+  if (!softOn) {
+    for (final s in const [-1.0, 1.0]) {
+      ear(c, hx + s * r * 0.93 * fw, hy + r * 0.1, r, s, lk.skin, lk.skinD);
+    }
   }
   if (lk.earrings && !back) {
     for (final s in const [-1, 1]) {
@@ -1045,15 +1348,16 @@ void _personRaw(Cx c, String who, double x, double y, double h,
     if (lk.flower) _jasmine(c, hx + r * 0.95 * fw, hy - r * 0.55, r);
   } else if (body == 'malli') {
     if (lk.flower) _jasmine(c, hx + r * 0.9 * fw, hy - r * 0.6, r);
+    hairShadow(c, hx, hy, r, 0.62);
     rgb(c, lk.hair);
     c.moveTo(hx - r * 1.02, hy + r * 0.05);
-    c.curveTo(hx - r * 1.1, hy - r * 1.25, hx + r * 1.1, hy - r * 1.25, hx + r * 1.02, hy + r * 0.05);
+    c.curveTo(hx - r * 1.2, hy - r * 1.52, hx + r * 1.2, hy - r * 1.52, hx + r * 1.02, hy + r * 0.05);
     c.curveTo(hx + r * 0.8, hy - r * 0.6, hx + r * 0.15, hy - r * 0.75, hx, hy - r * 0.72);
     c.curveTo(hx - r * 0.15, hy - r * 0.75, hx - r * 0.8, hy - r * 0.6, hx - r * 1.02, hy + r * 0.05);
     c.fill();
     c.save();
     c.moveTo(hx - r * 1.02, hy + r * 0.05);
-    c.curveTo(hx - r * 1.1, hy - r * 1.25, hx + r * 1.1, hy - r * 1.25, hx + r * 1.02, hy + r * 0.05);
+    c.curveTo(hx - r * 1.2, hy - r * 1.52, hx + r * 1.2, hy - r * 1.52, hx + r * 1.02, hy + r * 0.05);
     c.curveTo(hx + r * 0.8, hy - r * 0.6, hx + r * 0.15, hy - r * 0.75, hx, hy - r * 0.72);
     c.curveTo(hx - r * 0.15, hy - r * 0.75, hx - r * 0.8, hy - r * 0.6, hx - r * 1.02, hy + r * 0.05);
     c.clip();
@@ -1072,17 +1376,10 @@ void _personRaw(Cx c, String who, double x, double y, double h,
     c.curveTo(hx - r * 0.5, hy - r * 0.7, hx - r * 0.9 * fw, hy - r * 0.5, hx - r * 1.02 * fw, hy - r * 0.05);
     c.fill();
     if (lk.glasses) {
-      c.setLineWidth(r * 0.07);
-      rgb(c, lk.glassCol);
-      for (final s in const [-1, 1]) {
-        ell(c, hx + s * r * 0.42, hy + r * 0.02, r * 0.3, r * 0.3);
-        c.stroke();
-      }
-      c.moveTo(hx - r * 0.12, hy);
-      c.lineTo(hx + r * 0.12, hy);
-      c.stroke();
+      _glasses(c, hx, hy, r, lk.glassCol, r * 0.07, r * 0.3);
     }
   } else if (body == 'bala') {
+    hairShadow(c, hx, hy, r, 0.36);
     rgb(c, lk.hair);
     c.moveTo(hx - r * 1.0, hy - r * 0.1);
     for (var k = 0; k < 9; k++) {
@@ -1093,40 +1390,43 @@ void _personRaw(Cx c, String who, double x, double y, double h,
     c.lineTo(hx + r * 1.0, hy - r * 0.1);
     c.curveTo(hx + r * 0.5, hy - r * 0.55, hx - r * 0.5, hy - r * 0.55, hx - r * 1.0, hy - r * 0.1);
     c.fill();
-    if (lk.glasses) {
-      c.setLineWidth(r * 0.07);
-      rgb(c, lk.glassCol);
-      for (final s in const [-1, 1]) {
-        ell(c, hx + s * r * 0.42, hy + r * 0.02, r * 0.3, r * 0.3);
-        c.stroke();
+    if (softOn && r > 14) {
+      // strands running out to each point
+      final n = r > 60 ? 9 : 4;
+      c.setLineCap(ui.StrokeCap.round);
+      for (var k = 0; k < 9; k++) {
+        final ang = pi + k * pi / 8, tx = hx + _cos(ang) * r * 1.13, ty = hy - r * 0.15 + _sin(ang) * r * 1.07;
+        for (var j = 0; j < n; j++) {
+          final o = (j / (n - 1) - 0.5) * 0.3, w = _sin(k * 7.3 + j * 4.1) * 0.5 + 0.5;
+          final bx = hx + _cos(ang + o) * r * 0.66, by = math.min(hy - r * 0.36, hy - r * 0.2 + _sin(ang + o) * r * 0.6);
+          final tone = 0.06 + 0.3 * w * w;
+          c.setLineWidth(r * 0.013);
+          c.setRgba(tone, tone * 0.86, tone * 0.78, 0.6);
+          c.moveTo(bx, by);
+          c.curveTo(bx + (tx - bx) * 0.4 + o * r * 0.2, by + (ty - by) * 0.3, tx - (tx - bx) * 0.2, ty - (ty - by) * 0.2, tx, ty);
+          c.stroke();
+        }
       }
-      c.moveTo(hx - r * 0.12, hy);
-      c.lineTo(hx + r * 0.12, hy);
-      c.stroke();
+    }
+    if (lk.glasses) {
+      _glasses(c, hx, hy, r, lk.glassCol, r * 0.07, r * 0.3);
     }
   } else if (body == 'grandma') {
+    hairShadow(c, hx, hy, r, 0.56);
     rgb(c, lk.hair);
     c.moveTo(hx - r * 1.02, hy);
-    c.curveTo(hx - r * 1.05, hy - r * 1.2, hx + r * 1.05, hy - r * 1.2, hx + r * 1.02, hy);
+    c.curveTo(hx - r * 1.16, hy - r * 1.44, hx + r * 1.16, hy - r * 1.44, hx + r * 1.02, hy);
     c.curveTo(hx + r * 0.7, hy - r * 0.65, hx - r * 0.7, hy - r * 0.65, hx - r * 1.02, hy);
     c.fill();
     c.save();
     c.moveTo(hx - r * 1.02, hy);
-    c.curveTo(hx - r * 1.05, hy - r * 1.2, hx + r * 1.05, hy - r * 1.2, hx + r * 1.02, hy);
+    c.curveTo(hx - r * 1.16, hy - r * 1.44, hx + r * 1.16, hy - r * 1.44, hx + r * 1.02, hy);
     c.curveTo(hx + r * 0.7, hy - r * 0.65, hx - r * 0.7, hy - r * 0.65, hx - r * 1.02, hy);
     c.clip();
     hairSheen(c, hx, hy, r, lk.hair, partY: -0.92);
     c.restore();
     if (lk.glasses) {
-      c.setLineWidth(r * 0.06);
-      rgb(c, lk.glassCol);
-      for (final s in const [-1, 1]) {
-        ell(c, hx + s * r * 0.42, hy + r * 0.02, r * 0.3, r * 0.28);
-        c.stroke();
-      }
-      c.moveTo(hx - r * 0.12, hy);
-      c.lineTo(hx + r * 0.12, hy);
-      c.stroke();
+      _glasses(c, hx, hy, r, lk.glassCol, r * 0.06, r * 0.28);
     }
     // wrinkles only on an old face (light hair)
     final old = lk.hair.r + lk.hair.g + lk.hair.b > 1.8;
@@ -1153,12 +1453,32 @@ void _personRaw(Cx c, String who, double x, double y, double h,
       c.fill();
     } else {
       for (final s in const [-1, 1]) {
+        rgb(c, lk.hair);
         ell(c, hx + s * r * 0.9, hy - r * 0.25, r * 0.25, r * 0.42);
         c.fill();
+        if (softOn && r > 14) {
+          final n = r > 60 ? 26 : 9;
+          for (var k = 0; k < n; k++) {
+            final v = k / (n - 1) * 2 - 1, w = _sin(k * 9.7 + s) * 0.5 + 0.5, tone = 0.08 + 0.42 * w * w;
+            c.setLineWidth(r * 0.012);
+            c.setRgba(tone, tone * 0.93, tone * 0.88, 0.6);
+            c.moveTo(hx + s * r * (0.9 + 0.2 * v), hy - r * (0.25 + 0.41 * math.sqrt(1 - v * v * 0.98)));
+            c.curveTo(hx + s * r * (0.93 + 0.27 * v), hy - r * 0.35, hx + s * r * (0.9 + 0.25 * v), hy - r * 0.1, hx + s * r * (0.88 + 0.17 * v), hy + r * (0.4 * math.sqrt(1 - v * v * 0.98) - 0.25));
+            c.stroke();
+          }
+        }
       }
-      rgb(c, const C3(1, 1, 1), 0.25);
-      ell(c, hx - r * 0.3, hy - r * 0.65, r * 0.3, r * 0.15);
-      c.fill();
+      if (softOn) {
+        c.save();
+        c.translate(hx + softLightX * r * 0.45, hy - r * 0.66);
+        c.scale(1, 0.55);
+        glow(c, 0, 0, r * 0.42, const C3(1, 0.95, 0.88), 0.55);
+        c.restore();
+      } else {
+        rgb(c, const C3(1, 1, 1), 0.25);
+        ell(c, hx - r * 0.3, hy - r * 0.65, r * 0.3, r * 0.15);
+        c.fill();
+      }
     }
     c.save();
     c.translate(_turnDx, 0);
@@ -1199,6 +1519,7 @@ void crow(Cx c, double x, double y, double s, double t,
     {double mouth = 0, double flap = 0, double blink = 0, double look = 1, bool silver = true}) {
   final u = s / 100;
   markFocus(c, x, y, 30 * u);
+  softDepth++;
   c.save();
   c.translate(x, y);
   c.scale(look, 1);
@@ -1273,6 +1594,25 @@ void crow(Cx c, double x, double y, double s, double t,
   rgb(c, const C3(0.04, 0.04, 0.07));
   ell(c, -12 * u, 4 * u, 26 * u, 12 * u * open);
   c.fill();
+  // small covert feathers in rows, blue and violet where the light catches them
+  c.save();
+  ell(c, -12 * u, 4 * u, 26 * u, 12 * u * open);
+  c.clip();
+  for (var row = 4; row >= 0; row--) {
+    for (var k = 9; k >= 0; k--) {
+      final fx = (12 - k * 5.4 - (row.isOdd ? 2.7 : 0)) * u, fy = (-5 + row * 4.4) * u * open;
+      c.setSource(LinearGradient(fx + 3 * u, fy - 3 * u, fx - 5 * u, fy + 3 * u)
+        ..stopRgba(0, 0.05, 0.05, 0.09, 0.9)
+        ..stopRgba(0.7, 0.13 + 0.03 * row, 0.15, 0.3, 0.9)
+        ..stopRgba(1, 0.4, 0.42, 0.66, 0.9));
+      c.moveTo(fx + 4 * u, fy - 2.6 * u);
+      c.curveTo(fx - 1 * u, fy - 3.6 * u, fx - 5.6 * u, fy - 1.4 * u, fx - 6 * u, fy + 0.6 * u);
+      c.curveTo(fx - 4 * u, fy + 3.4 * u, fx + 1 * u, fy + 3.2 * u, fx + 4 * u, fy + 2.4 * u);
+      c.closePath();
+      c.fill();
+    }
+  }
+  c.restore();
   // primaries fan out along the lower edge of the wing, back to front
   for (var k = 5; k >= 0; k--) {
     c.save();
@@ -1302,6 +1642,22 @@ void crow(Cx c, double x, double y, double s, double t,
   c.setSource(g);
   ell(c, hx, hy, 17 * u, 16 * u);
   c.fill();
+  if (softOn && u > 0.8) {
+    // fine head and neck feathers, combed back from the beak
+    c.save();
+    ell(c, hx, hy, 17 * u, 16 * u);
+    c.clip();
+    c.setLineWidth(0.35 * u);
+    for (var k = 0; k < 90; k++) {
+      final a = (k * 2.399) % (2 * pi), q = math.sqrt(k / 90) * 16 * u, w = _sin(k * 5.1) * 0.5 + 0.5;
+      final px = hx + math.cos(a) * q, py = hy + math.sin(a) * q;
+      c.setRgba(0.3 + 0.2 * w, 0.34 + 0.2 * w, 0.55 + 0.2 * w, 0.32);
+      c.moveTo(px, py);
+      c.curveTo(px - 1.6 * u, py - 0.4 * u, px - 3 * u, py + 0.4 * u, px - 4 * u, py + 1.6 * u);
+      c.stroke();
+    }
+    c.restore();
+  }
   rgb(c, const C3(0.05, 0.05, 0.08));
   for (var k = 0; k < 4; k++) {
     c.moveTo(hx - 8 * u + k * 4 * u, hy - 14 * u);
@@ -1356,6 +1712,7 @@ void crow(Cx c, double x, double y, double s, double t,
     c.stroke();
   }
   c.restore();
+  softDepth--;
 }
 
 // ---------------- side view (walking / running) ----------------
@@ -1795,12 +2152,23 @@ void personSit(Cx c, String who, double x, double y, double h,
   rgb(c, const C3(0, 0, 0), 0.25);
   ell(c, x, y, 24 * u, 4 * u);
   c.fill();
+  softDepth++;
+  softWeave = true;
   c.moveTo(x - 23 * u, y - 2 * u);
   c.curveTo(x - 24 * u, y - 14 * u, x - 8 * u, y - 17 * u, x, y - 15 * u);
   c.curveTo(x + 8 * u, y - 17 * u, x + 24 * u, y - 14 * u, x + 23 * u, y - 2 * u);
   c.curveTo(x + 10 * u, y + 2 * u, x - 10 * u, y + 2 * u, x - 23 * u, y - 2 * u);
   c.closePath();
   fillStroke(c, bot, lw: u * 0.7);
+  softWeave = false;
+  if (softOn) {
+    // folds running out from the knees, and the fold between the legs
+    for (final s in const [-1.0, 1.0]) {
+      for (final k in const [0.0, 1.0, 2.0]) {
+        fold(c, x + s * (3 + 3 * k) * u, y - (14 - k) * u, x + s * (9 + 3 * k) * u, y - (9 - k) * u, x + s * (8 + 5 * k) * u, y - 3 * u, 0.6 * u, a: 0.2);
+      }
+    }
+  }
   rgb(c, const C3(0.85, 0.65, 0.2));
   c.setLineWidth(1.6 * u);
   c.moveTo(x - 22 * u, y - 3 * u);
@@ -1811,6 +2179,7 @@ void personSit(Cx c, String who, double x, double y, double h,
   c.fill();
   ell(c, x + 14 * u, y - 3 * u, 4 * u, 2 * u);
   c.fill();
+  softDepth--;
   // upper body drawn with the standard person, legs hidden by the lap
   c.save();
   c.rectangle(x - 200 * u, y - 200 * u, 400 * u, 186 * u);

@@ -117,6 +117,33 @@ class CxState {
   CxState copy() => CxState(ctm, color, pattern, patternCtm, lw, cap, join);
 }
 
+// ---- soft forms: figures look round and lit instead of cut out of paper
+/// Off = the old look: flat colours with a thick dark line round everything.
+bool softLook = true;
+
+/// More than 0 while a figure is being drawn; [flatForms] switches it off again
+/// for the parts that paint their own light (eyes, mouth, limbs).
+int softDepth = 0;
+bool flatForms = false;
+
+/// Where the light comes from on the picture (-1 left .. 1 right, -1 = above).
+double softLightX = -0.62, softLightY = -0.78;
+
+/// Clothes being painted: they also get a fine weave when seen from close by.
+bool softWeave = false;
+
+double _solid(Pattern? p) {
+  final k = p is LinearGradient ? p.colors : p is RadialGradient ? p.colors : const <ui.Color>[];
+  return k.isEmpty || k.any((x) => x.a < 0.98) ? 0 : 1;
+}
+
+bool get softOn => softLook && softDepth > 0;
+
+bool _isInk(ui.Color? k) => k != null && (k.r - 0.12).abs() < 0.006 && (k.g - 0.07).abs() < 0.006 && (k.b - 0.05).abs() < 0.006;
+
+/// The outline of a soft figure: a thin warm shadow, not a black line.
+const _softInk = C3(0.27, 0.12, 0.08);
+
 /// The cairo-like context. Coordinates and calls follow cairo exactly.
 class Cx {
   final ui.Canvas cv;
@@ -245,6 +272,50 @@ class Cx {
   void fillPreserve() {
     if (!_has) return;
     cv.drawPath(_path, _paint(Aff.identity)..style = ui.PaintingStyle.fill);
+    if (softOn && !flatForms && !_isInk(s.color) && (s.color?.a ?? _solid(s.pattern)) > 0.97) _form();
+  }
+
+  /// Round light on the shape just filled: bright towards the light, a warm
+  /// shade on the other side, and a little light thrown back at the far edge.
+  void _form() {
+    final b = _path.getBounds();
+    final m = math.min(math.min(b.width, b.height), 260.0);
+    if (m < 9 || m.isNaN) return;
+    final k = s.color;
+    final dark = k == null ? const C3(0.2, 0.07, 0.05) : C3(k.r * 0.34, k.g * 0.24, k.b * 0.26);
+    final lum = k == null ? 0.5 : (k.r + k.g + k.b) / 3;
+    final out = b.inflate(m);
+    ui.Path ring(double d) => ui.Path()
+      ..fillType = ui.PathFillType.evenOdd
+      ..addRect(out)
+      ..addPath(_path, ui.Offset(softLightX * d, softLightY * d));
+    ui.Paint soft(C3 k, double a, double sigma) => ui.Paint()
+      ..color = col(k.r, k.g, k.b, a)
+      ..maskFilter = ui.MaskFilter.blur(ui.BlurStyle.normal, sigma);
+    cv.save();
+    cv.clipPath(_path, doAntiAlias: true);
+    cv.drawPath(ring(m * 0.17), soft(dark, lum > 0.8 ? 0.34 : 0.62, m * 0.13));
+    cv.drawPath(ring(-m * 0.1), soft(const C3(1, 0.93, 0.78), lum < 0.15 ? 0.16 : 0.34, m * 0.08));
+    cv.drawPath(ring(m * 0.018), soft(const C3(1, 0.75, 0.55), 0.22, m * 0.012));
+    if (softWeave && m > 70) {
+      // threads: thin dark and light lines both ways
+      final d = ui.Path(), l = ui.Path();
+      for (var x = b.left; x < b.right; x += 3.2) {
+        d.moveTo(x, b.top);
+        d.lineTo(x, b.bottom);
+      }
+      for (var y = b.top; y < b.bottom; y += 3.2) {
+        l.moveTo(b.left, y);
+        l.lineTo(b.right, y);
+      }
+      ui.Paint thread(C3 k, double a) => ui.Paint()
+        ..style = ui.PaintingStyle.stroke
+        ..strokeWidth = 1
+        ..color = col(k.r, k.g, k.b, a);
+      cv.drawPath(d, thread(const C3(0.1, 0.02, 0), 0.07));
+      cv.drawPath(l, thread(const C3(1, 0.95, 0.85), 0.07));
+    }
+    cv.restore();
   }
 
   void fill() {
@@ -255,6 +326,44 @@ class Cx {
   void strokePreserve() {
     if (!_has) return;
     final m = s.ctm;
+    if (softOn && s.color != null) {
+      final k = s.color!, w = s.lw * math.sqrt(m.det().abs());
+      if (_isInk(k)) {
+        final old = s.color, lw = s.lw;
+        s.color = col(_softInk.r, _softInk.g, _softInk.b, 0.5 * k.a);
+        s.lw = lw * 0.62;
+        _strokeNow(m);
+        s.color = old;
+        s.lw = lw;
+        return;
+      }
+      if (!flatForms && w > 7 && k.a > 0.97) return _tube(m, k, w);
+    }
+    _strokeNow(m);
+  }
+
+  /// A thick line (a plait, a cloth over the shoulder) as a round, lit roll.
+  void _tube(Aff m, ui.Color k, double w) {
+    final old = s.color, lw = s.lw;
+    ui.Paint pen(double f, C3 q, double a, double blur) => ui.Paint()
+      ..isAntiAlias = true
+      ..style = ui.PaintingStyle.stroke
+      ..strokeWidth = w * f
+      ..strokeCap = s.cap
+      ..strokeJoin = ui.StrokeJoin.round
+      ..color = col(q.r, q.g, q.b, a)
+      ..maskFilter = blur > 0 ? ui.MaskFilter.blur(ui.BlurStyle.normal, w * blur) : null;
+    s.color = col(k.r * 0.5, k.g * 0.42, k.b * 0.42);
+    _strokeNow(m);
+    final dx = softLightX * w, dy = softLightY * w;
+    cv.drawPath(_path.shift(ui.Offset(dx * 0.05, dy * 0.05)), pen(0.68, C3(k.r, k.g, k.b), 1, 0.09));
+    final lum = (k.r + k.g + k.b) / 3;
+    cv.drawPath(_path.shift(ui.Offset(dx * 0.17, dy * 0.17)), pen(0.2, const C3(1, 0.93, 0.82), lum < 0.15 ? 0.2 : 0.34, 0.1));
+    s.color = old;
+    s.lw = lw;
+  }
+
+  void _strokeNow(Aff m) {
     final p = _paint(m)
       ..style = ui.PaintingStyle.stroke
       ..strokeWidth = s.lw
