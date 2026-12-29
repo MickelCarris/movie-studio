@@ -1,0 +1,1 @@
+NO_SECRET: add GEMINI_API_KEY in Settings > Secrets and variables > Actions
