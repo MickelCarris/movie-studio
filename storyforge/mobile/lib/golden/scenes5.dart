@@ -247,7 +247,10 @@ bool paint5(ui.Canvas cv, Planned s, double t, PlaceImages pl, CastBook? cast) {
         person(c, lk.body, x, 660 - jump, h,
             charLook: lk, t: t + i, mouth: s.shot.speaker == who[i] ? m : 0.35 + 0.25 * math.sin(ph * 2),
             blink: blinkAt(t, i + 1), expr: 'smile', look: (x < 640 ? 0.3 : -0.3, -0.2),
-            arm: {1: 2.6 + 0.2 * math.sin(ph), -1: 2.6 + 0.2 * math.sin(ph + 1)});
+            // into the knees before every jump, legs drawn up in the air
+            crouch: math.pow(math.max(0.0, -math.sin(ph)), 1.4) * 0.75,
+            feet: {1: 0.45 * jump / (h * 0.16), -1: 0.3 * jump / (h * 0.16)},
+            arm: {1: 2.6 + 0.2 * math.sin(ph) - 0.9 * math.max(0.0, -math.sin(ph)), -1: 2.6 + 0.2 * math.sin(ph + 1) - 0.9 * math.max(0.0, -math.sin(ph))});
       }
       return true;
   }

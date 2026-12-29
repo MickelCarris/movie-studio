@@ -940,9 +940,13 @@ StageCue? stageFor(String text, {required List<String> people, required String? 
                 {
                   't': q * 0.42,
                   'x': (i - (p.length - 1) / 2) * 125 + (q % 4 < 2 ? -12 : 12),
-                  'y': q.isOdd ? 13.0 : 0,
-                  'lean': q % 4 < 2 ? -8 : 8,
-                  'face': q % 4 < 2 ? -0.5 : 0.5,
+                  // down into the knees on the beat, one foot up after it
+                  'y': q.isOdd ? 4.0 : 0,
+                  'crouch': q.isEven ? 0.55 : 0,
+                  'foot': q % 4 == 1 ? 1 : 0,
+                  'foot_back': q % 4 == 3 ? 1 : 0,
+                  'lean': q % 4 < 2 ? -7 : 7,
+                  'face': 0.5 * (q % 4 < 2 ? 0.4 : 1),
                   'front': const [[18, 92], [20, 60], [10, 100], [22, 72]][(q + i) % 4],
                   'back': const [[-20, 60], [-18, 94], [-22, 72], [-8, 100]][(q + i) % 4],
                   'mouth': 0.4,

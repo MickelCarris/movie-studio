@@ -11,6 +11,7 @@ import 'cx.dart';
 import 'episode.dart' show mouthShapes;
 import 'places4.dart' show shopCounter, softShadow;
 import 'real.dart';
+import 'motion.dart';
 import 'props.dart';
 import 'pyrandom.dart';
 import 'seen_in.dart';
@@ -207,8 +208,27 @@ void _photo(Cx c) {
 /// Places with a roof over them.
 const indoors = {'kitchen', 'kitchen_day', 'bedroom', 'bedroom_day', 'shop', 'murugan_room', 'malli_night', 'tree_world'};
 
-/// Paints frame [t] (seconds into the shot) of shot [s] on [cv] (1280x720).
+/// Paints frame [t] of shot [s]. Clothes and hair follow the frames before it, so
+/// a picture from the middle of a shot first runs through the moments before.
 void paintScene(ui.Canvas cv, Planned s, double t, PlaceImages pl, [CastBook? cast]) {
+  if (enterFrame(s, t)) {
+    for (final q in runUp(t)) {
+      enterFrame(s, q);
+      final rec = ui.PictureRecorder();
+      _paintFrame(ui.Canvas(rec), s, q, pl, cast);
+      rec.endRecording().dispose();
+    }
+    enterFrame(s, t);
+  }
+  try {
+    _paintFrame(cv, s, t, pl, cast);
+  } finally {
+    leaveFrame();
+  }
+}
+
+/// Paints frame [t] (seconds into the shot) of shot [s] on [cv] (1280x720).
+void _paintFrame(ui.Canvas cv, Planned s, double t, PlaceImages pl, [CastBook? cast]) {
   final place = (s.ex['place'] ?? s.ex['bg']) as String?;
   figureLight = place == null ? null : lightFor(place);
   figureShadow = !const {'cheer', 'faint_any', 'memory_bubble'}.contains(s.kind);

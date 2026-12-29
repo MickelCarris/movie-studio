@@ -94,6 +94,8 @@ Map<String, Object?> checkStage(Object? j) {
                 if (k['mouth'] != null) 'mouth': num_(k['mouth'], 'mouth', 0, 1),
                 if (k['fade'] != null) 'fade': num_(k['fade'], 'fade', 0, 1),
                 if (k['eyes'] != null) 'eyes': num_(k['eyes'], 'eyes', 0, 1),
+                for (final n in const ['foot', 'foot_back', 'crouch'])
+                  if (k[n] != null) n: num_(k[n], n, 0, 1),
                 if (k['look_up'] != null) 'look_up': num_(k['look_up'], 'look_up', -1, 1),
                 if (k['expr'] != null) 'expr': gestureExprs.contains('${k['expr']}') ? '${k['expr']}' : throw StageError('unknown expr "${k['expr']}".'),
                 for (final n in const ['hand', 'hand_back'])
@@ -562,7 +564,7 @@ void _drawBody(Cx c, _Body b, double t, int seed, Map<String, _Body> all, {Strin
     personBack(c, lk.body, b.x, b.y, b.h, t: t, charLook: lk, arms: hands[true] != null ? 2.6 : 0);
   } else {
     final side = f.toInt();
-    person(c, lk.body, b.x, b.y, b.h, charLook: lk, t: t, mouth: mouth, blink: blink, expr: expr, pose: way == 'kneel' ? 'kneel' : 'stand', stick: false, turn: b.face * 0.85, look: (
+    person(c, lk.body, b.x, b.y, b.h, charLook: lk, t: t, mouth: mouth, blink: blink, expr: expr, pose: way == 'kneel' ? 'kneel' : 'stand', stick: false, feet: {side: b.now.v('foot', 0), -side: b.now.v('foot_back', 0)}, crouch: b.now.v('crouch', 0), turn: b.face * 0.85, look: (
       b.face * 0.55,
       -b.now.v('look_up', 0) * 0.6
     ), arm: {

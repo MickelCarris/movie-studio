@@ -791,3 +791,12 @@ On the phone (install over the old app; never uninstall it, that deletes films):
    Does any arm look too long, broken or too stiff? Note the line and the shot.
 3. Minutes of making per minute of film: about as before?
 Checked in the cloud only: pictures and test films without real voices.
+
+## Clothes, hair and body weight (2026-12-29 night, golden-seed-app)
+On the phone (install over the old app; never uninstall it, that deletes films):
+1. Watch first with: Malli runs across the square / Grandma walks across the square / Murugan dances / Bala jumps with joy.
+   Braids, skirt, saree, veshti and towel trail, swing on and settle; feet do not slide.
+2. Does any cloth jump, shake or show a leg through it? Note the line and the shot.
+3. Winding back and forth in the preview: the clothes should not jump about.
+4. Minutes of making per minute of film: about as before? (In the cloud it was the same.)
+Checked in the cloud only: pictures, measurements and test films without real voices.

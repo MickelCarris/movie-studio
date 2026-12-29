@@ -7,6 +7,7 @@ import 'dart:ui' as ui;
 import 'creature.dart';
 import 'arms.dart';
 import 'cx.dart';
+import 'motion.dart';
 import 'real.dart' show SceneLight;
 import 'pyrandom.dart';
 
@@ -18,6 +19,7 @@ const gold = C3(1.0, 0.80, 0.25);
 
 double _sin(double x) => math.sin(x);
 double _cos(double x) => math.cos(x);
+double _tanh(double x) => (math.exp(2 * x) - 1) / (math.exp(2 * x) + 1);
 
 void fillStroke(Cx c, C3 k, {C3 line = ink, double? lw, double a = 1}) {
   rgb(c, k, a);
@@ -779,7 +781,9 @@ void person(Cx c, String who, double x, double y, double h,
     double flip = 1,
     bool stick = true,
     bool back = false,
-    double turn = 0}) {
+    double turn = 0,
+    Map<int, double>? feet,
+    double crouch = 0}) {
   final cr = charLook?.creature;
   if (cr != null) {
     drawCreature(c, cr, x, y, h,
@@ -792,9 +796,30 @@ void person(Cx c, String who, double x, double y, double h,
   if (charLook?.stare ?? false) blink = 0;
   _own(charLook, () => _shadeLayer(c, x, y, h, flip, () => _personRaw(c, who, x, y, h,
       charLook: charLook, t: t, mouth: mouth, blink: blink, expr: expr, pose: pose, walk: walk, look: look,
-      arm: arm, hands: hands, seedr: seedr, flip: flip, stick: stick, back: back)));
+      arm: arm, hands: hands, seedr: seedr, flip: flip, stick: stick, back: back, feet: feet, crouch: crouch)));
   faceTurn = 0;
   _turnDx = 0;
+}
+
+/// A curve through points moved by [q] (cloth or hair in motion).
+void _to(Cx c, Pt Function(double, double) q, double x, double y) {
+  final p = q(x, y);
+  c.lineTo(p.$1, p.$2);
+}
+
+void _curve(Cx c, Pt Function(double, double) q, double ax, double ay, double bx, double by, double x, double y) {
+  final a = q(ax, ay), b = q(bx, by), p = q(x, y);
+  c.curveTo(a.$1, a.$2, b.$1, b.$2, p.$1, p.$2);
+}
+
+void _from(Cx c, Pt Function(double, double) q, double x, double y) {
+  final p = q(x, y);
+  c.moveTo(p.$1, p.$2);
+}
+
+void _fold(Cx c, Pt Function(double, double) q, double x0, double y0, double cx, double cy, double x1, double y1, double w, {double a = 0.28}) {
+  final p = q(x0, y0), m = q(cx, cy), e = q(x1, y1);
+  fold(c, p.$1, p.$2, m.$1, m.$2, e.$1, e.$2, w, a: a);
 }
 
 void _personRaw(Cx c, String who, double x, double y, double h,
@@ -810,7 +835,9 @@ void _personRaw(Cx c, String who, double x, double y, double h,
     double seedr = 0,
     double flip = 1,
     bool stick = true,
-    bool back = false}) {
+    bool back = false,
+    Map<int, double>? feet,
+    double crouch = 0}) {
   final lk = charLook ?? CharLook.preset(who);
   final body = lk.body;
   final u = h / 100.0, lw = u * 0.7;
@@ -819,7 +846,13 @@ void _personRaw(Cx c, String who, double x, double y, double h,
   c.scale(flip, 1);
   c.translate(-x, -y);
   final chub = body == 'bala' ? 1.3 : 1.0;
-  var hx = x, hy = y - 77 * u;
+  // the body has weight: it shifts from foot to foot, trails a start, tips over
+  // a stop, and the knees give when it lands
+  final mo = watch(c, lk, x, y, u), up = flip * mo.mirror;
+  final shift = back || pose == 'kneel' ? 0.0 : _tanh(1.9 * _sin(t * 0.62 + lk.top.r * 9 + lk.hair.r * 5)) * 0.75 * u * mo.awake;
+  final chestX = x + shift + mo.lag * 0.55 * u * up, headX = x + shift * 0.55 + mo.lag * u * up;
+  final dip = pose == 'kneel' ? 0.0 : (mo.dip + crouch * 6) * u;
+  var hx = headX, hy = y - 77 * u + dip * 1.15;
   final r = 14 * u * (body == 'bala' ? 1.06 : 1.0);
   markFocus(c, hx, hy, r);
   final breathe = _sin(t * 2.2) * 0.6 * u;
@@ -838,10 +871,9 @@ void _personRaw(Cx c, String who, double x, double y, double h,
     c.setLineWidth(r * 0.42);
     rgb(c, lk.hair);
     c.setLineCap(ui.StrokeCap.round);
-    final sw = _sin(t * 3) * u * 1.5;
-    c.moveTo(hx + r * 0.55 * fw, hy - r * 0.75);
-    c.curveTo(hx + r * 1.35 * fw, hy - r * 0.4, hx + r * 1.25 * fw + sw, hy + r * 1.1,
-        hx + r * 1.05 * fw + sw, hy + r * 2.0);
+    final q = mo.cloth('tail', hx + r * 0.55 * fw, hx + r * 0.55 * fw, hy - r * 0.75, hx + r * 1.05 * fw, hx + r * 1.05 * fw, hy + r * 2.0, cols: 1, stiff: 62, drag: 3.2, g: 0.8, most: 16);
+    _from(c, q, hx + r * 0.55 * fw, hy - r * 0.75);
+    _curve(c, q, hx + r * 1.35 * fw, hy - r * 0.4, hx + r * 1.25 * fw, hy + r * 1.1, hx + r * 1.05 * fw, hy + r * 2.0);
     c.stroke();
     rgb(c, lk.accent2);
     ell(c, hx + r * 0.98 * fw, hy - r * 0.6, r * 0.2, r * 0.14);
@@ -858,18 +890,20 @@ void _personRaw(Cx c, String who, double x, double y, double h,
       c.setLineWidth(r * 0.36);
       rgb(c, lk.hair);
       c.setLineCap(ui.StrokeCap.round);
-      final sw = _sin(t * 3 + s) * u * 1.5;
+      final q = mo.cloth('braid$s', bx, bx, hy, bx + s * r * 0.2, bx + s * r * 0.2, hy + r * 2.9, cols: 1, stiff: s > 0 ? 58 : 52, drag: 3.2, g: 0.85, most: 17);
+      final (p1x, p1y) = q(bx + s * r * 0.35, hy + r * 1.2);
+      final (p2x, p2y) = q(bx + s * r * 0.15, hy + r * 2.2);
+      final (p3x, p3y) = q(bx + s * r * 0.2, hy + r * 2.9);
       c.moveTo(bx, hy);
-      c.curveTo(bx + s * r * 0.35, hy + r * 1.2, bx + s * r * 0.15 + sw, hy + r * 2.2,
-          bx + s * r * 0.2 + sw, hy + r * 2.9);
+      c.curveTo(p1x, p1y, p2x, p2y, p3x, p3y);
       c.stroke();
       if (c.painted) {
-        _strands(c, bx, hy, bx + s * r * 0.35, hy + r * 1.2, bx + s * r * 0.15 + sw, hy + r * 2.2, bx + s * r * 0.2 + sw, hy + r * 2.9, r * 0.36, lk.hair);
+        _strands(c, bx, hy, p1x, p1y, p2x, p2y, p3x, p3y, r * 0.36, lk.hair);
         // a band of shine where the hair bends
-        _dab(c, bx + s * r * 0.16, hy + r * 1.25, r * 0.13, r * 0.3, const C3(0.75, 0.72, 0.7), 0.16, r * 0.07);
+        _dab(c, p1x - s * r * 0.19, p1y + r * 0.05, r * 0.13, r * 0.3, const C3(0.75, 0.72, 0.7), 0.16, r * 0.07);
       }
       rgb(c, lk.accent2);
-      ell(c, bx + s * r * 0.2 + sw, hy + r * 2.95, r * 0.2, r * 0.13);
+      ell(c, p3x, p3y + r * 0.05, r * 0.2, r * 0.13);
       c.fill();
     }
   }
@@ -895,13 +929,16 @@ void _personRaw(Cx c, String who, double x, double y, double h,
   } else {
     for (final (s, phase) in const [(-1, 0.0), (1, pi)]) {
       final sw = _sin(ph + phase) * (walk != 0 ? 12 * u : 0);
-      taper(c, x + s * 4.5 * u * chub, hipy, x + s * 4.6 * u + sw * 0.5, hipy + 17 * u,
-          legw * 1.1, legw * 0.85, lk.skin, out: 1.3 * u);
-      taper(c, x + s * 4.6 * u + sw * 0.5, hipy + 17 * u, x + s * 4.5 * u + sw, y - 3 * u,
+      final lift = feet?[s] ?? 0.0, footX = x + s * (4.5 - 1.5 * lift) * u + sw, gy = y - 10 * u * lift;
+      // the knee bends out when the body sinks, the hip goes with the weight
+      final hipX = x + shift * 0.8 + s * 4.5 * u * chub, kneeX = x + shift * 0.35 + s * 4.6 * u + sw * 0.5 + s * (math.max(0, dip) * 0.9 + lift * 5.5 * u) * (body == 'murugan' || body == 'grandma' ? 0.35 : 1), kneeY = hipy + 17 * u + dip * 0.55 - lift * 6 * u;
+      taper(c, hipX, hipy + dip, kneeX, kneeY, legw * 1.1, legw * 0.85, lk.skin, out: 1.3 * u);
+      taper(c, kneeX, kneeY, footX, gy - 3 * u,
           legw * 0.85, legw * 0.65, lk.skin, out: 1.3 * u);
       rgb(c, lk.skin);
       c.save();
-      c.translate(x + s * 4.5 * u + sw + s * 1.5 * u, y - 1.5 * u);
+      c.translate(footX + s * 1.5 * u, gy - 1.5 * u);
+      if (lift != 0) c.rotate(s * 0.5 * lift);
       c.moveTo(-4 * u, 0);
       c.curveTo(-4 * u, -3 * u, 4 * u, -3 * u, 4.5 * u, 0.5 * u);
       c.curveTo(2 * u, 2 * u, -2 * u, 2 * u, -4 * u, 0);
@@ -914,26 +951,30 @@ void _personRaw(Cx c, String who, double x, double y, double h,
       if (body == 'malli' && s == -1) {
         rgb(c, lk.jewel);
         c.setLineWidth(1.3 * u);
-        ell(c, x + s * 4.5 * u + sw, y - 5 * u, 3.6 * u, 1.2 * u);
+        ell(c, footX, gy - 5 * u, 3.6 * u, 1.2 * u);
         c.stroke();
       }
     }
   }
   // ---- body
-  final shy = y - 62 * u + (kneel ? 30 * u : 0) + breathe;
+  final shy = y - 62 * u + (kneel ? 30 * u : 0) + breathe + dip;
+  hx = chestX;
+  // a lifted arm pulls the shirt up on its side
+  final liftL = mo.lift[(-flip).round()]! * u, liftR = mo.lift[flip.round()]! * u;
   double tw = 10 * u;
   if (body == 'malli') {
     final hem = shy + 31 * u + (!kneel ? 0 : -6 * u);
-    final fl = _sin(t * 2.5) * 0.8 * u;
-    c.moveTo(hx - 10 * u, shy + 12 * u);
-    c.lineTo(hx + 10 * u, shy + 12 * u);
-    c.curveTo(hx + 13 * u, shy + 20 * u, hx + 17 * u + fl, hem - 4 * u, hx + 18 * u + fl, hem);
-    c.curveTo(hx + 8 * u, hem + 3 * u, hx - 8 * u, hem + 3 * u, hx - 18 * u + fl, hem);
-    c.curveTo(hx - 17 * u + fl, hem - 4 * u, hx - 13 * u, shy + 20 * u, hx - 10 * u, shy + 12 * u);
+    final top_ = shy + 12 * u;
+    final q = mo.cloth('skirt', hx - 10 * u, hx + 10 * u, top_, x - 18 * u, x + 18 * u, hem, stiff: 88, drag: 4.6, g: 0.55, most: 13);
+    _from(c, q, hx - 10 * u, top_);
+    _to(c, q, hx + 10 * u, top_);
+    _curve(c, q, hx + 13 * u, shy + 20 * u, x + 17 * u, hem - 4 * u, x + 18 * u, hem);
+    _curve(c, q, x + 8 * u, hem + 3 * u, x - 8 * u, hem + 3 * u, x - 18 * u, hem);
+    _curve(c, q, x - 17 * u, hem - 4 * u, hx - 13 * u, shy + 20 * u, hx - 10 * u, top_);
     c.closePath();
     fillStroke(c, lk.bottom, lw: lw);
     for (final k in const [-12.0, -6.0, 0.0, 6.0, 12.0]) {
-      fold(c, hx + k * 0.55 * u, shy + 15 * u, hx + k * 0.8 * u, shy + 22 * u, hx + k * 1.1 * u + fl, hem - 1 * u, 0.7 * u);
+      _fold(c, q, hx + k * 0.55 * u, shy + 15 * u, hx + k * 0.8 * u, shy + 22 * u, x + k * 1.1 * u, hem - 1 * u, (0.7 + 0.5 * q.swing) * u, a: 0.28 + 0.16 * q.swing);
     }
     c.setSource(shadeGrad(hx, shy, hx, shy + 14 * u, lk.top));
     c.moveTo(hx - 9 * u, shy);
@@ -948,19 +989,30 @@ void _personRaw(Cx c, String who, double x, double y, double h,
     c.stroke();
     c.setLineWidth(2.2 * u);
     rgb(c, lk.accent);
-    c.moveTo(hx - 17.5 * u + fl, hem - 1.5 * u);
-    c.curveTo(hx - 8 * u, hem + 1.5 * u, hx + 8 * u, hem + 1.5 * u, hx + 17.5 * u + fl, hem - 1.5 * u);
+    _from(c, q, x - 17.5 * u, hem - 1.5 * u);
+    _curve(c, q, x - 8 * u, hem + 1.5 * u, x + 8 * u, hem + 1.5 * u, x + 17.5 * u, hem - 1.5 * u);
     c.stroke();
     tw = 10 * u;
   } else if (body == 'bala') {
+    final loose = mo.cloth('shirt', hx - 12 * u, hx + 12 * u, shy, x - 14 * u, x + 14 * u, shy + 27 * u, stiff: 190, drag: 4, g: 0.3, most: 4);
+    Pt q(double px, double py) {
+      final (ax, ay) = loose(px, py);
+      final v = ((py - shy) / (27 * u)).clamp(0.0, 1.0), f = ((px - hx) / (28 * u) + 0.5).clamp(0.0, 1.0);
+      return (ax, ay - (liftL * (1 - f) + liftR * f) * 2.4 * v);
+    }
+
     void bodyPath() {
       c.moveTo(hx - 12 * u, shy);
-      c.curveTo(hx - 18 * u, shy + 10 * u, hx - 18 * u, shy + 22 * u, hx - 14 * u, shy + 27 * u);
-      c.lineTo(hx + 14 * u, shy + 27 * u);
-      c.curveTo(hx + 18 * u, shy + 22 * u, hx + 18 * u, shy + 10 * u, hx + 12 * u, shy);
+      _curve(c, q, hx - 18 * u, shy + 10 * u, x - 18 * u, shy + 22 * u, x - 14 * u, shy + 27 * u);
+      _curve(c, q, x - 5 * u, shy + 27 * u, x + 5 * u, shy + 27 * u, x + 14 * u, shy + 27 * u);
+      _curve(c, q, x + 18 * u, shy + 22 * u, hx + 18 * u, shy + 10 * u, hx + 12 * u, shy);
       c.closePath();
     }
 
+    // the shirt hangs over the shorts
+    rgb(c, lk.bottom);
+    c.rectangle(x + shift * 0.8 - 14 * u, shy + 22 * u, 28 * u, 13 * u);
+    fillStroke(c, lk.bottom, lw: lw);
     c.setSource(shadeGrad(hx - 16 * u, shy, hx + 16 * u, shy, lk.top, 0.8));
     bodyPath();
     c.fillPreserve();
@@ -972,21 +1024,26 @@ void _personRaw(Cx c, String who, double x, double y, double h,
     c.clip();
     rgb(c, lk.accent);
     for (var k = 0; k < 5; k++) {
-      c.rectangle(hx - 20 * u, shy + 4 * u + k * 5 * u, 40 * u, 1.8 * u);
+      // the stripes bend with the cloth
+      final y0 = shy + 4 * u + k * 5 * u;
+      _from(c, q, hx - 20 * u, y0);
+      _curve(c, q, hx - 7 * u, y0, hx + 7 * u, y0, hx + 20 * u, y0);
+      _to(c, q, hx + 20 * u, y0 + 1.8 * u);
+      _curve(c, q, hx + 7 * u, y0 + 1.8 * u, hx - 7 * u, y0 + 1.8 * u, hx - 20 * u, y0 + 1.8 * u);
+      c.closePath();
       c.fill();
     }
     c.restore();
-    rgb(c, lk.bottom);
-    c.rectangle(hx - 14 * u, shy + 26 * u, 28 * u, 9 * u);
-    fillStroke(c, lk.bottom, lw: lw);
     tw = 12 * u;
   } else if (body == 'grandma') {
+    final hang = mo.cloth('saree', hx - 12.5 * u, hx + 12.5 * u, shy + 20 * u, x - 15 * u, x + 15 * u, y - 2 * u, stiff: 105, drag: 4.2, g: 0.4, most: 8, legs: (_) => (x - 10.5 * u, x + 10.5 * u));
+    Pt q(double px, double py) => py <= shy + 20 * u ? (px, py) : hang(px, py);
     c.setSource(shadeGrad(hx - 14 * u, shy, hx + 14 * u, shy, lk.top, 0.75));
     c.moveTo(hx - 10 * u, shy);
     c.curveTo(hx - 3 * u, shy - 1.5 * u, hx + 3 * u, shy - 1.5 * u, hx + 10 * u, shy);
-    c.curveTo(hx + 14 * u, shy + 12 * u, hx + 13 * u, y - 20 * u, hx + 15 * u, y - 2 * u);
-    c.curveTo(hx + 5 * u, y, hx - 5 * u, y, hx - 15 * u, y - 2 * u);
-    c.curveTo(hx - 13 * u, y - 20 * u, hx - 14 * u, shy + 12 * u, hx - 10 * u, shy);
+    _curve(c, q, hx + 14 * u, shy + 12 * u, x + 13 * u, y - 20 * u, x + 15 * u, y - 2 * u);
+    _curve(c, q, x + 5 * u, y, x - 5 * u, y, x - 15 * u, y - 2 * u);
+    _curve(c, q, x - 13 * u, y - 20 * u, hx - 14 * u, shy + 12 * u, hx - 10 * u, shy);
     c.closePath();
     c.fillPreserve();
     rgb(c, ink);
@@ -994,12 +1051,15 @@ void _personRaw(Cx c, String who, double x, double y, double h,
     c.stroke();
     // saree pleats fanning from the waist to the hem, and a waist tuck
     for (final k in const [-4.0, -1.5, 1.0, 3.5, 6.0]) {
-      fold(c, hx + k * u, y - 30 * u, hx + k * 1.3 * u, y - 16 * u, hx + k * 1.7 * u, y - 3 * u, 0.8 * u, a: 0.3);
+      _fold(c, q, hx + k * u, y - 30 * u + dip, x + k * 1.3 * u, y - 16 * u, x + k * 1.7 * u, y - 3 * u, (0.8 + 0.4 * hang.swing) * u, a: 0.3 + 0.12 * hang.swing);
     }
     fold(c, hx - 12 * u, shy + 20 * u, hx, shy + 23 * u, hx + 12 * u, shy + 20 * u, 0.8 * u, a: 0.22);
     rgb(c, lk.accent2);
-    c.rectangle(hx - 15 * u, y - 6 * u, 30 * u, 2.5 * u);
-    c.fill();
+    c.setLineWidth(2.5 * u);
+    c.setLineCap(ui.StrokeCap.butt);
+    _from(c, q, x - 14.9 * u, y - 4.75 * u);
+    _curve(c, q, x - 5 * u, y - 4.4 * u, x + 5 * u, y - 4.4 * u, x + 14.9 * u, y - 4.75 * u);
+    c.stroke();
     c.setLineWidth(7 * u);
     rgb(c, lk.accent);
     c.moveTo(hx - 11 * u, shy + 2 * u);
@@ -1012,24 +1072,36 @@ void _personRaw(Cx c, String who, double x, double y, double h,
     c.stroke();
     tw = 10 * u;
   } else if (body == 'murugan') {
+    final q = mo.cloth('veshti', hx - 13 * u, hx + 13 * u, shy + 27 * u, x - 12 * u, x + 12 * u, y - 2 * u, stiff: 100, drag: 4.4, g: 0.4, most: 8, legs: (_) => (x - 10.5 * u, x + 10.5 * u));
     rgb(c, lk.bottom);
+    // tucked in under the shirt, so nothing opens when the arms go up
     c.moveTo(hx - 13 * u, shy + 27 * u);
+    c.lineTo(hx - 12 * u, shy + 20 * u);
+    c.lineTo(hx + 12 * u, shy + 20 * u);
     c.lineTo(hx + 13 * u, shy + 27 * u);
-    c.lineTo(hx + 12 * u, y - 2 * u);
-    c.lineTo(hx - 12 * u, y - 2 * u);
+    _curve(c, q, hx + 12.7 * u, y - 24 * u, x + 12.3 * u, y - 13 * u, x + 12 * u, y - 2 * u);
+    _curve(c, q, x + 4 * u, y - 2 * u, x - 4 * u, y - 2 * u, x - 12 * u, y - 2 * u);
+    _curve(c, q, x - 12.3 * u, y - 13 * u, hx - 12.7 * u, y - 24 * u, hx - 13 * u, shy + 27 * u);
     c.closePath();
     fillStroke(c, lk.bottom, lw: lw);
     // veshti: front overlap fold and soft vertical folds
-    fold(c, hx + 2 * u, shy + 28 * u, hx + 3 * u, y - 18 * u, hx + 5 * u, y - 3 * u, 0.9 * u, a: 0.3);
+    _fold(c, q, hx + 2 * u, shy + 28 * u, x + 3 * u, y - 18 * u, x + 5 * u, y - 3 * u, 0.9 * u, a: 0.3);
     for (final k in const [-8.0, -4.0, 8.0]) {
-      fold(c, hx + k * u, shy + 30 * u, hx + k * 1.05 * u, y - 16 * u, hx + k * 1.1 * u, y - 4 * u, 0.6 * u, a: 0.18);
+      _fold(c, q, hx + k * u, shy + 30 * u, x + k * 1.05 * u, y - 16 * u, x + k * 1.1 * u, y - 4 * u, (0.6 + 0.5 * q.swing) * u, a: 0.18 + 0.14 * q.swing);
     }
+    final loose = mo.cloth('shirt', hx - 12 * u, hx + 12 * u, shy, x - 14 * u, x + 14 * u, shy + 28 * u, stiff: 170, drag: 4, g: 0.3, most: 4.5);
+    Pt w(double px, double py) {
+      final (ax, ay) = loose(px, py);
+      final v = ((py - shy) / (28 * u)).clamp(0.0, 1.0), f = ((px - hx) / (28 * u) + 0.5).clamp(0.0, 1.0);
+      return (ax, ay - (liftL * (1 - f) + liftR * f) * 2.6 * v);
+    }
+
     c.setSource(shadeGrad(hx - 14 * u, shy, hx + 14 * u, shy, lk.top, 0.85));
     c.moveTo(hx - 12 * u, shy);
     c.curveTo(hx - 4 * u, shy - 1.5 * u, hx + 4 * u, shy - 1.5 * u, hx + 12 * u, shy);
-    c.curveTo(hx + 15 * u, shy + 8 * u, hx + 15 * u, shy + 20 * u, hx + 14 * u, shy + 28 * u);
-    c.curveTo(hx + 5 * u, shy + 29.5 * u, hx - 5 * u, shy + 29.5 * u, hx - 14 * u, shy + 28 * u);
-    c.curveTo(hx - 15 * u, shy + 20 * u, hx - 15 * u, shy + 8 * u, hx - 12 * u, shy);
+    _curve(c, w, hx + 15 * u, shy + 8 * u, x + 15 * u, shy + 20 * u, x + 14 * u, shy + 28 * u);
+    _curve(c, w, x + 5 * u, shy + 29.5 * u, x - 5 * u, shy + 29.5 * u, x - 14 * u, shy + 28 * u);
+    _curve(c, w, x - 15 * u, shy + 20 * u, hx - 15 * u, shy + 8 * u, hx - 12 * u, shy);
     c.closePath();
     c.fillPreserve();
     rgb(c, ink);
@@ -1037,13 +1109,15 @@ void _personRaw(Cx c, String who, double x, double y, double h,
     c.stroke();
     rgb(c, const C3(0.6, 0.6, 0.6));
     for (var k = 0; k < 4; k++) {
-      ell(c, hx, shy + 5 * u + k * 6 * u, 0.9 * u, 0.9 * u);
+      final (bx, by) = w(hx, shy + 5 * u + k * 6 * u);
+      ell(c, bx, by, 0.9 * u, 0.9 * u);
       c.fill();
     }
     c.setLineWidth(5 * u);
     rgb(c, lk.accent);
-    c.moveTo(hx + 8 * u, shy - 1 * u);
-    c.curveTo(hx + 14 * u, shy + 6 * u, hx + 15 * u, shy + 16 * u, hx + 14 * u, shy + 24 * u);
+    final towel = mo.cloth('towel', hx + 8 * u, hx + 8 * u, shy - 1 * u, hx + 14 * u, hx + 14 * u, shy + 24 * u, cols: 1, stiff: 60, drag: 5, g: 0.8, most: 12);
+    _from(c, towel, hx + 8 * u, shy - 1 * u);
+    _curve(c, towel, hx + 14 * u, shy + 6 * u, hx + 15 * u, shy + 16 * u, hx + 14 * u, shy + 24 * u);
     c.stroke();
     tw = 11 * u;
   }
@@ -1054,6 +1128,15 @@ void _personRaw(Cx c, String who, double x, double y, double h,
       for (final (dx, y0, y1) in const [(-6.5, 12.0, 26.0), (5.0, 15.0, 27.0), (-10.0, 18.0, 27.0)]) {
         fold(c, hx + dx * u, shy + y0 * u, hx + (dx + 1.2) * u, shy + (y0 + y1) / 2 * u, hx + (dx - 0.4) * u, shy + y1 * u, 0.7 * u, a: 0.13);
       }
+    }
+  }
+  if (!back) {
+    // creases from the armpit to the waist, where a lifted arm pulls the cloth
+    for (final (sd, lift) in [(-1, liftL / u), (1, liftR / u)]) {
+      if (lift < 0.08) continue;
+      final near_ = body == 'malli' ? 8.5 : 10.5;
+      fold(c, hx + sd * near_ * u, shy + 5 * u, hx + sd * near_ * 0.75 * u, shy + 9 * u, hx + sd * near_ * 0.42 * u, shy + 12.5 * u, 0.7 * u, a: 0.3 * lift);
+      fold(c, hx + sd * near_ * u, shy + 7.5 * u, hx + sd * near_ * 0.85 * u, shy + 13 * u, hx + sd * near_ * 0.62 * u, shy + (body == 'malli' ? 13.5 : 19) * u, 0.6 * u, a: 0.24 * lift);
     }
   }
   // ---- arms
@@ -1082,6 +1165,7 @@ void _personRaw(Cx c, String who, double x, double y, double h,
   }
   if (seedr != 0) seed(c, hx + 3 * u, shy + 11 * u, seedr * u, t);
   // ---- head
+  hx = headX;
   c.setSource(shadeGrad(hx - r, hy - r, hx + r, hy + r, lk.skin, 0.82));
   ell(c, hx, hy, r * fw, r * 1.05 * fh);
   c.fillPreserve();
@@ -1146,13 +1230,13 @@ void _personRaw(Cx c, String who, double x, double y, double h,
       c.setLineWidth(r * 0.34);
       rgb(c, lk.hair);
       c.setLineCap(ui.StrokeCap.round);
-      final sw = _sin(t * 3 + s_) * u;
-      c.moveTo(hx + s_ * r * 0.3, hy + r * 0.6);
-      c.curveTo(hx + s_ * r * 0.35, hy + r * 1.4, hx + s_ * r * 0.3 + sw, hy + r * 2.2,
-          hx + s_ * r * 0.32 + sw, hy + r * 2.8);
+      final q = mo.cloth('braid$s_', hx + s_ * r * 0.3, hx + s_ * r * 0.3, hy + r * 0.6, hx + s_ * r * 0.32, hx + s_ * r * 0.32, hy + r * 2.8, cols: 1, stiff: 58, drag: 3.2, g: 0.85, most: 15);
+      _from(c, q, hx + s_ * r * 0.3, hy + r * 0.6);
+      _curve(c, q, hx + s_ * r * 0.35, hy + r * 1.4, hx + s_ * r * 0.3, hy + r * 2.2, hx + s_ * r * 0.32, hy + r * 2.8);
+      final end = q(hx + s_ * r * 0.32, hy + r * 2.8);
       c.stroke();
       rgb(c, lk.accent2);
-      ell(c, hx + s_ * r * 0.32 + sw, hy + r * 2.85, r * 0.2, r * 0.13);
+      ell(c, end.$1, end.$2 + r * 0.05, r * 0.2, r * 0.13);
       c.fill();
     }
   } else if (body == 'malli' && hs == 'bob') {
@@ -1542,6 +1626,20 @@ void personSide(Cx c, String who, double x, double y, double h,
       blink: blink, expr: expr, seedr: seedr, dirn: dirn, carry: carry, charLook: charLook)));
 }
 
+/// The foot over one step: heel first, flat, rolling off the toes, hanging back.
+double footTurn(double phi) {
+  const keys = [(0.5, -0.34), (0.66, 0.0), (1.12, 0.0), (1.48, 0.8), (1.85, 0.42), (2.22, -0.08), (2.5, -0.34)];
+  var q = (phi / pi) % 2;
+  if (q < 0.5) q += 2;
+  for (var i = 1; i < keys.length; i++) {
+    if (q <= keys[i].$1) {
+      final a = keys[i - 1], b = keys[i], v = (q - a.$1) / (b.$1 - a.$1);
+      return a.$2 + (b.$2 - a.$2) * (0.5 - 0.5 * _cos(v * pi));
+    }
+  }
+  return 0;
+}
+
 void _personSideRaw(Cx c, String who, double x, double y, double h,
     {double t = 0,
     double phase = 0.0,
@@ -1564,24 +1662,41 @@ void _personSideRaw(Cx c, String who, double x, double y, double h,
   }
   final lk = charLook ?? CharLook.preset(who);
   final body = lk.body;
-  final u = h / 100, lw = u * 0.7, ph = phase * 2 * pi;
-  final feet = <double>[];
-  double footY = y;
+  final u = h / 100, lw = u * 0.7;
   c.save();
   c.translate(x, 0);
   c.scale(dirn, 1);
   c.translate(-x, 0);
-  final A = run ? 0.75 : 0.45, K = run ? 1.1 : 0.7;
-  final bob = _sin(ph).abs() * (run ? 3 : 1.5) * u;
-  final lean = run ? 0.12 : 0.03;
-  final hip0 = x, hip1 = y - 36 * u - bob + (run ? 2 * u : 0);
+  final mo = watch(c, lk, x, y, u);
+  // steps as long as the way: the foot on the ground stays where it is
+  final ph = mo.walk(phase, run ? 104 : 54, run ? 1.3 : 0.55, run ? 2.9 : 1.75) * 2 * pi, stride = mo.still ? 1.0 : mo.stride;
+  final feet = <double>[];
+  double footY = y;
+  final A = (run ? 0.75 : 0.45) * stride, K = (run ? 1.25 : 0.85) * math.min(1.0, stride);
+  // thigh and shin of a leg: swinging, the knee folds; standing, it carries
+  (double, double) legAt(double phi) {
+    final th = A * _sin(phi) + (run ? 0.1 : 0.02), swing = math.max(0.0, _cos(phi + 0.3)), load = math.max(0.0, _cos(phi - 2.2));
+    return (th, K * math.pow(swing, 1.25) + 0.07 + (run ? 0.3 : 0.14) * load * math.min(1.0, stride));
+  }
+
+  double reach(double phi) {
+    final (th, kn) = legAt(phi);
+    return (_cos(th) * 18 + _cos(th - kn) * 17) * u;
+  }
+
+  // the leg on the ground carries the body: it rises and sinks over every step
+  final air = run ? math.max(0.0, _cos(2 * ph)) * 3.2 * u * math.min(1.0, stride) : 0.0;
+  final lean = (run ? 0.13 : 0.03) * math.min(1.0, stride) + (mo.lag * mo.mirror * 0.035).clamp(-0.12, 0.12);
+  final hip0 = x, hip1 = y - 1.6 * u - math.max(reach(ph), reach(ph + pi)) - air + math.max(0.0, mo.dip) * 0.5 * u;
   final chub = body == 'bala' ? 1.25 : 1.0;
   final top = lk.sideCloth.$1, bot = lk.sideCloth.$2;
+  final shins = <(double, double, double, double)>[]; // knee and ankle of each leg
   void leg(double phi, bool near) {
-    final th = A * _sin(phi), kn = K * math.max(0, _cos(phi)) + 0.08;
+    final (th, kn) = legAt(phi);
     final kx = hip0 + _sin(th) * 18 * u, ky = hip1 + _cos(th) * 18 * u;
     final sa = th - kn, ax = kx + _sin(sa) * 17 * u, ay = ky + _cos(sa) * 17 * u;
     feet.add(ax);
+    shins.add((kx, ky, ax, ay));
     footY = math.min(footY, ay);
     final k = lk.skin;
     final o = 1.4 * u;
@@ -1591,7 +1706,7 @@ void _personSideRaw(Cx c, String who, double x, double y, double h,
     taper(c, kx, ky, ax, ay, 6 * u, 4.6 * u, k);
     c.save();
     c.translate(ax, ay);
-    c.rotate(-sa * 0.3);
+    c.rotate(footTurn(phi) * math.min(1.0, stride));
     c.moveTo(-2.5 * u, -1.5 * u);
     c.curveTo(-2.5 * u, 2.5 * u, 6 * u, 2.8 * u, 7 * u, 1.2 * u);
     c.curveTo(7 * u, -1 * u, 2 * u, -2.2 * u, -2.5 * u, -1.5 * u);
@@ -1610,9 +1725,20 @@ void _personSideRaw(Cx c, String who, double x, double y, double h,
     }
   }
 
+  // how far a leg at height [ly] is in front of / behind [front], [behind]
+  (double, double) legsAt(double ly) {
+    var lo = double.infinity, hi = -double.infinity;
+    for (final (kx, ky, ax, ay) in shins) {
+      final px = ly <= ky ? hip0 + (kx - hip0) * ((ly - hip1) / (ky - hip1)).clamp(0.0, 1.0) : kx + (ax - kx) * ((ly - ky) / math.max(1.0, ay - ky)).clamp(0.0, 1.0);
+      lo = math.min(lo, px);
+      hi = math.max(hi, px);
+    }
+    return (lo, hi);
+  }
+
   void armF(double phi, bool near) {
     final sx = hip0 + 2 * u + lean * 20 * u, sy = hip1 - 24 * u;
-    final a = -(!run ? 0.55 : 0.9) * _sin(phi);
+    final a = -(!run ? 0.55 : 0.9) * stride * _sin(phi) + lean * 0.4;
     var ex = sx + _sin(a) * 12 * u, ey = sy + _cos(a) * 12 * u;
     // the forearm follows a moment later, as it does on people
     var fa = a + (!run ? 0.3 + 0.16 * -_sin(phi - 0.7) : 1.35 + 0.2 * -_sin(phi - 0.5));
@@ -1657,12 +1783,13 @@ void _personSideRaw(Cx c, String who, double x, double y, double h,
     c.setLineWidth(4.5 * u);
     rgb(c, lk.hair);
     c.setLineCap(ui.StrokeCap.round);
-    final sw = _sin(ph) * 2 * u;
-    c.moveTo(hx - 8 * u, hy - 4 * u);
-    c.curveTo(hx - 14 * u, hy + 8 * u, hx - 15 * u - sw, hy + 20 * u, hx - 16 * u - sw, hy + 30 * u);
+    final q = mo.cloth('braid-1', hx - 8 * u, hx - 8 * u, hy - 4 * u, hx - 16 * u, hx - 16 * u, hy + 30 * u, cols: 1, stiff: 50, drag: 3.0, g: 0.85, most: 22);
+    _from(c, q, hx - 8 * u, hy - 4 * u);
+    _curve(c, q, hx - 14 * u, hy + 8 * u, hx - 15 * u, hy + 20 * u, hx - 16 * u, hy + 30 * u);
     c.stroke();
+    final end = q(hx - 16 * u, hy + 30 * u);
     rgb(c, lk.accent2);
-    ell(c, hx - 16 * u - sw, hy + 31 * u, 2.6 * u, 1.7 * u);
+    ell(c, end.$1, end.$2 + 1 * u, 2.6 * u, 1.7 * u);
     c.fill();
   }
   leg(ph + pi, false);
@@ -1677,17 +1804,26 @@ void _personSideRaw(Cx c, String who, double x, double y, double h,
     c.curveTo(tx - 8 * u, ty - 14 * u, tx - 8 * u, ty - 22 * u, tx - 6 * u, ty - 26 * u);
     c.closePath();
     fillStroke(c, top, lw: lw);
-    final sw = _sin(ph) * 2 * u;
+    final q = mo.cloth('skirt', tx - 7 * u, tx + 7 * u, ty - 8 * u, tx - 13 * u, tx + 15 * u, ty + 9 * u, stiff: 88, drag: 4.6, g: 0.4, most: 13, push: (v) {
+      final (lo, hi) = legsAt(ty - 8 * u + 17 * u * v);
+      return (math.min(0.0, lo - 5 * u - (tx - (7 + 6 * v) * u)), math.max(0.0, hi + 5 * u - (tx + (7 + 8 * v) * u)));
+    }, legs: (v) {
+      final (lo, hi) = legsAt(ty - 8 * u + 17 * u * v);
+      return (lo - 3.5 * u, hi + 3.5 * u);
+    });
     c.moveTo(tx - 7 * u, ty - 8 * u);
     c.lineTo(tx + 7 * u, ty - 8 * u);
-    c.curveTo(tx + 11 * u, ty, tx + 14 * u + sw, ty + 6 * u, tx + 15 * u + sw, ty + 9 * u);
-    c.curveTo(tx + 5 * u, ty + 11 * u, tx - 8 * u, ty + 11 * u, tx - 13 * u + sw, ty + 9 * u);
-    c.curveTo(tx - 12 * u, ty + 2 * u, tx - 9 * u, ty - 4 * u, tx - 7 * u, ty - 8 * u);
+    _curve(c, q, tx + 11 * u, ty, tx + 14 * u, ty + 6 * u, tx + 15 * u, ty + 9 * u);
+    _curve(c, q, tx + 5 * u, ty + 11 * u, tx - 8 * u, ty + 11 * u, tx - 13 * u, ty + 9 * u);
+    _curve(c, q, tx - 12 * u, ty + 2 * u, tx - 9 * u, ty - 4 * u, tx - 7 * u, ty - 8 * u);
     c.closePath();
     fillStroke(c, bot, lw: lw);
+    for (final (k, e) in const [(-3.5, -7.5), (0.5, 0.5), (4.0, 8.0)]) {
+      _fold(c, q, tx + k * u, ty - 5 * u, tx + (k + e) / 2 * u, ty + 2 * u, tx + e * u, ty + 8.5 * u, (0.6 + 0.5 * q.swing) * u, a: 0.2 + 0.18 * q.swing);
+    }
     rgb(c, lk.accent);
-    c.moveTo(tx - 13 * u + sw, ty + 8 * u);
-    c.curveTo(tx - 8 * u, ty + 10 * u, tx + 5 * u, ty + 10 * u, tx + 15 * u + sw, ty + 8 * u);
+    _from(c, q, tx - 13 * u, ty + 8 * u);
+    _curve(c, q, tx - 8 * u, ty + 10 * u, tx + 5 * u, ty + 10 * u, tx + 15 * u, ty + 8 * u);
     c.setLineWidth(1.6 * u);
     c.stroke();
   } else {
@@ -1701,51 +1837,71 @@ void _personSideRaw(Cx c, String who, double x, double y, double h,
     fillStroke(c, top, lw: lw);
     if (body == 'grandma' || body == 'murugan') {
       // a long saree / veshti down to the ankles, swinging a little
-      final sw = _sin(ph) * 1.5 * u;
-      final fmin = feet.reduce(math.min), fmax = feet.reduce(math.max);
-      final hem = footY - 2.5 * u;
-      final back = math.max(math.min(fmin - 4 * u, tx - w * 0.95), tx - w * 1.5);
-      final front = math.min(math.max(fmax + 5 * u, tx + w * 0.9), tx + w * 1.7);
+      final hem = math.max(y - 3.5 * u, footY - 5 * u), waist = ty - 8 * u;
       final cl = body == 'grandma' ? bot : lk.bottom;
-      c.moveTo(tx - w * 0.85, ty - 8 * u);
-      c.lineTo(tx + w * 0.95, ty - 8 * u);
-      c.curveTo(tx + w * 1.1, ty + 6 * u, front + sw, hem - 10 * u, front + sw, hem);
-      c.curveTo(front - 8 * u, hem + 2 * u, back + 8 * u, hem + 2 * u, back + sw * 0.5, hem);
-      c.curveTo(back, hem - 12 * u, tx - w * 1.05, ty + 4 * u, tx - w * 0.85, ty - 8 * u);
+      final b0 = tx - w * 0.85, f0 = tx + w * 0.95, b1 = tx - w * 1.02, f1 = tx + w * 1.08;
+      // it lies over the knee in front and is taken along by the heel behind
+      final q = mo.cloth('drape', b0, f0, waist, b1, f1, hem, stiff: 120, drag: 4.0, g: 0.3, most: 9, push: (v) {
+        final (lo, hi) = legsAt(waist + (hem - waist) * v);
+        final ease = (3.6 - 0.8 * v) * u;
+        return (math.min(0.0, math.max(-13 * u, lo - ease - (b0 + (b1 - b0) * v))), math.max(0.0, math.min(14 * u, hi + ease - (f0 + (f1 - f0) * v))));
+      }, legs: (v) {
+        final (lo, hi) = legsAt(waist + (hem - waist) * v);
+        return (math.max(tx - 19 * u, lo - 3.2 * u), math.min(tx + 21 * u, hi + 3.2 * u));
+      });
+      double at(double k, double v) => (b0 + (f0 - b0) * k) * (1 - v) + (b1 + (f1 - b1) * k) * v;
+      double down(double v) => waist + (hem - waist) * v;
+      void edge(double k, bool falling) {
+        // through the points of the cloth, so a knee shows under it
+        final p = [for (final v in const [0.0, 0.2, 0.4, 0.6, 0.8, 1.0]) q(at(k, v), down(v))];
+        final l = falling ? p : p.reversed.toList();
+        for (var i = 0; i < l.length - 1; i++) {
+          final p0 = l[math.max(0, i - 1)], p1 = l[i], p2 = l[i + 1], p3 = l[math.min(l.length - 1, i + 2)];
+          c.curveTo(p1.$1 + (p2.$1 - p0.$1) / 6, p1.$2 + (p2.$2 - p0.$2) / 6, p2.$1 - (p3.$1 - p1.$1) / 6, p2.$2 - (p3.$2 - p1.$2) / 6, p2.$1, p2.$2);
+        }
+      }
+
+      c.moveTo(b0, waist);
+      c.lineTo(f0, waist);
+      edge(1, true);
+      _curve(c, q, at(0.7, 1), hem + 2 * u, at(0.3, 1), hem + 2 * u, b1, hem);
+      edge(0, false);
       c.closePath();
-      c.setSource(shadeGrad(back, ty, front, ty, cl, 0.82));
+      final l0 = q(b1, hem).$1, r0 = q(f1, hem).$1;
+      c.setSource(shadeGrad(math.min(l0, b0), ty, math.max(r0, f0), ty, cl, 0.82));
       c.fillPreserve();
       rgb(c, ink);
       c.setLineWidth(lw);
       c.stroke();
-      // pleats
-      rgb(c, ink, 0.25);
-      c.setLineWidth(0.6 * u);
-      for (final q in const [0.35, 0.55, 0.75]) {
-        final px = back + (front - back) * q;
-        c.moveTo(tx + (px - tx) * 0.3, ty - 2 * u);
-        c.lineTo(px + sw * q, hem - 1 * u);
-        c.stroke();
+      // pleats, and creases pulled from the hip to the knee in front
+      for (final k in const [0.28, 0.46, 0.64, 0.8]) {
+        _fold(c, q, at(k, 0.12), down(0.12), at(k, 0.5), down(0.5), at(k, 0.97), down(0.97), (0.7 + 0.4 * q.swing) * u, a: 0.2 + 0.14 * q.swing);
+      }
+      final knee = shins.fold(shins.first, (a, b) => b.$1 > a.$1 ? b : a), pull = ((knee.$1 - tx) / (9 * u)).clamp(0.0, 1.0);
+      if (pull > 0.15) {
+        fold(c, tx - w * 0.35, ty + 1 * u, tx + (knee.$1 - tx) * 0.35, (ty + knee.$2) / 2 + 1 * u, knee.$1 - 1 * u, knee.$2 - 1.5 * u, 0.9 * u, a: 0.24 * pull);
+        fold(c, tx - w * 0.1, ty - 4 * u, tx + (knee.$1 - tx) * 0.5, (ty + knee.$2) / 2 - 3 * u, knee.$1 + 1 * u, knee.$2 - 4 * u, 0.7 * u, a: 0.18 * pull);
       }
       rgb(c, body == 'grandma' ? lk.accent2 : const C3(0.85, 0.65, 0.2));
       c.setLineWidth(1.6 * u);
-      c.moveTo(back + sw * 0.5 + 1 * u, hem - 1.5 * u);
-      c.curveTo(back + 8 * u, hem + 0.5 * u, front - 8 * u, hem + 0.5 * u, front + sw - 1 * u, hem - 1.5 * u);
+      _from(c, q, b1 + 1 * u, hem - 1.5 * u);
+      _curve(c, q, at(0.3, 1), hem + 0.5 * u, at(0.7, 1), hem + 0.5 * u, f1 - 1 * u, hem - 1.5 * u);
       c.stroke();
       if (body == 'grandma') {
         // the pallu: over the shoulder and hanging down the back
+        final p = mo.cloth('pallu', tx - w * 0.6, tx - w * 0.6, ty - 24 * u, tx - w * 1.75, tx - w * 1.75, ty + 14 * u, cols: 1, stiff: 62, drag: 3.2, g: 0.6, most: 18);
         c.moveTo(tx + w * 0.55, ty - 26 * u);
         c.curveTo(tx + w * 0.9, ty - 20 * u, tx + w * 0.2, ty - 8 * u, tx - w * 0.6, ty - 2 * u);
-        c.curveTo(tx - w * 1.2, ty + 4 * u, tx - w * 1.5 - sw, ty + 10 * u, tx - w * 1.55 - sw, ty + 14 * u);
-        c.lineTo(tx - w * 1.95 - sw, ty + 12 * u);
-        c.curveTo(tx - w * 1.8, ty, tx - w * 1.3, ty - 22 * u, tx - w * 0.6, ty - 27 * u);
+        _curve(c, p, tx - w * 1.2, ty + 4 * u, tx - w * 1.5, ty + 10 * u, tx - w * 1.55, ty + 14 * u);
+        _to(c, p, tx - w * 1.95, ty + 12 * u);
+        _curve(c, p, tx - w * 1.8, ty, tx - w * 1.3, ty - 22 * u, tx - w * 0.6, ty - 27 * u);
         c.curveTo(tx - w * 0.1, ty - 29 * u, tx + w * 0.3, ty - 28 * u, tx + w * 0.55, ty - 26 * u);
         c.closePath();
         fillStroke(c, lk.accent, lw: lw);
         rgb(c, lk.accent2);
         c.setLineWidth(1.3 * u);
-        c.moveTo(tx - w * 1.55 - sw, ty + 13.5 * u);
-        c.lineTo(tx - w * 1.93 - sw, ty + 11.5 * u);
+        _from(c, p, tx - w * 1.55, ty + 13.5 * u);
+        _to(c, p, tx - w * 1.93, ty + 11.5 * u);
         c.stroke();
       } else {
         // shirt buttons and the towel over the shoulder
@@ -1758,7 +1914,9 @@ void _personSideRaw(Cx c, String who, double x, double y, double h,
         rgb(c, lk.accent);
         c.setLineCap(ui.StrokeCap.round);
         c.moveTo(tx + w * 0.5, ty - 16 * u);
-        c.curveTo(tx + w * 0.4, ty - 27 * u, tx - w * 0.5, ty - 28 * u, tx - w * 0.8, ty - 14 * u);
+        final p = mo.cloth('towel', tx - w * 0.45, tx - w * 0.45, ty - 26 * u, tx - w * 0.85, tx - w * 0.85, ty - 9 * u, cols: 1, stiff: 68, drag: 3.0, g: 0.7, most: 12);
+        c.curveTo(tx + w * 0.4, ty - 27 * u, tx - w * 0.2, ty - 28 * u, tx - w * 0.45, ty - 26 * u);
+        _curve(c, p, tx - w * 0.7, ty - 23 * u, tx - w * 0.8, ty - 16 * u, tx - w * 0.85, ty - 9 * u);
         c.stroke();
       }
     }
@@ -1779,7 +1937,7 @@ void _personSideRaw(Cx c, String who, double x, double y, double h,
   if (seedr != 0) seed(c, tx + 11 * u, ty - 18 * u, seedr * u, t);
   armF(ph, true);
   // head (profile)
-  final hx = tx + 3 * u + lean * 10 * u, hy = ty - 40 * u;
+  final hx = tx + 3 * u + lean * 10 * u + mo.lag * mo.mirror * 0.35 * u, hy = ty - 40 * u;
   markFocus(c, hx, hy, 14 * u);
   final r = 13.5 * u * (body == 'bala' ? 1.05 : 1);
   taper(c, tx + 1 * u, ty - 27 * u, hx, hy + r * 0.6, 6 * u, 5.5 * u, lk.skin);
@@ -1978,7 +2136,8 @@ void personBack(Cx c, String who, double x, double y, double h, {double t = 0, d
   final lk = charLook ?? CharLook.preset(who);
   final u = h / 100;
   final top = lk.sideCloth.$1, bot = lk.sideCloth.$2;
-  final hx = x, hy = y - 77 * u, r = 14 * u;
+  final mo = lk.body == 'malli' ? watch(c, lk, x, y, u) : null;
+  final hx = x + (mo == null ? 0 : mo.lag * 0.6 * u * mo.mirror), hy = y - 77 * u, r = 14 * u;
   if (lk.body != 'malli') {
     // everyone else: their own body and clothes, and the back of their own head
     person(c, lk.body, x, y, h, charLook: lk, t: t, stick: false, back: true, arm: {1: 0.15 + arms * 1.05, -1: 0.15 + arms * 1.05});
@@ -2038,11 +2197,12 @@ void personBack(Cx c, String who, double x, double y, double h, {double t = 0, d
   c.closePath();
   fillStroke(c, top, lw: 0.7 * u);
   final hem = shy + 31 * u;
+  final q = mo!.cloth('skirt', hx - 10 * u, hx + 10 * u, shy + 12 * u, x - 18 * u, x + 18 * u, hem, stiff: 88, drag: 4.6, g: 0.55, most: 13);
   c.moveTo(hx - 10 * u, shy + 12 * u);
   c.lineTo(hx + 10 * u, shy + 12 * u);
-  c.curveTo(hx + 13 * u, shy + 20 * u, hx + 17 * u, hem - 4 * u, hx + 18 * u, hem);
-  c.curveTo(hx + 8 * u, hem + 3 * u, hx - 8 * u, hem + 3 * u, hx - 18 * u, hem);
-  c.curveTo(hx - 17 * u, hem - 4 * u, hx - 13 * u, shy + 20 * u, hx - 10 * u, shy + 12 * u);
+  _curve(c, q, hx + 13 * u, shy + 20 * u, x + 17 * u, hem - 4 * u, x + 18 * u, hem);
+  _curve(c, q, x + 8 * u, hem + 3 * u, x - 8 * u, hem + 3 * u, x - 18 * u, hem);
+  _curve(c, q, x - 17 * u, hem - 4 * u, hx - 13 * u, shy + 20 * u, hx - 10 * u, shy + 12 * u);
   c.closePath();
   fillStroke(c, bot, lw: 0.7 * u);
   for (final s in const [-1.0, 1.0]) {
@@ -2076,11 +2236,13 @@ void personBack(Cx c, String who, double x, double y, double h, {double t = 0, d
     c.setLineWidth(r * 0.32);
     rgb(c, lk.hair);
     c.setLineCap(ui.StrokeCap.round);
+    final b = mo.cloth('braid$s', bx, bx, hy + r * 0.5, bx + s * r * 0.05, bx + s * r * 0.05, hy + r * 2.9, cols: 1, stiff: 56, drag: 3.2, g: 0.85, most: 15);
     c.moveTo(bx, hy + r * 0.5);
-    c.curveTo(bx + s * r * 0.1, hy + r * 1.4, bx, hy + r * 2.2, bx + s * r * 0.05, hy + r * 2.9);
+    _curve(c, b, bx + s * r * 0.1, hy + r * 1.4, bx, hy + r * 2.2, bx + s * r * 0.05, hy + r * 2.9);
     c.stroke();
+    final end = b(bx + s * r * 0.05, hy + r * 2.9);
     rgb(c, lk.accent2);
-    ell(c, bx + s * r * 0.05, hy + r * 2.95, r * 0.2, r * 0.13);
+    ell(c, end.$1, end.$2 + r * 0.05, r * 0.2, r * 0.13);
     c.fill();
   }
 }

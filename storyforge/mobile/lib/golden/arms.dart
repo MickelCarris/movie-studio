@@ -5,6 +5,7 @@ import 'dart:math' as math;
 
 import 'art.dart';
 import 'cx.dart';
+import 'motion.dart' show lastFigure;
 
 /// Length of the upper arm and the forearm, in % of the body height.
 const upperArm = 12.0, foreArm = 11.2;
@@ -89,6 +90,7 @@ Pt drawArm(Cx c, CharLook lk, int side, Pt s, Pt h, double u,
     {Pt? hint, String pose = 'rest', double wrist = 0, double? palm, double chub = 1, bool air = false, double stretch = 1.06, bool edge = true}) {
   // a raised hand lifts the shoulder with it
   final up = ((s.$2 - h.$2) / (armReach * u)).clamp(0.0, 1.0);
+  lastFigure?.noteArm(side, up);
   final sh = (s.$1 - side * 0.6 * u * up, s.$2 - 1.6 * u * up);
   final (e, p) = bendArm(sh, h, u, side, hint: hint, stretch: stretch);
   final skin = air ? inAir(lk.skin) : lk.skin, dark = air ? inAir(lk.skinD) : lk.skinD, sleeve = air ? inAir(lk.sleeve) : lk.sleeve;
