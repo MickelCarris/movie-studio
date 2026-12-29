@@ -7,6 +7,7 @@
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'arms.dart';
 import 'art.dart';
 import 'bgs.dart';
 import 'cast.dart';
@@ -1132,14 +1133,10 @@ bool paintMoreScenes(ui.Canvas cv, Planned s, double t, PlaceImages pl, CastBook
 
       final aSR = rot(ax + 10.5 * au, ay - 59 * au, ax, ay, aLean); // her right shoulder (towards the child)
       final aSL = rot(ax - 10.5 * au, ay - 59 * au, ax, ay, aLean);
-      final bHead = rot(bx, by - 77 * bu, bx, by, bLean);
       final bSL = rot(bx - 10 * bu, by - 59 * bu, bx, by, bLean); // child's shoulder towards her
       final bSR = rot(bx + 10 * bu, by - 59 * bu, bx, by, bLean);
-      final aSleeve = inAir(a.sleeve), bSleeve = inAir(b.sleeve);
       // her right arm goes behind the child's back
-      final elbow = (aSR.$1 + 40, aSR.$2 + 150);
-      taper(c, aSR.$1, aSR.$2, elbow.$1, elbow.$2, 6 * au, 5 * au, inAir(a.skin), out: 3);
-      taper(c, elbow.$1, elbow.$2, bSR.$1 + 20, bSR.$2 + 30, 5 * au, 4 * au, inAir(a.skin), out: 3);
+      drawArm(c, a, 1, aSR, (bSR.$1 + 20, bSR.$2 + 30), au, hint: (aSR.$1 + 40, aSR.$2 + 150), pose: 'flat', air: true, stretch: 1.3);
       c.save();
       c.translate(ax, ay);
       c.rotate(aLean);
@@ -1168,22 +1165,13 @@ bool paintMoreScenes(ui.Canvas cv, Planned s, double t, PlaceImages pl, CastBook
           arm: const {-1: double.nan, 1: 0.25}, charLook: b);
       c.restore();
       // her hand on the child's far shoulder
-      hand(c, bSR.$1 + 18, bSR.$2 + 26, 3.2 * au, -2.2, inAir(a.skin), 1, 0.6);
+      poseHand(c, bSR.$1 + 10, bSR.$2 + 26, 3 * au, 1.9, 'flat', inAir(a.skin), inAir(a.skinD), -1);
       // the child's arm round her waist, the hand holding her clothes
       final grip = rot(ax - 1 * au, ay - 33 * au, ax, ay, aLean);
-      final bEl = (bSL.$1 - 30, bSL.$2 + 70);
-      taper(c, bSL.$1, bSL.$2, bEl.$1, bEl.$2, 5 * bu, 4.2 * bu, inAir(b.skin), out: 2.5);
-      taper(c, bSL.$1, bSL.$2, bSL.$1 + (bEl.$1 - bSL.$1) * 0.4, bSL.$2 + (bEl.$2 - bSL.$2) * 0.4, 7 * bu, 6 * bu, bSleeve, out: 2.5);
-      taper(c, bEl.$1, bEl.$2, grip.$1, grip.$2, 4.2 * bu, 3.6 * bu, inAir(b.skin), out: 2.5);
-      hand(c, grip.$1, grip.$2, 3 * bu, 1.9, inAir(b.skin), -1, 0.8);
-      // her other arm comes across, the hand stroking the child's hair
-      final stroke = math.sin(t * 1.8) * 10;
-      final hand2 = (bHead.$1 - 40 + stroke, bHead.$2 - 60);
-      final el2 = rot(ax + 1 * au, ay - 40 * au, ax, ay, aLean);
-      taper(c, aSL.$1, aSL.$2, el2.$1, el2.$2, 6.2 * au, 5 * au, inAir(a.skin), out: 3);
-      taper(c, aSL.$1, aSL.$2, aSL.$1 + (el2.$1 - aSL.$1) * 0.45, aSL.$2 + (el2.$2 - aSL.$2) * 0.45, 8 * au, 6.5 * au, aSleeve, out: 3);
-      taper(c, el2.$1, el2.$2, hand2.$1, hand2.$2, 5 * au, 4 * au, inAir(a.skin), out: 3);
-      hand(c, hand2.$1, hand2.$2, 3.2 * au, -2.4, inAir(a.skin), 1, 0.45);
+      drawArm(c, b, -1, bSL, grip, bu, hint: (bSL.$1 - 30, bSL.$2 + 70), pose: 'hold', air: true);
+      // her other arm comes across in front, the hand on the child's shoulder, patting softly
+      final pat = math.sin(t * 2.6) * 5;
+      drawArm(c, a, -1, aSL, (bSL.$1 + 34 + pat * 0.6, bSL.$2 + 34 + pat), au, hint: rot(ax + 1 * au, ay - 40 * au, ax, ay, aLean), pose: 'flat', air: true, stretch: 1.15);
       return true;
     case 'two_shot':
       // Two characters together (one holds the other's face, or they stand side by side).

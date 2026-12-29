@@ -782,3 +782,12 @@ On the phone (install over the old app; never uninstall it, that deletes films):
 4. Flight mode: the film can still be made, with a note that the Director did not check it.
 5. Are the night shots at the tree bright enough on the phone?
 Checked in the cloud only: planning, pictures, mocked Gemini answers, one film without voices.
+
+## Human hands and arms (2026-12-29 late night, golden-seed-app)
+On the phone (install over the old app; never uninstall it, that deletes films):
+1. Watch first with a talking scene: hands move with the phrases, mostly one at a time, and rest between them.
+2. Lines to try: Malli waves / Bala gives the murukku to Malli / Bala claps / Grandma prays / Malli hugs Grandma /
+   Malli covers her mouth / Bala points at the sky / Malli taps Bala on the shoulder.
+   Does any arm look too long, broken or too stiff? Note the line and the shot.
+3. Minutes of making per minute of film: about as before?
+Checked in the cloud only: pictures and test films without real voices.

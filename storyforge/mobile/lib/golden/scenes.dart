@@ -3,6 +3,7 @@
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'arms.dart' show talkingHand;
 import 'art.dart';
 import 'bgs.dart';
 import 'cast.dart';
@@ -303,7 +304,11 @@ void _paintScene(ui.Canvas cv, Planned s, double t, PlaceImages pl, [CastBook? c
                 ? {-1: double.nan, 1: double.nan}
                 : s.flag('scratch') || s.flag('salute')
                     ? {-1: 0.1, 1: double.nan}
-                    : const {-1: 0.1, 1: 0.1});
+                    : const {-1: 0.1, 1: 0.1},
+            // a hand comes into the picture when the words need it
+            hands: s.shot.talks && !s.flag('hips') && !s.flag('scratch') && !s.flag('salute') && ex['in'] == null && !s.flag('shut')
+                ? {for (final f in const [1, -1]) if (talkingHand(f, t, d, s.shot.line!, sp.length) case final h?) f: h}
+                : null);
         if (s.flag('salute')) {
           // a salute: the right hand comes up to the brow
           const u = 11.1;
@@ -318,7 +323,7 @@ void _paintScene(ui.Canvas cv, Planned s, double t, PlaceImages pl, [CastBook? c
           const u = 11.1;
           for (final side in const [-1, 1]) {
             final (sx, sy) = shoulderPos[side] ?? (640.0 + side * 80, 600.0);
-            bentArm(c, lk, side, (sx + side * 16 * u, sy + 16 * u), (sx + side * 3 * u, sy + 31 * u), u);
+            bentArm(c, lk, side, (sx + side * 15 * u, sy + 10 * u), (sx + side * 0.5 * u, sy + 18.5 * u), u, pose: 'fist');
           }
         }
         if (s.flag('scratch')) {
@@ -326,7 +331,7 @@ void _paintScene(ui.Canvas cv, Planned s, double t, PlaceImages pl, [CastBook? c
           const u = 11.1;
           final (sx, sy) = shoulderPos[1] ?? (700.0, 600.0);
           final rub = math.sin(t * 9) * 1.2 * u;
-          bentArm(c, lk, 1, (sx + 22 * u, sy - 12 * u), (sx + 2 * u, 1185 - 77 * u + 2 * u + rub), u);
+          bentArm(c, lk, 1, (sx + 22 * u, sy - 12 * u), (sx + 2 * u, 1185 - 77 * u + 2 * u + rub), u, pose: 'rest');
         }
         if (bg == 'kitchen' && s.flag('seed')) glow(c, 700, 640, 300, const C3(1, 0.8, 0.3), 0.25);
         cuExtras(c, s, t, lk);

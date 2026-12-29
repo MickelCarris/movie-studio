@@ -8,6 +8,7 @@
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'arms.dart';
 import 'art.dart';
 import 'bgs.dart' show drawPlace;
 import 'cast.dart';
@@ -15,7 +16,6 @@ import 'cx.dart';
 import 'gestures.dart' show gestureExprs;
 import 'places4.dart' show shopCounter;
 import 'scenes.dart';
-import 'scenes4.dart' show bentArm;
 import 'scenes5.dart' show handedThing;
 import 'stage_scary.dart' show scaryThing, scaryThings;
 import 'stage_tale.dart' show taleThing, taleThings;
@@ -96,6 +96,8 @@ Map<String, Object?> checkStage(Object? j) {
                 if (k['eyes'] != null) 'eyes': num_(k['eyes'], 'eyes', 0, 1),
                 if (k['look_up'] != null) 'look_up': num_(k['look_up'], 'look_up', -1, 1),
                 if (k['expr'] != null) 'expr': gestureExprs.contains('${k['expr']}') ? '${k['expr']}' : throw StageError('unknown expr "${k['expr']}".'),
+                for (final n in const ['hand', 'hand_back'])
+                  if (handPoses.contains('${k[n]}')) n: '${k[n]}',
                 if (k.containsKey('front')) 'front': spot(k['front'], 'front'),
                 if (k.containsKey('back')) 'back': spot(k['back'], 'back'),
               }
@@ -155,14 +157,17 @@ double _hOf(CharLook lk) => lk.body == 'bala'
 
 /// Values stay until a later key changes them.
 class _Now {
-  final Map<String, Object?> a = {}, b = {};
-  double q = 0;
-  _Now(List keys, double t) {
-    var ta = 0.0;
-    double? tb;
+  final Map<String, Object?> a = {}, b = {}, was = {}; // now, next, before now
+  double q = 0, ta = 0;
+  final double t;
+  double? tb;
+  _Now(List keys, this.t) {
     for (final k in keys.cast<Map>()) {
       final kt = _n(k, 't', 0);
       if (kt <= t || a.isEmpty) {
+        was
+          ..clear()
+          ..addAll(a);
         _add(a, k);
         ta = kt;
       } else {
@@ -176,7 +181,7 @@ class _Now {
     if (tb == null) {
       b.addAll(a);
     } else {
-      q = ((t - ta) / math.max(0.001, tb - ta)).clamp(0.0, 1.0);
+      q = ((t - ta) / math.max(0.001, tb! - ta)).clamp(0.0, 1.0);
     }
   }
   /// Hidden only while a key says so; an offset belongs to where the thing is.
@@ -288,6 +293,26 @@ void drawStage(ui.Canvas cv, Map<String, Object?> spec, double t, double d, List
       top = math.max(top, _n(key, 'y', 0) + (b.crow_ ? 60 : b.h / k));
     }
   }
+  // too far for the arm: people lean in, they do not grow
+  for (final b in bodies.values) {
+    if (b.crow_ || b.lean.abs() > 45 || const {'walk', 'run', 'back', 'sit', 'lie'}.contains(b.now.a['way'])) continue;
+    for (final front in const [true, false]) {
+      final v = b.now.q > 0.4 ? b.now.b[front ? 'front' : 'back'] : b.now.a[front ? 'front' : 'back'];
+      if (v is! String || !v.contains('.')) continue;
+      final o = bodies[v.split('.').first], side = (b.face < 0 ? -1.0 : 1.0) * (front ? 1 : -1);
+      if (o == null || o == b) continue;
+      var to = o.spot(v.split('.').last);
+      if (!o.crow_ && const {'shoulder', 'ear'}.contains(v.split('.').last)) to = (o.x + (to.$1 - o.x).abs() * (b.x < o.x ? -1 : 1), to.$2);
+      final s = b.world(side * 11.2 * b.u, -59 * b.u + way(b));
+      final far = math.sqrt(math.pow(to.$1 - s.$1, 2) + math.pow(to.$2 - s.$2, 2)) / b.u - armReach * 0.97;
+      if (far <= 0) continue;
+      final arrive = b.now.a[front ? 'front' : 'back'] == v ? 1.0 : ease(((b.now.q - 0.4) / 0.6).clamp(0.0, 1.0));
+      // first half a step nearer, then a little lean
+      final dir = to.$1 > b.x ? 1 : -1, k = arrive * (front ? 1 : 0.4);
+      b.x += dir * math.min(9, far) * b.u * k;
+      b.lean += dir * (far - 9).clamp(0, 8) * 0.95 * k;
+    }
+  }
   if (lo > hi) lo = hi = 0;
   final things = [for (final x in ((spec['things'] as List?) ?? const []).cast<Map>()) (x, _Now(x['keys'] as List, tt))];
   for (final (_, n) in things) {
@@ -346,7 +371,7 @@ void drawStage(ui.Canvas cv, Map<String, Object?> spec, double t, double d, List
   for (final (x, n) in things) {
     if (x['behind'] != null) thing(x, n);
   }
-  final order = bodies.entries.toList();
+  final order = bodies.entries.toList(), held = ((spec['things'] as List?) ?? const []).cast<Map>();
   // someone deep in a hole: only what is above its edge shows
   final sink = spec['sink'] as Map?;
   for (final e in order) {
@@ -358,12 +383,12 @@ void drawStage(ui.Canvas cv, Map<String, Object?> spec, double t, double d, List
       e.value.y += deep;
       final was = figureShadow;
       figureShadow = false;
-      _drawBody(c, e.value, t, 66, bodies);
+      _drawBody(c, e.value, t, 66, bodies, who: e.key, things: held);
       figureShadow = was;
       c.restore();
       continue;
     }
-    _drawBody(c, e.value, t, e.key.codeUnitAt(0), bodies);
+    _drawBody(c, e.value, t, e.key.codeUnitAt(0), bodies, who: e.key, things: held);
   }
   if (spec['ropeTo'] is List && bodies.isNotEmpty) {
     // from the hands over the edge, and down
@@ -415,7 +440,7 @@ void drawStage(ui.Canvas cv, Map<String, Object?> spec, double t, double d, List
 }
 
 /// Where the front (or back) hand is, or null when it hangs down.
-(double, double)? _handNow(_Body b, bool front, Map<String, _Body> all) {
+(double, double)? _handNow(_Body b, bool front, Map<String, _Body> all, {double ago = 0}) {
   final n = front ? 'front' : 'back';
   final f = b.face < 0 ? -1.0 : 1.0;
   (double, double)? at(Object? v) {
@@ -431,18 +456,61 @@ void drawStage(ui.Canvas cv, Map<String, Object?> spec, double t, double d, List
     if (v is String) {
       final p = v.split('.');
       final o = p.length == 2 ? all[p.first] : b;
-      return o?.spot(p.last);
+      if (o == null) return null;
+      final q = o.spot(p.last);
+      // the shoulder or ear on this side, not the one behind the head
+      return o != b && !o.crow_ && const {'shoulder', 'ear'}.contains(p.last) && (q.$1 - o.x).abs() > 1 ? (o.x + (q.$1 - o.x).abs() * (b.x < o.x ? -1 : 1), q.$2) : q;
     }
     return null;
   }
 
-  final a = at(b.now.a[n]), z = at(b.now.b[n]);
-  if (a == null && z == null) return null;
-  final rest = b.world((front ? f : -f) * 14 * b.u, -34 * b.u);
-  return _lerp(a ?? rest, z ?? rest, ease(b.now.q));
+  final now = b.now, side = (front ? f : -f).toInt(), low = way(b);
+  final s = b.world(side * 11.2 * b.u, -59 * b.u + low), rest = b.world(side * 14.9 * b.u, -37.4 * b.u + low);
+  final from = at(now.a[n]), to = at(now.b[n]), a = from ?? rest, z = to ?? rest;
+  (double, double) near((double, double) p) {
+    // no arm is longer than it is
+    final dx = p.$1 - s.$1, dy = p.$2 - s.$2, d = math.sqrt(dx * dx + dy * dy), m = armReach * 1.1 * b.u;
+    return d <= m ? p : (s.$1 + dx * m / d, s.$2 + dy * m / d);
+  }
+
+  final span = now.tb, dist = math.sqrt(math.pow(z.$1 - a.$1, 2) + math.pow(z.$2 - a.$2, 2)) / b.u, t = now.t - ago;
+  // it waits, then goes in time to be there: hands do not float about slowly
+  final q = span == null || dist < 0.5 ? 0.0 : lateStart(t, now.ta, span, dist);
+  if (from == null && q <= 0) {
+    // just let go: the hand still has to come down
+    final before = at(now.was[n]);
+    if (before == null || t - now.ta > 0.05) return null;
+  }
+  if (q > 0) return near(swingHand(s, near(a), near(z), q, side));
+  // the arm gives a little when it stops
+  final p0 = at(now.was[n]) ?? (now.was.isEmpty ? null : rest), since = t - now.ta;
+  if (p0 != null && since >= 0 && since < 0.5) {
+    final dx = a.$1 - p0.$1, dy = a.$2 - p0.$2, k = 0.055 * math.sin(since * 17) * math.exp(-since * 9);
+    if (dx.abs() + dy.abs() < 60 * b.u) return near((a.$1 + dx * k, a.$2 + dy * k));
+  }
+  return near(a);
 }
 
-void _drawBody(Cx c, _Body b, double t, int seed, Map<String, _Body> all) {
+double way(_Body b) => b.now.a['way'] == 'sit'
+    ? 26 * b.u
+    : b.now.a['way'] == 'kneel'
+        ? 17 * b.u
+        : 0;
+
+/// What the hand does there: told by the key ("hand": "point"), or by the place.
+String _poseNow(_Body b, bool front, String who, List<Map> things) {
+  final m = b.now.q > 0.5 ? b.now.b : b.now.a, v = m[front ? 'front' : 'back'], told = m[front ? 'hand' : 'hand_back'];
+  if (told is String && handPoses.contains(told)) return told;
+  if (front && things.any((x) => (_Now(x['keys'] as List, b.now.t).a['in']) == '$who.hand')) return 'hold';
+  if (v is String) return const {'hand', 'neck', 'ear'}.contains(v.split('.').last) && v.contains('.') ? 'hold' : 'flat';
+  if (v is List) {
+    final x = (v[0] as num).abs(), y = v[1] as num;
+    return y > 84 || x > 19 && y > 40 ? 'open' : 'rest';
+  }
+  return 'rest';
+}
+
+void _drawBody(Cx c, _Body b, double t, int seed, Map<String, _Body> all, {String who = '', List<Map> things = const []}) {
   final a = b.now.a, way = '${a['way'] ?? 'stand'}', lk = b.ch.look;
   final f = b.face < 0 ? -1.0 : 1.0;
   final mouth = b.now.v('mouth', 0) * (_n(a, 'mouth', 0) > 0.45 && _n(b.now.b, 'mouth', 0) > 0.45 ? 0.65 + 0.35 * math.sin(t * 13) : 1);
@@ -508,22 +576,17 @@ void _drawBody(Cx c, _Body b, double t, int seed, Map<String, _Body> all) {
       if (p == null) continue;
       final side = (front ? f : -f).toInt();
       final s = shoulderPos[side] ?? (b.x + side * 11 * b.u, b.y - 60 * b.u);
-      var (hx, hy) = local(p);
-      // an arm is two parts of the same length; it can stretch a little, not more
-      final l = 13.5 * b.u, dx = hx - s.$1, dy = hy - s.$2, dist = math.sqrt(dx * dx + dy * dy), m = math.min(dist, 2.25 * l);
-      if (dist > m && dist > 0) {
-        hx = s.$1 + dx / dist * m;
-        hy = s.$2 + dy / dist * m;
+      if (lk.creature != null && lk.creature!.plan != 'biped') continue;
+      final (hx, hy) = local(p);
+      final before = _handNow(b, front, all, ago: 0.05);
+      // the hand trails a little behind the moving arm
+      var lag = 0.0;
+      if (before != null) {
+        final (ox, oy) = local(before);
+        final ax = hx - s.$1, ay = hy - s.$2, l = math.max(1.0, math.sqrt(ax * ax + ay * ay));
+        lag = -(ax * (hy - oy) - ay * (hx - ox)) / l / b.u * 0.13;
       }
-      final up = math.sqrt(math.max(0, l * l - m * m / 4)), mx = (s.$1 + hx) / 2, my = (s.$2 + hy) / 2;
-      // the elbow points down, or outwards when the hand hangs
-      var nx = m == 0 ? 0.0 : -(hy - s.$2) / m, ny = m == 0 ? 1.0 : (hx - s.$1) / m;
-      if (ny < -0.2 || (ny.abs() <= 0.2 && nx * side < 0)) {
-        nx = -nx;
-        ny = -ny;
-      }
-      shoulderPos[side] = s;
-      bentArm(c, lk, side, (mx + nx * up, my + ny * up), (hx, hy), b.u);
+      handPos[side] = drawArm(c, lk, side, s, (hx, hy), b.u, pose: _poseNow(b, front, who, things), wrist: lag.clamp(-0.6, 0.6), air: true, stretch: 1.12, chub: lk.body == 'bala' ? 1.12 : 1);
     }
   }
   figureShadow = wasShadow;

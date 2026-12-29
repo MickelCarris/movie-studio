@@ -1023,8 +1023,9 @@ KEY: {"t": seconds, ...only what changes; values glide to the next key}
 - "face": -1 left, 0 to us, 1 right. Two people doing something together face each other.
 - "lean": degrees, turns the whole body around the feet (90 = lying on the right side; use y 15 when lying).
 - "front", "back": where the hand is. front = the hand on the side they face. Either [forward, up] in % of body height
-  (hanging [14,34], chest [6,55], pointing ahead [24,60], above the head [8,100]; an arm reaches about 26 from the shoulder at [10,60]),
+  (hanging [14,34], chest [6,55], pointing ahead [24,60], above the head [8,100]; an arm reaches 24 from the shoulder at [11,59]; for more the person must step closer),
   or a spot on the body: "head", "mouth", "belly", or on someone else: "B.ear", "B.hand". null = let it hang.
+- "hand": what the front hand does: rest, open, flat, point, hold or fist ("hand_back" for the other one).
 - "expr": smile, angry, blank, confused, dazed, smug, surprised or worried; "mouth": 0..1; "eyes": 1 = closed; "fade": 1 = invisible; "look_up": -1..1; "shake": 0..4.
 THING: {"what": name, "size": pixels, "behind": true if it stands behind people, "keys": [{"t", "x", "y", "turn": degrees, "in": "A.hand" (held; null = let go), "hide": true, "open": 0..1}]}
 - names the app can draw: ${(stageThings.toList()..sort()).join(', ')}, ladle, book, money, letter, murukku. Other names only if the line needs them.

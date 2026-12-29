@@ -6,6 +6,7 @@
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'arms.dart';
 import 'art.dart';
 import 'bgs.dart' show drawPlace;
 import 'cast.dart';
@@ -31,9 +32,9 @@ final Map<String, GestureDef> builtInGestures = {
     _g('nods', 1.2, true, [{'t': 0, 'look_up': 0.1, 'lean': 0}, {'t': 0.3, 'look_up': -0.9, 'lean': 2}, {'t': 0.6, 'look_up': 0.2, 'lean': 0}, {'t': 0.9, 'look_up': -0.8, 'lean': 2}, {'t': 1.2, 'look_up': 0.1, 'lean': 0}]),
     _g('shakes', 1.2, true, [{'t': 0, 'turn': 0, 'expr': 'worried'}, {'t': 0.3, 'turn': -0.8}, {'t': 0.75, 'turn': 0.8}, {'t': 1.2, 'turn': 0}]),
     _g('points', 2.4, false, [{'t': 0, 'right': 10, 'turn': 0}, {'t': 0.5, 'right': 98, 'turn': 0.6, 'expr': 'surprised', 'mouth': 0.3}, {'t': 1.2, 'right': 92, 'mouth': 0.1}, {'t': 2.4, 'right': 96}]),
-    _g('yawns', 2.6, false, [{'t': 0, 'right': 10, 'left': 10}, {'t': 0.7, 'right_hand': 'mouth', 'left': 120, 'mouth': 0.9, 'expr': 'dazed', 'lean': -5}, {'t': 1.7, 'mouth': 1, 'left': 150, 'lean': -8}, {'t': 2.4, 'mouth': 0, 'left': 10, 'lean': 0}, {'t': 2.6, 'right_hand': 'none', 'right': 10}]),
+    _g('yawns', 2.6, false, [{'t': 0, 'right': 10, 'left': 10}, {'t': 0.7, 'right_hand': 'mouth', 'left': 120, 'mouth': 0.9, 'expr': 'dazed', 'lean': -5}, {'t': 1.7, 'mouth': 1, 'left': 150, 'lean': -8}, {'t': 2.4, 'mouth': 0, 'left': 10, 'lean': 0, 'right_hand': 'none', 'right': 10}, {'t': 2.6, 'right': 10}]),
     _g('stretches', 2.4, false, [{'t': 0, 'right': 10, 'left': 10}, {'t': 0.8, 'right': 165, 'left': 165, 'lean': -4, 'mouth': 0.4}, {'t': 1.6, 'right': 170, 'left': 160, 'lean': 5}, {'t': 2.4, 'right': 12, 'left': 12, 'lean': 0, 'mouth': 0}]),
-    _g('sneezes', 2.0, false, [{'t': 0, 'lean': 0}, {'t': 0.7, 'lean': -10, 'mouth': 0.7, 'look_up': 0.8, 'expr': 'dazed'}, {'t': 0.9, 'lean': 16, 'mouth': 1, 'right_hand': 'mouth', 'look_up': -0.8, 'jump': 0.03}, {'t': 1.3, 'lean': 6, 'mouth': 0.1, 'jump': 0}, {'t': 2.0, 'lean': 0, 'expr': 'confused'}]),
+    _g('sneezes', 2.0, false, [{'t': 0, 'lean': 0}, {'t': 0.7, 'right_hand': 'chest', 'lean': -10, 'mouth': 0.7, 'look_up': 0.8, 'expr': 'dazed'}, {'t': 0.95, 'lean': 16, 'mouth': 1, 'right_hand': 'mouth', 'look_up': -0.8, 'jump': 0.03}, {'t': 1.3, 'lean': 6, 'mouth': 0.1, 'jump': 0}, {'t': 2.0, 'lean': 0, 'expr': 'confused'}]),
     _g('coughs', 1.4, true, [{'t': 0, 'right_hand': 'mouth', 'lean': 0}, {'t': 0.2, 'lean': 9, 'mouth': 0.7, 'expr': 'worried'}, {'t': 0.45, 'lean': 2, 'mouth': 0}, {'t': 0.65, 'lean': 10, 'mouth': 0.7}, {'t': 1.4, 'lean': 0, 'mouth': 0}]),
     _g('bows', 2.0, false, [{'t': 0, 'lean': 0, 'right_hand': 'chest'}, {'t': 0.7, 'lean': 22, 'look_up': -1}, {'t': 1.3, 'lean': 22}, {'t': 2.0, 'lean': 0, 'look_up': 0}]),
     _g('stomps', 0.9, true, [{'t': 0, 'right_hand': 'hip', 'left_hand': 'hip', 'expr': 'angry', 'jump': 0}, {'t': 0.3, 'jump': 0.05, 'lean': -4}, {'t': 0.45, 'jump': 0, 'lean': 3}, {'t': 0.9, 'lean': 0}]),
@@ -50,7 +51,7 @@ final Map<String, GestureDef> builtInGestures = {
     _g('looks up', 2.4, false, [{'t': 0, 'look_up': 0}, {'t': 0.6, 'look_up': 1, 'expr': 'surprised', 'lean': -4}, {'t': 2.4, 'look_up': 1, 'mouth': 0.35}]),
     _g('hides', 2.4, false, [{'t': 0, 'right': 10, 'left': 10}, {'t': 0.5, 'right_hand': 'brow', 'left_hand': 'brow', 'lean': 8, 'expr': 'worried', 'look_up': -0.8}, {'t': 2.4, 'lean': 11}]),
     _g('blushes', 2.2, false, [{'t': 0, 'turn': 0}, {'t': 0.6, 'right_hand': 'mouth', 'turn': -0.6, 'look_up': -0.6, 'expr': 'smile', 'lean': -5}, {'t': 2.2, 'turn': -0.7, 'lean': -7}]),
-    _g('gasps', 2.0, false, [{'t': 0, 'mouth': 0}, {'t': 0.25, 'mouth': 0.9, 'expr': 'surprised', 'right_hand': 'mouth', 'lean': -6, 'jump': 0.03}, {'t': 0.5, 'jump': 0}, {'t': 2.0, 'mouth': 0.5, 'lean': -4}]),
+    _g('gasps', 2.0, false, [{'t': 0, 'mouth': 0}, {'t': 0.38, 'mouth': 0.9, 'expr': 'surprised', 'right_hand': 'mouth', 'lean': -6, 'jump': 0.03}, {'t': 0.6, 'jump': 0}, {'t': 2.0, 'mouth': 0.5, 'lean': -4}]),
     _g('sighs', 2.2, false, [{'t': 0, 'look_up': 0.4, 'lean': -3}, {'t': 0.9, 'look_up': 0.6, 'lean': -4, 'mouth': 0.1}, {'t': 1.5, 'look_up': -0.7, 'lean': 5, 'mouth': 0.35, 'expr': 'worried'}, {'t': 2.2, 'mouth': 0}]),
     _g('throws', 1.8, false, [{'t': 0, 'right': 20}, {'t': 0.6, 'right': 165, 'lean': -9, 'turn': 0.4}, {'t': 0.85, 'right': 70, 'lean': 12, 'mouth': 0.4}, {'t': 1.8, 'right': 20, 'lean': 0}]),
     _g('pushes', 1.8, false, [{'t': 0, 'right': 30, 'turn': 0.7}, {'t': 0.5, 'right': 70, 'left': 50, 'lean': -5}, {'t': 0.8, 'right': 95, 'left': 85, 'lean': 13, 'expr': 'angry'}, {'t': 1.8, 'right': 80, 'left': 70, 'lean': 8}]),
@@ -70,7 +71,7 @@ final Map<String, GestureDef> builtInGestures = {
     _g('raises', 2.0, false, [{'t': 0, 'right': 25}, {'t': 0.7, 'right': 128, 'look_up': 0.5, 'lean': -3}, {'t': 2.0, 'right': 124}]),
     _g('drops', 2.0, false, [{'t': 0, 'right': 70}, {'t': 0.5, 'right': 72, 'expr': 'surprised'}, {'t': 0.8, 'right': 40, 'look_up': -1, 'mouth': 0.6, 'lean': 5}, {'t': 2.0, 'right': 30, 'mouth': 0.2}]),
     _g('shows', 2.2, false, [{'t': 0, 'right': 20}, {'t': 0.6, 'right': 88, 'turn': 0.5, 'expr': 'smile', 'mouth': 0.2}, {'t': 2.2, 'right': 84, 'lean': 4}]),
-    _g('clutches', 2.2, false, [{'t': 0, 'right': 20, 'left': 20}, {'t': 0.35, 'right_hand': 'head', 'left_hand': 'head', 'expr': 'surprised', 'mouth': 0.8}, {'t': 1.0, 'lean': -7}, {'t': 1.6, 'lean': 7, 'mouth': 0.4}, {'t': 2.2, 'lean': 0}]),
+    _g('clutches', 2.2, false, [{'t': 0, 'right': 20, 'left': 20}, {'t': 0.45, 'right_hand': 'head', 'left_hand': 'head', 'expr': 'surprised', 'mouth': 0.8}, {'t': 1.0, 'lean': -7}, {'t': 1.6, 'lean': 7, 'mouth': 0.4}, {'t': 2.2, 'lean': 0}]),
     _g('freezes', 2.0, false, [{'t': 0, 'right': 30, 'left': 30, 'lean': 0}, {'t': 0.2, 'right': 48, 'left': 48, 'expr': 'surprised', 'lean': -6, 'mouth': 0.45}, {'t': 2.0, 'mouth': 0.4}]),
     _g('stares', 2.4, false, [{'t': 0, 'turn': 0.2, 'expr': 'surprised'}, {'t': 1.2, 'lean': 5, 'turn': 0.6}, {'t': 2.4, 'lean': 7}]),
     _g('knocks', 1.2, true, [{'t': 0, 'right': 70, 'turn': 0.7}, {'t': 0.15, 'right': 95, 'lean': 4}, {'t': 0.3, 'right': 72}, {'t': 0.45, 'right': 95, 'lean': 4}, {'t': 0.6, 'right': 72}, {'t': 0.75, 'right': 95, 'lean': 4}, {'t': 1.2, 'right': 70, 'lean': 0}]),
@@ -89,7 +90,7 @@ final Map<String, GestureDef> builtInGestures = {
     _g('steps back', 2.0, false, [{'t': 0, 'lean': 0}, {'t': 0.4, 'lean': -10, 'right': 60, 'left': 60, 'expr': 'worried', 'mouth': 0.4}, {'t': 2.0, 'lean': -7}]),
     _g('sits', 2.8, false, [{'t': 0, 'lean': 0}, {'t': 2.8, 'lean': 0}]),
     _g('waves', 1.6, true, [{'t': 0, 'right': 150, 'expr': 'smile', 'mouth': 0.2}, {'t': 0.4, 'right': 128}, {'t': 0.8, 'right': 155}, {'t': 1.2, 'right': 128}, {'t': 1.6, 'right': 150}]),
-    _g('claps', 0.7, true, [{'t': 0, 'right_hand': 'chest', 'left_hand': 'chest', 'mouth': 0.4, 'expr': 'smile'}, {'t': 0.35, 'right_hand': 'none', 'left_hand': 'none', 'right': 55, 'left': 55}, {'t': 0.7, 'right_hand': 'chest', 'left_hand': 'chest'}]),
+    _g('claps', 0.46, true, [{'t': 0, 'right_hand': 'chest', 'left_hand': 'chest', 'mouth': 0.35, 'expr': 'smile'}, {'t': 0.24, 'right_hand': 'apart', 'left_hand': 'apart', 'lean': 1}, {'t': 0.46, 'right_hand': 'chest', 'left_hand': 'chest', 'lean': 0}]),
     _g('shrugs', 1.8, false, [{'t': 0, 'right': 10, 'left': 10}, {'t': 0.4, 'right': 62, 'left': 62, 'expr': 'confused', 'jump': 0.015}, {'t': 1.2, 'right': 60, 'left': 60}, {'t': 1.8, 'right': 10, 'left': 10, 'jump': 0}]),
   ])
     g.name: g
@@ -99,8 +100,13 @@ Aff _v(double z, double cx, double cy) => Aff.identity.translate(640, 360).scale
 double _h(CharLook lk) => lk.body == 'bala' ? 215.0 : lk.body == 'malli' ? 205.0 : 250.0;
 
 /// Someone standing in a scene: a person, a creature, or the crow on a post.
+Map<int, (double, double, String)> _talkHands(double t, Planned s, int seed) => {
+      for (final f in const [1, -1])
+        if (talkingHand(f, t, s.d, s.shot.line ?? '', seed) case final h?) f: h
+    };
+
 void _one(Cx c, GoldenCharacter ch, double x, double gy, double dirn, double t,
-    {double mouth = 0, String? expr, int seed = 1, Map<int, double>? arm, double lookY = 0.05, double turn = 0.95, double k = 1, String place = ''}) {
+    {double mouth = 0, String? expr, int seed = 1, Map<int, double>? arm, Map<int, (double, double, String)>? hands, double lookY = 0.05, double turn = 0.95, double k = 1, String place = ''}) {
   if (ch.kind == 'crow') {
     // he listens from the top of a stone post, at their eye level
     final top = gy - 128;
@@ -123,7 +129,7 @@ void _one(Cx c, GoldenCharacter ch, double x, double gy, double dirn, double t,
   }
   person(c, ch.look.body, x, gy, _h(ch.look) * k,
       charLook: ch.look, t: t + seed * 0.7, mouth: mouth, blink: blinkAt(t, seed), expr: expr ?? ch.expr,
-      turn: turn * dirn, look: (0.62 * dirn, lookY), arm: arm, stick: false);
+      turn: turn * dirn, look: (0.62 * dirn, lookY), arm: arm, hands: hands, stick: false);
 }
 
 bool paint6(ui.Canvas cv, Planned s, double t, PlaceImages pl, CastBook? cast) {
@@ -148,7 +154,6 @@ bool paint6(ui.Canvas cv, Planned s, double t, PlaceImages pl, CastBook? cast) {
       final c = Cx(cv, _v(z, cx, cy));
       for (var i = 0; i < who.length && i < 2; i++) {
         final dirn = i == 0 ? 1.0 : -1.0, talking = who[i].name == speaker;
-        final beat = talking ? math.min(1.0, m * 1.6) : 0.0;
         final other = who.length > 1 ? who[1 - i] : who[i];
         final dy = (_h(who[i].look) - _h(other.look)) / 260; // look up at a grown-up, down at a child
         _one(c, who[i], place: place, mid - dirn * gap, gy, dirn, t,
@@ -157,10 +162,9 @@ bool paint6(ui.Canvas cv, Planned s, double t, PlaceImages pl, CastBook? cast) {
             lookY: dy.clamp(-0.3, 0.3),
             expr: talking ? ex['expr'] as String? : ex['hears'] as String?,
             k: k,
-            // the hands speak too: the near one opens on the loud words
-            arm: talking
-                ? {1: 0.3 + (i == 0 ? 0.75 : 0.2) * beat + 0.12 * math.sin(t * 2.3), -1: 0.3 + (i == 0 ? 0.2 : 0.75) * beat + 0.1 * math.sin(t * 1.9)}
-                : const {1: 0.18, -1: 0.18});
+            // the hands speak too, with the phrases and not with every sound
+            hands: talking ? _talkHands(t, s, i + 2) : null,
+            arm: {for (final f in const [1, -1]) f: 0.16 + 0.025 * math.sin(t * 1.5 + i * 2 + f)});
       }
       if (shop) shopCounter(c);
       return true;

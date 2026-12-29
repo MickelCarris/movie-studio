@@ -5,6 +5,7 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'creature.dart';
+import 'arms.dart';
 import 'cx.dart';
 import 'real.dart' show SceneLight;
 import 'pyrandom.dart';
@@ -588,6 +589,9 @@ class CharLook {
   });
 
   /// A creature as a look, so every scene can use it like a person.
+  /// The same look with the sleeves of [k] (clothes differ from the side).
+  CharLook withSleeve(C3 k) => CharLook(body: body, skin: skin, skinD: skinD, top: top, bottom: bottom, sleeve: k, accent: accent);
+
   factory CharLook.ofCreature(CreatureLook k) => CharLook(
       body: 'murugan', skin: k.body, skinD: k.body * 0.79, hair: k.body, top: k.body, bottom: k.body,
       sleeve: k.body, accent: k.accent, creature: k);
@@ -770,6 +774,7 @@ void person(Cx c, String who, double x, double y, double h,
     double walk = 0.0,
     Look look = (0, 0),
     Map<int, double>? arm,
+    Map<int, (double, double, String)>? hands,
     double seedr = 0,
     double flip = 1,
     bool stick = true,
@@ -787,7 +792,7 @@ void person(Cx c, String who, double x, double y, double h,
   if (charLook?.stare ?? false) blink = 0;
   _own(charLook, () => _shadeLayer(c, x, y, h, flip, () => _personRaw(c, who, x, y, h,
       charLook: charLook, t: t, mouth: mouth, blink: blink, expr: expr, pose: pose, walk: walk, look: look,
-      arm: arm, seedr: seedr, flip: flip, stick: stick, back: back)));
+      arm: arm, hands: hands, seedr: seedr, flip: flip, stick: stick, back: back)));
   faceTurn = 0;
   _turnDx = 0;
 }
@@ -801,6 +806,7 @@ void _personRaw(Cx c, String who, double x, double y, double h,
     double walk = 0.0,
     Look look = (0, 0),
     Map<int, double>? arm,
+    Map<int, (double, double, String)>? hands,
     double seedr = 0,
     double flip = 1,
     bool stick = true,
@@ -1056,16 +1062,16 @@ void _personRaw(Cx c, String who, double x, double y, double h,
     final sx = hx + s * tw * 0.95, sy = shy + 3 * u;
     final ang = a[s] ?? (walk == 0 ? 0.15 : 0.15 + _sin(ph + (s == 1 ? pi : 0)) * 0.5);
     shoulderPos[s] = (x + flip * (sx - x), sy);
-    if (ang.isNaN) continue; // the caller draws this arm itself (hugs)
-    final ex = sx + s * _sin(ang) * 20 * u, ey = sy + _cos(ang) * 20 * u;
-    final sleeve = lk.sleeve;
-    final mx = sx + (ex - sx) * 0.5 + s * 1.2 * u, my = sy + (ey - sy) * 0.5;
-    taper(c, sx, sy, mx, my, 6.2 * u * chub, 5 * u, lk.skin);
-    taper(c, mx, my, ex, ey, 5 * u, 4 * u, lk.skin);
-    taper(c, sx, sy, sx + (ex - sx) * 0.4, sy + (ey - sy) * 0.4, 8 * u * chub, 6.5 * u * chub, sleeve);
-    hand(c, ex, ey + 1 * u, 3 * u, -s * ang * 0.5, lk.skin, -s.toDouble());
-    handPos[s] = (x + flip * (ex - x), ey + 1 * u);
-    shoulderPos[s] = (x + flip * (sx - x), sy);
+    if (ang.isNaN && hands?[s] == null) continue; // the caller draws this arm itself (hugs)
+    final told = hands?[s];
+    // hanging: a little in front of the body, the elbow never quite straight
+    final raised = ang.abs() > 0.62;
+    final to = told != null
+        ? (sx + s * told.$1 * u, sy + told.$2 * u)
+        : (sx + s * (_sin(ang) * (raised ? 21.2 : 20.4) + (raised ? 0 : 0.9)) * u, sy + _cos(ang) * (raised ? 21.2 : 21.8) * u);
+    final (ex, ey) = drawArm(c, lk, s, (sx, sy), to, u,
+        chub: chub, pose: told?.$3 ?? (raised ? 'open' : 'rest'), wrist: told != null ? 0 : raised ? s * 0.12 * _sin(t * 2 + s) : s * 0.16, hint: raised || told != null ? null : (sx + s * 6 * u, sy + 13 * u));
+    handPos[s] = (x + flip * (ex - x), ey);
     if (lk.stick && s == 1 && stick) {
       c.setLineWidth(2.4 * u);
       rgb(c, const C3(0.45, 0.28, 0.12));
@@ -1608,7 +1614,8 @@ void _personSideRaw(Cx c, String who, double x, double y, double h,
     final sx = hip0 + 2 * u + lean * 20 * u, sy = hip1 - 24 * u;
     final a = -(!run ? 0.55 : 0.9) * _sin(phi);
     var ex = sx + _sin(a) * 12 * u, ey = sy + _cos(a) * 12 * u;
-    var fa = a + (!run ? 0.35 : 1.3);
+    // the forearm follows a moment later, as it does on people
+    var fa = a + (!run ? 0.3 + 0.16 * -_sin(phi - 0.7) : 1.35 + 0.2 * -_sin(phi - 0.5));
     var hx_ = ex + _sin(fa) * 11 * u, hy_ = ey + _cos(fa) * 11 * u;
     final held = near ? carry : farCarry;
     final holding = held != null;
@@ -1626,21 +1633,10 @@ void _personSideRaw(Cx c, String who, double x, double y, double h,
       hy_ = sy + math.sin(base) * d;
       fa = math.atan2(hx_ - ex, hy_ - ey);
     }
-    final k = lk.skin;
-    final o = 1.3 * u;
-    taper(c, sx, sy, ex, ey, 5.5 * u * chub + o, 4.6 * u + o, ink);
-    taper(c, ex, ey, hx_, hy_, 4.6 * u + o, 3.8 * u + o, ink);
-    taper(c, sx, sy, ex, ey, 5.5 * u * chub, 4.6 * u, k);
-    taper(c, ex, ey, hx_, hy_, 4.6 * u, 3.8 * u, k);
-    if (holding) {
-      hand(c, hx_, hy_ + 1.2 * u, 3.0 * u, -pi / 2, k, 1, 0.55);
-    } else {
-      hand(c, hx_, hy_, 2.6 * u, -fa, k);
-    }
-    if (near) {
-      final sl = body == 'grandma' ? lk.sleeve : top;
-      taper(c, sx, sy, sx + (ex - sx) * 0.45, sy + (ey - sy) * 0.45, 7 * u * chub, 6 * u, sl);
-    }
+    final cloth = lk.withSleeve(body == 'grandma' ? lk.sleeve : top);
+    // seen from the side elbows point back and the forearm swings forward
+    drawArm(c, cloth, 1, (sx, sy), (hx_, hy_), u,
+        chub: chub, hint: (ex, ey), pose: holding ? 'hold' : run ? 'fist' : 'rest', palm: holding ? -pi / 2 + 0.25 : null, wrist: holding ? 0 : 0.12 + 0.1 * _sin(phi - 0.9), stretch: 1.0);
   }
 
   armF(ph + pi, false);
@@ -1936,6 +1932,7 @@ void personSit(Cx c, String who, double x, double y, double h,
     String expr = 'smile',
     Look look = (0, 0),
     Map<int, double>? arm,
+    Map<int, (double, double, String)>? hands,
     CharLook? charLook}) {
   if (charLook?.creature case final cr?) {
     drawCreature(c, cr, x, y, h, t: t, mouth: mouth, blink: blink, expr: expr, look: look, arm: arm);
@@ -1968,7 +1965,7 @@ void personSit(Cx c, String who, double x, double y, double h,
   c.rectangle(x - 200 * u, y - 200 * u, 400 * u, 186 * u);
   c.clip();
   person(c, who, x, y + 27 * u, h,
-      t: t, mouth: mouth, blink: blink, expr: expr, look: look, arm: arm, stick: false, charLook: lk);
+      t: t, mouth: mouth, blink: blink, expr: expr, look: look, arm: arm, hands: hands, stick: false, charLook: lk);
   c.restore();
 }
 

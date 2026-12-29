@@ -18,10 +18,10 @@
 // mouth: 0..1, expr: smile | angry | blank | confused | dazed | smug | surprised | worried.
 import 'dart:math' as math;
 
+import 'arms.dart';
 import 'art.dart';
 import 'cx.dart';
 import 'scenes.dart' show blinkAt;
-import 'scenes4.dart' show bentArm;
 
 class GestureError implements Exception {
   final String message;
@@ -31,7 +31,7 @@ class GestureError implements Exception {
 }
 
 const gestureExprs = {'smile', 'angry', 'blank', 'confused', 'dazed', 'smug', 'surprised', 'worried'};
-const handSpots = {'head', 'brow', 'mouth', 'ear', 'chest', 'hip'};
+const handSpots = {'head', 'brow', 'mouth', 'ear', 'chest', 'hip', 'apart', 'eye'};
 const _nums = {'right': (0.0, 180.0), 'left': (0.0, 180.0), 'lean': (-25.0, 25.0), 'jump': (0.0, 0.35),
   'turn': (-1.0, 1.0), 'look_up': (-1.0, 1.0), 'mouth': (0.0, 1.0)};
 
@@ -114,6 +114,60 @@ class GestureDef {
         ],
       };
 
+  double _clock(double t) => loop && length > 0 ? t % length : t.clamp(0, length).toDouble();
+
+  /// Each key's hand: a spot on the body, or an angle.
+  List<(double, String?, double)> _hands(int side) {
+    var a = 8.0;
+    String? s;
+    return [
+      for (final k in keys)
+        () {
+          a = k.nums[side == 1 ? 'right' : 'left'] ?? a;
+          if (side == 1 ? k.hasRightHand : k.hasLeftHand) s = side == 1 ? k.rightHand : k.leftHand;
+          return (k.t, s, a);
+        }()
+    ];
+  }
+
+  /// The spot a hand is at or on its way to.
+  String? spotAt(double t, int side) {
+    final k = _hands(side), tt = _clock(t);
+    final i = k.lastIndexWhere((e) => e.$1 <= tt + 1e-6);
+    final now = k[math.max(0, i)], next = i + 1 < k.length ? k[i + 1] : now;
+    return next.$1 > now.$1 && (tt - now.$1) / (next.$1 - now.$1) > 0.6 ? next.$2 : now.$2;
+  }
+
+  /// Where the hand is, from the shoulder, in % of the height: outwards and down;
+  /// then the bend of the wrist, and whether the hand is at the face or the hip.
+  (double, double, double, bool) handAt(double t, int side) {
+    final k = _hands(side), tt = _clock(t);
+    (double, double) place((double, String?, double) e) => switch (e.$2) {
+          'head' => (-1.5, -26.0),
+          'brow' => (-4.5, -22.0),
+          'mouth' => (-8.5, -11.0),
+          'ear' => (1.5, -18.0),
+          'chest' => (-9.8, 8.0),
+          'apart' => (-2.0, 4.5), // before the chest, a little away from the other hand
+          'eye' => (-6.0, -18.5),
+          'hip' => (1.0, 20.5),
+          _ => (e.$3 <= 35 ? math.sin(e.$3 * math.pi / 180) * 20.4 + 0.9 : math.sin(e.$3 * math.pi / 180) * 21.2, math.cos(e.$3 * math.pi / 180) * (e.$3 <= 35 ? 21.8 : 21.2)),
+        };
+    (double, double) at(double tm) {
+      final i = math.max(0, k.lastIndexWhere((e) => e.$1 <= tm + 1e-6));
+      final a = place(k[i]);
+      if (i + 1 >= k.length) return a;
+      final b = place(k[i + 1]), d = math.sqrt(math.pow(b.$1 - a.$1, 2) + math.pow(b.$2 - a.$2, 2));
+      if (d < 0.3) return a;
+      return swingHand((0, 0), a, b, lateStart(tm, k[i].$1, k[i + 1].$1, d), 1);
+    }
+
+    final p = at(tt), o = at(math.max(0, tt - 0.05)), l = math.max(1.0, math.sqrt(p.$1 * p.$1 + p.$2 * p.$2));
+    final lag = -(p.$1 * (p.$2 - o.$2) - p.$2 * (p.$1 - o.$1)) / l * 0.13;
+    final spot = spotAt(t, side);
+    return (p.$1, p.$2, lag.clamp(-0.6, 0.6), spot != null);
+  }
+
   /// The pose at time [t] (seconds): numbers glide between keys, faces and
   /// hand spots change at their key.
   Pose at(double t) {
@@ -179,6 +233,23 @@ void paintGesture(Cx c, CharLook lk, GestureDef g, double x, double gy, double h
   final u = h / 100;
   final rad = math.pi / 180;
   final lift = p.jump * h;
+  final front = const {'claps', 'prays'}.contains(g.name); // both hands before the chest
+  final hands = {for (final side in const [1, -1]) side: g.handAt(t, side)};
+  String pose(int side) => switch (g.spotAt(t, side)) {
+        'hip' => 'fist',
+        'mouth' || 'head' || 'brow' => 'flat',
+        'eye' => 'flat',
+        'apart' => 'flat',
+        'chest' => const {'claps', 'prays'}.contains(g.name) ? 'flat' : 'rest',
+        'ear' => 'open',
+        _ => RegExp(r'^(?:holds|picks|takes|grabs|drinks|throws|pulls|digs|sweeps|reads|unfolds|lifts|shows)').hasMatch(g.name)
+            ? 'hold'
+            : g.name.startsWith('points') && side == 1
+                ? 'point'
+                : hands[side]!.$2 > 15
+                    ? 'rest'
+                    : 'open',
+      };
   c.save();
   c.translate(x, gy - lift);
   c.rotate(p.lean * rad);
@@ -191,36 +262,22 @@ void paintGesture(Cx c, CharLook lk, GestureDef g, double x, double gy, double h
       expr: p.expr,
       turn: p.turn,
       look: (p.turn * 0.4, -p.lookUp * 0.5),
-      arm: {
-        // raised arms are drawn after the head (below), so the head does not hide them
-        1: p.rightHand != null || p.right > 130 ? double.nan : p.right * rad,
-        -1: p.leftHand != null || p.left > 130 ? double.nan : p.left * rad,
+      arm: const {1: double.nan, -1: double.nan},
+      hands: {
+        for (final side in const [1, -1])
+          if (!front && hands[side]!.$2 > -8 && !hands[side]!.$4) side: (hands[side]!.$1, hands[side]!.$2, pose(side)),
       });
-  for (final (side, ang, spot) in [(1, p.right, p.rightHand), (-1, p.left, p.leftHand)]) {
-    if (spot != null || ang <= 130) continue;
-    final (sx, sy) = shoulderPos[side] ?? (x + side * 12 * u, gy - lift - 62 * u);
-    final a = ang * rad;
-    final hand = (sx + side * math.sin(a) * 21 * u, sy + math.cos(a) * 21 * u);
-    final elbow = (sx + side * math.sin(a) * 10.5 * u + side * 1.5 * u, sy + math.cos(a) * 10.5 * u);
-    bentArm(c, lk, side, elbow, hand, u);
+  // raised arms and hands at the face are drawn after the head, so it does not hide them
+  if (lk.creature != null && lk.creature!.plan != 'biped') {
+    c.restore();
+    return;
   }
-  // hands that go to a spot on the body: the arm bends at the elbow
-  final headY = gy - lift - 77 * u;
-  for (final (side, spot) in [(1, p.rightHand), (-1, p.leftHand)]) {
-    if (spot == null) continue;
-    final (sx, sy) = shoulderPos[side] ?? (x + side * 12 * u, gy - lift - 62 * u);
-    final hand = switch (spot) {
-      'head' => (x + side * 4 * u, headY - 12 * u),
-      'brow' => (x + side * 6 * u, headY - 5 * u),
-      'mouth' => (x + side * 2 * u, headY + 6 * u),
-      'ear' => (x + side * 12 * u, headY),
-      'chest' => (x + side * 2 * u, sy + 12 * u),
-      _ => (sx + side * 3 * u, sy + 31 * u), // hip
-    };
-    final elbow = spot == 'hip'
-        ? (sx + side * 16 * u, sy + 16 * u)
-        : (sx + side * 12 * u, (sy + hand.$2) / 2 + 10 * u);
-    bentArm(c, lk, side, elbow, hand, u);
+  for (final side in const [-1, 1]) {
+    final (ox, oy, lag, face) = hands[side]!;
+    if (!front && oy > -8 && !face) continue;
+    final s = shoulderPos[side] ?? (x + side * 11.2 * u, gy - lift - 59 * u);
+    handPos[side] = drawArm(c, lk, side, s, (s.$1 + side * ox * u, s.$2 + oy * u), u,
+        pose: pose(side), palm: g.name == 'prays' && g.spotAt(t, side) == 'chest' ? math.pi - side * 0.12 : g.name == 'claps' ? math.pi - side * 0.35 : null, wrist: side * lag, air: true, stretch: 1.16, chub: lk.body == 'bala' ? 1.12 : 1, hint: g.spotAt(t, side) == 'hip' ? (s.$1 + side * 13 * u, s.$2 + 10 * u) : null);
   }
   c.restore();
 }

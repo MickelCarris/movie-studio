@@ -201,6 +201,22 @@ StageCue? dailyFor(String text, {required List<String> people, required List<Str
   }
 
   // ---- small human things
+  if (one != null && has('points?|pointing') && !has('points? out|gun|stick')) {
+    final up = has('sky|up|moon|stars?|sun|tree|roof|bird|crow'), down = has('ground|down|floor|footprints?|shadow|feet'), at = two;
+    final (double, double) aim = up ? (25.0, 82.0) : down ? (22.0, 38.0) : (29.0, 66.0);
+    return StageCue(
+        _s(3.0, [
+          _a('A', [
+            {'t': 0, 'x': at == null ? 0 : -75, 'face': 0.4, 'expr': 'blank'},
+            {'t': 0.8, 'front': [aim.$1, aim.$2], 'hand': 'point', 'face': 0.75, 'look_up': up ? 0.8 : down ? -0.8 : 0.1, 'expr': 'surprised', 'mouth': 0.3},
+            {'t': 1.5, 'front': [aim.$1 - 2, aim.$2 - 1.5], 'hand': 'point', 'mouth': 0.1},
+            {'t': 1.8, 'front': [aim.$1 + 0.5, aim.$2 + 0.5], 'hand': 'point', 'mouth': 0.3},
+          ]),
+          if (at != null) _a('B', [{'t': 0, 'x': 85, 'face': -0.6}, {'t': 1.3, 'expr': 'surprised'}]),
+        ], fx: dim, zoom: at == null ? 2.1 : 1.9),
+        [one, if (at != null) at],
+        sounds: const [(0.6, 'whoosh', 0.3)]);
+  }
   if (doers.isNotEmpty && has('finger') && has('lips|mouth') || doers.isNotEmpty && has('shush(?:es)?|hush(?:es)?')) {
     final n = doers.take(3).toList();
     return StageCue(
@@ -208,12 +224,26 @@ StageCue? dailyFor(String text, {required List<String> people, required List<Str
           for (var i = 0; i < n.length; i++)
             _a('ABC'[i], [
               {'t': 0, 'x': (i - (n.length - 1) / 2) * 120, 'face': 0, 'expr': 'blank'},
-              {'t': 1.4, 'front': [5, 69], 'expr': has('smil\\w+') || n.length > 1 ? 'smile' : 'blank'},
-              {'t': 2.8, 'front': [5, 69]},
+              {'t': 1.4, 'front': [5, 66], 'hand': 'point', 'expr': has('smil\\w+') || n.length > 1 ? 'smile' : 'blank'},
+              {'t': 2.8, 'front': [5, 66]},
             ])
         ], fx: dim, zoom: n.length > 1 ? 1.8 : 2.2),
         n,
         sounds: const [(1.3, 'whispers', 0.6)]);
+  }
+  if (doers.isNotEmpty && has('covers?|covering|hides?|shuts?|holds?') && has('mouth|eyes|ears|face') && !has('blanket|with (?:the|a)|lamp|foot')) {
+    final n = doers.take(2).toList(), mouth = has('mouth'), eyes = has('eyes|face');
+    return StageCue(
+        _s(3.2, [
+          for (var i = 0; i < n.length; i++)
+            _a('AB'[i], [
+              {'t': 0, 'x': n.length == 1 ? 0 : i == 0 ? -75 : 75, 'face': 0.1, 'expr': 'surprised', if (mouth) 'mouth': 0.5},
+              {'t': 0.7, 'front': mouth ? [2, 67] : eyes ? [6, 78] : [13, 77], if (!mouth) 'back': eyes ? [-6, 78] : [-13, 77], 'hand': 'flat', 'hand_back': 'flat', 'expr': 'worried', 'mouth': 0, if (!mouth) 'eyes': eyes ? 1 : 0.8},
+              {'t': 1.6, 'shake': 0.8},
+            ])
+        ], fx: dim, zoom: n.length == 1 ? 2.25 : 1.95),
+        n,
+        sounds: const [(0.5, 'rustle', 0.4)]);
   }
   if (one != null && two != null && has('taps?|pats?|touch(?:es)?|pokes?') && has('shoulder|back|arm|head')) {
     return StageCue(

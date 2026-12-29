@@ -9,6 +9,7 @@
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'arms.dart';
 import 'art.dart';
 import 'bgs.dart' show drawPlace;
 import 'cast.dart';
@@ -138,26 +139,32 @@ bool paint5(ui.Canvas cv, Planned s, double t, PlaceImages pl, CastBook? cast) {
       final z = shop ? 1.18 : 1.75, cy = shop ? 440.0 : 512.0;
       drawPlace(cv, pl.get(place, false), z, 640, cy);
       final c = Cx(cv, _v(z, 640, cy));
-      final xa = shop ? 520.0 : 560.0, xb = shop ? 760.0 : 720.0;
+      final xa = shop ? 545.0 : 573.0, xb = shop ? 735.0 : 707.0;
       final gy = shop ? 700.0 : 660.0, k = shop ? 1.5 : 1.0;
       final ha = _height(a) * k, hb = _height(b) * k;
-      // the giver reaches out (0-0.7 s), the thing crosses (0.7-1.4 s), the other one takes it
-      final reach = _e(t / 0.7) * (1 - _e((t - 1.6) / 0.6));
-      final take = _e((t - 0.5) / 0.6);
-      final cross = _e((t - 0.7) / 0.7);
+      // the giver reaches out, the other hand comes to meet it, both hold the thing
+      // for a moment, then the giver lets go and it is drawn in
+      const hang = (3.7, 21.5), own = (7.0, 12.0);
+      (double, double) move((double, double) p, (double, double) q, double t0, double len) => swingHand((0, 0), p, q, ((t - t0) / len).clamp(0.0, 1.0), 1);
+      (double, double) meet(double x, double h, double dir) => ((640 - x) * dir / (h / 100) - 11.6, 59 - (gy - (gy - math.min(ha, hb) * 0.5)) / (h / 100));
+      final ma = meet(xa, ha, 1), mb = meet(xb, hb, -1);
+      final h1 = t < 1.35 ? move(own, ma, 0.2, 0.55) : move(ma, hang, 1.4, 0.55), h2 = t < 1.35 ? move(hang, mb, 0.55, 0.5) : move(mb, own, 1.45, 0.6);
+      final reach = _e(t / 0.7) * (1 - _e((t - 1.6) / 0.6)), take = _e((t - 0.5) / 0.6), cross = t < 1.3 ? 0.0 : 1.0;
       if (!shop) {
         softShadow(c, xa, gy + 2, 50, 9, 0.35);
         softShadow(c, xb, gy + 2, 50, 9, 0.35);
       }
       person(c, a.body, xa, gy, ha,
           charLook: a, t: t, mouth: s.shot.speaker == an ? m : 0, blink: blinkAt(t, 1),
-          expr: (ex['expr'] as String?) ?? 'smile', turn: 0.6, arm: {1: 0.2 + 1.1 * reach, -1: 0.15});
+          expr: (ex['expr'] as String?) ?? 'smile', turn: 0.6, arm: {1: 0.2 + 1.1 * reach, -1: 0.15},
+          hands: {1: (h1.$1, h1.$2, t < 1.32 ? 'hold' : t < 1.7 ? 'open' : 'rest')});
       final (ax, ay) = handPos[1] ?? (580.0, 560.0);
       person(c, b.body, xb, gy, hb,
           charLook: b, t: t, mouth: s.shot.speaker == bn ? m : 0, blink: blinkAt(t, 2),
-          expr: cross > 0.9 ? 'smile' : 'surprised', turn: -0.6, flip: -1, arm: {1: 0.25 + 0.95 * take, -1: 0.15});
+          expr: cross > 0.9 ? 'smile' : 'surprised', turn: -0.6, flip: -1, arm: {1: 0.25 + 0.95 * take, -1: 0.15},
+          hands: {1: (h2.$1, h2.$2, t < 0.6 ? 'rest' : t < 1.12 ? 'open' : 'hold')});
       final (bx, by) = handPos[1] ?? (700.0, 560.0);
-      final x = ax + (bx - ax) * cross, y = ay + (by - ay) * cross - 30 * math.sin(cross * math.pi);
+      final x = cross == 0 ? ax : bx, y = cross == 0 ? ay : by;
       if (shop) shopCounter(c);
       handedThing(c, thing, x, y, math.min(ha, hb) * 0.32, t);
       return true;
