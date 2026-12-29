@@ -14,6 +14,7 @@ import 'cast.dart';
 import 'cx.dart';
 import 'gestures.dart' show gestureExprs;
 import 'places4.dart' show shopCounter;
+import 'rich_places.dart' show villageWall;
 import 'scenes.dart';
 import 'scenes4.dart' show bentArm;
 import 'scenes5.dart' show handedThing;
@@ -88,6 +89,7 @@ Map<String, Object?> checkStage(Object? j) {
                 if (k['way'] != null) 'way': stageWays.contains('${k['way']}') ? '${k['way']}' : throw StageError('unknown way "${k['way']}".'),
                 if (k['face'] != null) 'face': num_(k['face'], 'face', -1, 1),
                 if (k['lean'] != null) 'lean': num_(k['lean'], 'lean', -180, 180),
+                if (k['foot'] != null) 'foot': num_(k['foot'], 'foot', 0, 16),
                 if (k['shake'] != null) 'shake': num_(k['shake'], 'shake', 0, 8),
                 if (k['mouth'] != null) 'mouth': num_(k['mouth'], 'mouth', 0, 1),
                 if (k['eyes'] != null) 'eyes': num_(k['eyes'], 'eyes', 0, 1),
@@ -247,9 +249,13 @@ Set<(String, bool)> placesForStage(Shot s) => s.kind == 'stage' ? {((s.ex['place
 
 Aff _v(double z, double cx, double cy) => Aff.identity.translate(640, 360).scale(z, z).translate(-cx, -cy);
 
+/// The scene is in the open air: a window or a door needs the wall of a house.
+bool stageOutside = false;
+
 bool paintStage(ui.Canvas cv, Planned s, double t, PlaceImages pl, CastBook? cast) {
   if (s.kind != 'stage') return false;
   final place = (s.ex['place'] as String?) ?? 'square', shop = place == 'shop';
+  stageOutside = RegExp('square|lane|village|forest|river|field|street|market').hasMatch(place);
   final spec = (s.ex['stage'] as Map).cast<String, Object?>();
   final names = [for (final n in (s.ex['who'] as List?) ?? const []) '$n'];
   final mid = place == 'village_night'
@@ -264,7 +270,14 @@ bool paintStage(ui.Canvas cv, Planned s, double t, PlaceImages pl, CastBook? cas
 /// Draws a moment. [who]: the characters playing A, B, C...
 void drawStage(ui.Canvas cv, Map<String, Object?> spec, double t, double d, List<GoldenCharacter?> who, {double mid = 640, double gy = 660, double k = 1, required void Function(double z, double cx, double cy) background, void Function(Cx)? front}) {
   final length = _n(spec, 'length', 3);
-  final tt = math.min(t, length);
+  var tt = math.min(t, length);
+  // a shot can last longer than its action (someone still speaks): what goes on
+  // and on keeps going on, there and back again
+  final again = (spec['again'] as num?)?.toDouble();
+  if (again != null && t > length) {
+    final span = length - again, q = (t - length) % (2 * span);
+    tt = q < span ? length - q : again + q - span;
+  }
   final bodies = <String, _Body>{};
   final fx = ((spec['fx'] as List?) ?? const []).cast<Map>();
   var lo = 1e9, hi = -1e9, top = 0.0;
@@ -286,9 +299,20 @@ void drawStage(ui.Canvas cv, Map<String, Object?> spec, double t, double d, List
       // only the last step brings the feet together
       b.toGo = now.b['way'] == 'walk' || now.b['way'] == 'run' ? left + b.h * 4 : left;
     }
-    b.falls = (a['keys'] as List).cast<Map>().any((k) => _n(k, 'lean', 0).abs() > 32);
+    b.falls = (a['keys'] as List).cast<Map>().any((k) => k['way'] != 'kneel' && k['stoop'] == null && b.now.a['stoop'] == null && _n(k, 'lean', 0).abs() > 42);
     // nobody stands like a post: the weight goes from foot to foot
     if (b.bends && way == 'stand') b.lean += 0.6 * math.sin(t * 1.2 + i * 1.9);
+    if ((b.walks || way == 'fly') && t > length && again == null) {
+      // still on his way when the action ends: he goes on, at the same speed
+      final xs = (a['keys'] as List).cast<Map>().where((k) => k['x'] != null).toList();
+      if (xs.length > 1) {
+        final v = (_n(xs.last, 'x', 0) - _n(xs[xs.length - 2], 'x', 0)) / math.max(0.1, _n(xs.last, 't', 0) - _n(xs[xs.length - 2], 't', 0));
+        if (_n(xs.last, 't', 0) > length - 0.1) {
+          b.x += v * (t - length) * k;
+          b.toGo = b.h * 4 - v.abs() * (t - length) * k;
+        }
+      }
+    }
     final sh = now.v('shake', 0);
     if (sh > 0) b.x += sh * math.sin(t * 43 + i);
     bodies['${a['who']}'] = b;
@@ -314,7 +338,8 @@ void drawStage(ui.Canvas cv, Map<String, Object?> spec, double t, double d, List
   final wide = follow != null ? 330.0 : hi - lo;
   final z = ((spec['zoom'] as num?)?.toDouble() ?? math.min(1280 / (wide + 330) / k, 560 / (top + 40) / k).clamp(1.08, 2.25).toDouble()) + 0.05 * (t / d);
   final edge = 640 / z;
-  final cx = (follow != null ? follow.x : mid + (lo + hi) / 2 * k).clamp(edge, 1280 - edge).toDouble();
+  // running along: the village goes by, the camera never stops at its end
+  final cx = follow != null ? follow.x : (mid + (lo + hi) / 2 * k).clamp(edge, 1280 - edge).toDouble();
   final cy = math.max(360 / z, math.min(gy - math.min(top, 330) * k * 0.52, 719 - 360 / z));
   var jolt = 0.0;
   for (final f in fx) {
@@ -490,8 +515,9 @@ void _drawBody(Cx c, _Body b, double t, int seed, Map<String, _Body> all) {
   } else if (way == 'back') {
     personBack(c, lk.body, b.x, b.y, b.h, t: t, charLook: lk, arms: hands[true] != null ? 2.6 : 0);
   } else {
-    final side = f.toInt();
-    posed(bend: b.bends ? b.lean * math.pi / 180 : 0, crouch: b.bends && b.lean.abs() > 12 ? (b.lean.abs() - 12) / 40 : b.falls ? 0.55 * math.sin((b.lean.abs() * 2).clamp(0.0, 180.0) * math.pi / 180) : 0, pitch: -b.now.v('look_up', 0) * 0.7, () => person(c, lk.body, b.x, b.y, b.h, charLook: lk, t: t, mouth: mouth, blink: blink, expr: expr, pose: way == 'kneel' ? 'kneel' : 'stand', stick: false, turn: b.face * 0.85, look: (
+    final side = f.toInt(), foot = b.now.v('foot', 0);
+    footOut = foot > 0 ? 1.1 : 0.15;
+    posed(feet: {side: foot}, bend: b.bends ? b.lean * math.pi / 180 : 0, crouch: b.bends && b.lean.abs() > 12 ? (b.lean.abs() - 12) / 40 : b.falls ? 0.55 * math.sin((b.lean.abs() * 2).clamp(0.0, 180.0) * math.pi / 180) : 0, pitch: -b.now.v('look_up', 0) * 0.7, () => person(c, lk.body, b.x, b.y, b.h, charLook: lk, t: t, mouth: mouth, blink: blink, expr: expr, pose: way == 'kneel' ? 'kneel' : 'stand', stick: false, turn: b.face * 0.85, look: (
       b.face * 0.55,
       -b.now.v('look_up', 0) * 0.6
     ), arm: {
@@ -767,7 +793,7 @@ void _fx(Cx c, Map f, double t, double a, Map<String, _Body> bodies, double mid,
 
 const stageThings = {
   'broom', 'banana peel', 'stone', 'laddu', 'pot', 'broken pot', 'torch', 'towel', 'bucket', 'cot', 'window', 'coconut tree', 'well', 'bush', //
-  'ladder', 'ball', 'rope', 'rope knot', 'kolam', 'bicycle', 'plate', 'cooking pot', 'mat', 'box', 'hole', 'umbrella', 'lamp',
+  'ladder', 'ball', 'rope', 'rope knot', 'kolam', 'bicycle', 'plate', 'cooking pot', 'mat', 'box', 'hole', 'umbrella', 'lamp', 'pot front', 'wall', 'high wall', 'tumbler', 'comb',
 };
 
 /// A thing at (0, 0): what is held has its middle there, what stands has its foot there.
@@ -833,6 +859,26 @@ void stageThing(Cx c, String what, double s, double t, double open) {
           c.fill();
         }
       }
+    case 'pot front':
+      // the near side of the cooking pot: what is stirred in it is behind this
+      c.save();
+      c.rectangle(-s, -s * 1.13, s * 2, s * 1.13);
+      c.clip();
+      c.translate(0, -s * 0.3);
+      c.newPath();
+      c.moveTo(-s * 0.32, -s * 0.87);
+      c.curveTo(-s * 0.26, -s * 0.755, s * 0.26, -s * 0.755, s * 0.32, -s * 0.87);
+      c.curveTo(s * 0.24, -s * 0.72, s * 0.55, -s * 0.68, s * 0.55, -s * 0.38);
+      c.curveTo(s * 0.55, -s * 0.08, s * 0.28, 0, 0, 0);
+      c.curveTo(-s * 0.28, 0, -s * 0.55, -s * 0.08, -s * 0.55, -s * 0.38);
+      c.curveTo(-s * 0.55, -s * 0.68, -s * 0.24, -s * 0.72, -s * 0.32, -s * 0.87);
+      c.closePath();
+      final fa = inAir(const C3(0.5, 0.5, 0.54) * 1.35), fb = inAir(const C3(0.5, 0.5, 0.54) * 0.45);
+      c.setSource(RadialGradient(-s * 0.18, -s * 0.52, s * 0.05, 0, -s * 0.35, s * 0.72)
+        ..stopRgba(0, math.min(1, fa.r), math.min(1, fa.g), math.min(1, fa.b), 1)
+        ..stopRgba(1, fb.r, fb.g, fb.b, 1));
+      c.fill();
+      c.restore();
     case 'pot' || 'bucket' || 'cooking pot':
       final k = what == 'pot'
           ? const C3(0.72, 0.36, 0.2)
@@ -1017,12 +1063,26 @@ void stageThing(Cx c, String what, double s, double t, double open) {
       poly(const [(-1.0, -0.06), (1.0, -0.06), (1.08, 0.08), (-1.08, 0.08)]);
       fill(const C3(0.8, 0.62, 0.36));
     case 'window':
+      if (stageOutside) {
+        // in the wall of a house
+        final l = -s * 1.75, w = s * 8, foot = s * 1.27;
+        c.setSource(LinearGradient(l, 0, l + w * 0.5, 0)
+          ..stopRgb(0, inAir(const C3(0.95, 0.88, 0.74)).r, inAir(const C3(0.95, 0.88, 0.74)).g, inAir(const C3(0.95, 0.88, 0.74)).b)
+          ..stopRgb(1, inAir(const C3(0.82, 0.72, 0.56)).r, inAir(const C3(0.82, 0.72, 0.56)).g, inAir(const C3(0.82, 0.72, 0.56)).b));
+        c.rectangle(l, -s * 5, w, s * 5 + foot);
+        c.fill();
+        for (var i = 0; i < 40; i++) {
+          rgb(c, inAir(i.isEven ? const C3(0.72, 0.2, 0.14) : const C3(0.94, 0.9, 0.84)));
+          c.rectangle(l + i * s * 0.2, foot - s * 0.2, s * 0.2, s * 0.2);
+          c.fill();
+        }
+      }
       c.rectangle(-s * 0.5, -s * 0.5, s, s);
       fill(const C3(0.42, 0.25, 0.13));
       c.rectangle(-s * 0.42, -s * 0.42, s * 0.84, s * 0.84);
-      c.setRgba(0.12, 0.17, 0.38, 1);
+      stageOutside ? c.setRgba(0.16, 0.09, 0.06, 1) : c.setRgba(0.12, 0.17, 0.38, 1);
       c.fill();
-      for (final (x, y) in const [(-0.2, -0.2), (0.15, -0.28), (0.24, 0.02)]) {
+      for (final (x, y) in stageOutside ? const <(double, double)>[] : const [(-0.2, -0.2), (0.15, -0.28), (0.24, 0.02)]) {
         c.setRgba(1, 1, 0.9, 0.9);
         ell(c, x * s, y * s, 2, 2);
         c.fill();
@@ -1056,6 +1116,25 @@ void stageThing(Cx c, String what, double s, double t, double open) {
         fill(const C3(0.45, 0.55, 0.2));
       }
       c.restore();
+    case 'tumbler':
+      // a steel tumbler
+      c.moveTo(-s * 0.22, -s * 0.34);
+      c.lineTo(s * 0.22, -s * 0.34);
+      c.lineTo(s * 0.17, s * 0.3);
+      c.lineTo(-s * 0.17, s * 0.3);
+      c.closePath();
+      fill(const C3(0.76, 0.78, 0.82));
+      ell(c, 0, -s * 0.34, s * 0.24, s * 0.07);
+      fill(const C3(0.6, 0.78, 0.9));
+    case 'comb':
+      c.rectangle(-s * 0.3, -s * 0.1, s * 0.6, s * 0.09);
+      fill(const C3(0.45, 0.26, 0.12));
+      for (var i = 0; i < 9; i++) {
+        c.rectangle(-s * 0.28 + i * s * 0.066, -s * 0.02, s * 0.025, s * 0.17);
+        fill(const C3(0.45, 0.26, 0.12), lw: 0.4);
+      }
+    case 'high wall':
+      villageWall(c, -s * 1.6, -s, s * 3.2, s);
     case 'well' || 'wall':
       for (var r = 0; r < 3; r++) {
         for (var i = -3; i < 4; i++) {

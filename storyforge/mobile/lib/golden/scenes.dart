@@ -1153,8 +1153,10 @@ void _paintScene(ui.Canvas cv, Planned s, double t, PlaceImages pl, [CastBook? c
       }
       final name = (ex['who'] as String?) ?? 'Malli';
       final ch = cast?.byName(name);
-      final travel = run ? 1000.0 : (treeSize != null ? 380.0 : 560.0);
-      final x0 = dirn > 0 ? 640 - travel / 2 : 640 + travel / 2;
+      final travel = run ? (treeSize != null && !s.flag('away') ? 560.0 : 1000.0) : (treeSize != null ? 380.0 : 560.0);
+      // to the tree means up to it, not past it
+      final toTree = treeSize != null && !s.flag('away'), gap = toTree ? dirn * (run ? -112.0 : -65.0) : 0.0;
+      final x0 = (dirn > 0 ? 640 - travel / 2 : 640 + travel / 2) + gap;
       final x = x0 + dirn * travel * math.min(1.0, p * 1.05);
       if (ch?.kind == 'crow') {
         final y = 300 + 60 * math.sin(p * pi * 2);
@@ -1177,7 +1179,7 @@ void _paintScene(ui.Canvas cv, Planned s, double t, PlaceImages pl, [CastBook? c
           personSide(c, mk.body, x - dirn * 150, shop ? 700 : 650, mh,
               t: t,
               phase: 0.5,
-              toGo: 640 + dirn * travel / 2 - x,
+              toGo: 640 + gap + dirn * travel / 2 - x,
               run: run,
               blink: blinkAt(t, 2),
               dirn: dirn,
@@ -1188,9 +1190,9 @@ void _paintScene(ui.Canvas cv, Planned s, double t, PlaceImages pl, [CastBook? c
         final fly = s.flag('fly') && lk.creature != null;
         creatureFlap = fly ? 0.5 + 0.5 * math.sin(t * 20) : 0;
         personSide(c, lk.body, x, (shop ? 700 : 650) - (fly ? 200 + 30 * math.sin(p * pi * 2) : 0),
-            (run && !fly ? 300 : 260) * (shop ? 1.55 : 1.0),
+            (run && !fly ? 300 : 260) * (mk != null && (lk.body == 'bala' || lk.body == 'malli') ? 0.84 : 1.0) * (shop ? 1.55 : 1.0),
             t: t,
-            toGo: fly ? null : 640 + dirn * travel / 2 - x,
+            toGo: fly ? null : 640 + gap + dirn * travel / 2 - x,
             phase: fly ? t : 0,
             run: run,
             blink: blinkAt(t, 1),

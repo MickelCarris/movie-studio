@@ -15,6 +15,7 @@ import 'places4.dart' show paintChart, shopCounter;
 import 'scenes.dart';
 import 'scenes4.dart' show bentArm;
 import 'scenes5.dart' show handedThing;
+import 'stage.dart' show stageThing;
 
 const scenes6Kinds = {'talk', 'act', 'eat', 'scuffle', 'embrace', 'pull', 'twin', 'cuddle', 'wall_cu'};
 
@@ -53,7 +54,7 @@ final Map<String, GestureDef> builtInGestures = {
     _g('blushes', 2.8, false, [{'t': 0, 'turn': 0}, {'t': 0.6, 'right_hand': 'cheek', 'left_hand': 'belly', 'turn': -0.5, 'look_up': -0.5, 'expr': 'smile', 'lean': -3, 'tilt': -7, 'crouch': 0.1}, {'t': 1.5, 'lean': 2, 'tilt': -9, 'eyes': 0.7}, {'t': 2.1, 'eyes': 0, 'turn': -0.3}, {'t': 2.8, 'lean': -2, 'tilt': -7, 'eyes': 0}]),
     _g('gasps', 2.2, false, [{'t': 0, 'mouth': 0}, {'t': 0.22, 'mouth': 0.9, 'expr': 'surprised', 'right_hand': 'chest', 'left': 34, 'lean': -8, 'look_up': 0.15, 'crouch': 0}, {'t': 0.6, 'mouth': 0.75, 'left': 26, 'lean': -6}, {'t': 2.2, 'mouth': 0.4, 'lean': -4, 'left': 18}]),
     _g('sighs', 2.6, false, [{'t': 0, 'look_up': 0}, {'t': 0.8, 'look_up': 0.35, 'lean': -3, 'right': 14, 'left': 14, 'crouch': 0}, {'t': 1.5, 'look_up': -0.65, 'lean': 4, 'mouth': 0.35, 'expr': 'worried', 'crouch': 0.22, 'eyes': 0.7, 'right': 6, 'left': 6, 'tilt': 4}, {'t': 2.6, 'mouth': 0, 'crouch': 0.2, 'eyes': 0.2, 'look_up': -0.5}]),
-    _g('throws', 2.0, false, [{'t': 0, 'right': 15, 'turn': 0.6}, {'t': 0.55, 'right': 140, 'left': 52, 'lean': -13, 'crouch': 0.3, 'left_foot': 2}, {'t': 0.62, 'right': 146, 'lean': -14}, {'t': 0.82, 'right': 80, 'left': 20, 'lean': 17, 'mouth': 0.4, 'crouch': 0.35, 'left_foot': 0, 'shift': 4}, {'t': 1.05, 'right': 30, 'lean': 20}, {'t': 1.6, 'right': 14, 'lean': 3, 'crouch': 0.05, 'mouth': 0}, {'t': 2.0, 'right': 12, 'lean': 0}]),
+    _g('throws', 2.2, false, [{'t': 0, 'right_hand': 'front', 'turn': 0.6}, {'t': 0.5, 'right_hand': 'none', 'right': 112, 'left': 45, 'lean': -14, 'crouch': 0.35, 'turn': 0.45, 'left_foot': 0}, {'t': 0.64, 'right': 116, 'lean': -16, 'left_foot': 3}, {'t': 0.86, 'right': 84, 'left': 15, 'lean': 13, 'mouth': 0.4, 'crouch': 0.2, 'turn': 0.8, 'left_foot': 0, 'shift': 5}, {'t': 1.05, 'right': 40, 'lean': 21, 'left': 25}, {'t': 1.6, 'right': 14, 'left': 12, 'lean': 4, 'crouch': 0.05, 'mouth': 0, 'shift': 5}, {'t': 2.2, 'right': 12, 'lean': 0}]),
     _g('pushes', 2.0, false, [{'t': 0, 'turn': 0.8}, {'t': 0.45, 'right_hand': 'chest', 'left_hand': 'chest', 'lean': -7, 'crouch': 0.35, 'expr': 'angry'}, {'t': 0.75, 'right_hand': 'none', 'left_hand': 'front', 'right': 80, 'left_x': 16, 'left_y': 5, 'lean': 17, 'crouch': 0.45, 'mouth': 0.4, 'shift': 7}, {'t': 1.4, 'lean': 13, 'crouch': 0.3}, {'t': 2.0, 'right_hand': 'none', 'left_hand': 'none', 'right': 15, 'left': 15, 'lean': 2, 'crouch': 0, 'mouth': 0}]),
     _g('pulls', 1.5, true, [{'t': 0, 'right_hand': 'front', 'left_hand': 'front', 'right_x': 12, 'left_x': 22, 'turn': 0.8, 'lean': 4, 'crouch': 0.35, 'expr': 'angry'}, {'t': 0.55, 'right_x': 3, 'left_x': 12, 'lean': -17, 'crouch': 0.7, 'mouth': 0.35}, {'t': 0.85, 'lean': -15, 'crouch': 0.65}, {'t': 1.5, 'right_x': 12, 'left_x': 22, 'lean': 4, 'crouch': 0.35, 'mouth': 0}]),
     _g('picks', 2.8, false, [{'t': 0, 'right': 10, 'turn': 0.5, 'look_up': -0.3}, {'t': 0.8, 'right_hand': 'floor', 'left_hand': 'lap', 'lean': 38, 'look_up': -0.8, 'crouch': 1.25, 'turn': 0.7}, {'t': 1.25, 'right_hand': 'floor', 'lean': 38, 'crouch': 1.25}, {'t': 2.1, 'right_hand': 'front', 'left_hand': 'none', 'left': 10, 'lean': 2, 'crouch': 0.05, 'look_up': -0.5, 'expr': 'smile'}, {'t': 2.8, 'lean': 0, 'crouch': 0, 'look_up': -0.4, 'turn': 0.4}]),
@@ -91,6 +92,8 @@ final Map<String, GestureDef> builtInGestures = {
     _g('jumps back', 1.8, false, [{'t': 0, 'lean': 0, 'shift': 0, 'turn': 0.5}, {'t': 0.2, 'crouch': 0.35, 'expr': 'surprised', 'mouth': 0.7}, {'t': 0.46, 'jump': 0.1, 'shift': -14, 'lean': -9, 'crouch': 0, 'right': 62, 'left': 74}, {'t': 0.76, 'jump': 0, 'shift': -28, 'crouch': 0.6, 'lean': -10}, {'t': 1.15, 'crouch': 0.25, 'right_hand': 'chest', 'left': 30, 'expr': 'worried', 'lean': -6}, {'t': 1.8, 'crouch': 0.2, 'mouth': 0.3}]),
     _g('covers mouth', 2.4, false, [{'t': 0, 'expr': 'surprised'}, {'t': 0.3, 'right_hand': 'mouth', 'left_hand': 'mouth', 'look_up': 0.05, 'lean': -3}, {'t': 1.2, 'turn': 0.4, 'tilt': 3}, {'t': 2.4, 'turn': 0.2, 'lean': -1}]),
     _g('opens door', 2.4, false, [{'t': 0, 'right': 12, 'turn': 0.7}, {'t': 0.5, 'right_hand': 'front', 'right_x': 16, 'right_y': -1, 'lean': 8, 'shift': 7}, {'t': 0.8, 'right_x': 16, 'right_y': -2}, {'t': 1.4, 'right_x': 5, 'right_y': 0, 'lean': -5, 'shift': -4}, {'t': 2.4, 'right_hand': 'none', 'right': 16, 'lean': 2, 'look_up': 0.1, 'expr': 'surprised'}]),
+    _g('combs', 2.4, true, [{'t': 0, 'right_hand': 'head', 'left_hand': 'cheek', 'right_x': 2, 'tilt': -7, 'turn': -0.2, 'expr': 'smile'}, {'t': 0.8, 'right_x': 7, 'right_y': -15}, {'t': 1.1, 'right_x': 10, 'right_y': -13, 'tilt': -9}, {'t': 1.5, 'right_x': 2, 'right_y': 0, 'tilt': -7}, {'t': 2.1, 'right_x': 7, 'right_y': -15}, {'t': 2.4, 'right_x': 2, 'right_y': 0}]),
+    _g('holds lamp', 2.8, false, [{'t': 0, 'right_hand': 'front', 'look_up': -0.3, 'turn': 0.2}, {'t': 1.0, 'right_y': 3, 'tilt': 3, 'look_up': 0}, {'t': 2.8, 'right_y': 0, 'tilt': -2}]),
     // from behind (drawn apart), then to us
     _g('turns around', 2.8, false, [{'t': 0, 'turn': 0.95}, {'t': 0.5, 'turn': 0.8, 'lean': 2}, {'t': 1.0, 'turn': 0, 'expr': 'surprised', 'lean': 0}, {'t': 2.8, 'tilt': 3}]),
     _g('sits', 2.8, false, [{'t': 0, 'lean': 0}, {'t': 2.8, 'lean': 0}]),
@@ -101,7 +104,7 @@ final Map<String, GestureDef> builtInGestures = {
     g.name: g
 };
 
-final _aside = _g('aside', 1, false, [{'t': 0, 'turn': 0.95}, {'t': 1, 'turn': 0.95}]);
+final _aside = _g('aside', 1, false, [{'t': 0, 'lean': 0}, {'t': 1, 'lean': 0}]);
 
 Aff _v(double z, double cx, double cy) => Aff.identity.translate(640, 360).scale(z, z).translate(-cx, -cy);
 double _h(CharLook lk) => lk.body == 'bala' ? 215.0 : lk.body == 'malli' ? 205.0 : 250.0;
@@ -178,6 +181,12 @@ bool paint6(ui.Canvas cv, Planned s, double t, PlaceImages pl, CastBook? cast) {
       final z = (shop ? 1.5 : const [2.1, 2.1, 2.05, 1.8, 1.6][math.min(n, 4)]) + 0.06 * p, cy = math.min(gy - 122 * k, 719 - 360 / z);
       drawPlace(cv, pl.get(place, false), z, mid, cy);
       final c = Cx(cv, _v(z, mid, cy));
+      if (ex['seat'] is String) {
+        c.save();
+        c.translate(mid, gy - 6);
+        stageThing(c, '${ex['seat']}', 160 * k, t, 0);
+        c.restore();
+      }
       for (var i = 0; i < n; i++) {
         final x = mid + (i - (n - 1) / 2) * gap;
         // "yawns>stretches" = one after the other
@@ -195,21 +204,26 @@ bool paint6(ui.Canvas cv, Planned s, double t, PlaceImages pl, CastBook? cast) {
                 () => person(c, who[i].look.body, x, gy, h, charLook: who[i].look, t: t, blink: 0, stick: false, turn: i < n / 2 ? 0.4 : -0.4, arm: {1: 0.2 + 0.5 * q, -1: 0.2 + 0.5 * q}));
             continue;
           }
+          final seat = ex['seat'] as String?;
           final settle = who[i].look.creature == null ? 5.0 * k * (1 - ease(((t - 0.6) / 0.3).clamp(0.0, 1.0))) : 0.0;
-          personSit(c, who[i].look.body, x, gy - settle, _h(who[i].look) * k, t: t, blink: blinkAt(t, i + 1), mouth: s.shot.speaker == who[i].name ? m : 0, look: (i < n / 2 ? 0.4 : -0.4, 0), charLook: who[i].look);
+          personSit(c, who[i].look.body, x, gy - settle - (seat == null ? 0 : 78 * k * ease(((t - 0.45) / 0.3).clamp(0.0, 1.0))), _h(who[i].look) * k, t: t, blink: blinkAt(t, i + 1), mouth: s.shot.speaker == who[i].name ? m : 0, look: (i < n / 2 ? 0.4 : -0.4, 0), charLook: who[i].look);
           continue;
         }
         if (list.first.name == 'turns around' && who[i].look.creature == null) {
-          // his back, a shoulder comes round, then the face
-          final h = _h(who[i].look) * k, away = t < 1.0, narrow = 1 - 0.3 * math.sin(((t - 0.72) / 0.56).clamp(0.0, 1.0) * pi);
+          // his back, then his side, then the face: the body goes round in one move
+          final h = _h(who[i].look) * k, go = ease(((t - 0.5) / 1.3).clamp(0.0, 1.0)), a = pi * (1 - go); // pi = back, 0 = front
+          final lift = 0.02 * h * math.sin(go * pi * 4).abs() * (go > 0 && go < 1 ? 1 : 0); // small steps on the spot
+          final wide = a > 2.05 || a < 1.05 ? 0.62 + 0.38 * math.cos(a).abs() : 1.0;
           c.save();
           c.translate(x, 0);
-          c.scale(narrow, 1);
+          c.scale(wide, 1);
           c.translate(-x, 0);
-          if (away) {
-            personBack(c, who[i].look.body, x, gy, h, t: t, charLook: who[i].look);
+          if (a > 2.05) {
+            personBack(c, who[i].look.body, x, gy - lift, h, t: t, charLook: who[i].look);
+          } else if (a >= 1.05) {
+            personSide(c, who[i].look.body, x, gy, h, t: t, phase: 0.06 * math.sin(go * pi * 4), toGo: 0.12 * h * math.sin(go * pi * 2).abs(), dirn: 1, charLook: who[i].look, blink: blinkAt(t, i + 1));
           } else {
-            paintGesture(c, who[i].look, list.first, x, gy, h, t - 1.0, talk: s.shot.speaker == who[i].name ? m : 0, seed: i + 1, turn: 0.9, after: _aside);
+            paintGesture(c, who[i].look, _aside, x, gy - lift, h, 5, talk: s.shot.speaker == who[i].name ? m : 0, seed: i + 1, turn: 0, after: _aside, face: math.min(0.95, a), time: t);
           }
           c.restore();
           continue;
@@ -217,18 +231,21 @@ bool paint6(ui.Canvas cv, Planned s, double t, PlaceImages pl, CastBook? cast) {
         final dirn = n > 1 && i >= n / 2 ? -1.0 : 1.0, main = dirn.toInt(); // everyone acts towards the others
         final part = s.d / list.length, j = math.min(list.length - 1, (t / part).floor());
         paintGesture(c, who[i].look, list[j], x, gy, _h(who[i].look) * k, t - j * part,
-            talk: s.shot.speaker == who[i].name ? m : 0, seed: i + 1, dirn: dirn, after: j > 0 ? list[j - 1] : null, turn: n > 1 ? 0.35 : 0, empty: ex['holder'] != who[i].name || list[j].name.contains('door'), alone: n == 1);
+            talk: s.shot.speaker == who[i].name ? m : 0, seed: i + 1, dirn: dirn, after: j > 0 ? list[j - 1] : null, turn: n > 1 ? 0.35 : 0, empty: ex['holder'] != who[i].name || list[j].name.contains('door') || list[j].name == 'reads' && '${ex['thing']}'.contains('book'), alone: n == 1);
         final thing = ex['thing'] as String?;
-        if (thing != null && ex['holder'] == who[i].name) {
+        if (thing != null && !(list[j].name == 'reads' && thing.contains('book')) && ex['holder'] == who[i].name) {
           // the thing is really in the hand; when dropped it falls and stays on the ground
           final u = _h(who[i].look) * k / 100, name = list[j].name, tt = t - j * part;
           final (hx, hy) = name == 'puts' && tt > 1.15 ? (0.0, -999.0) : (name == 'finds' || name == 'picks') && tt < 0.8 ? (0.0, -999.0) : handPos[main] ?? (x + 20 * u, gy - 45 * u);
-          if (name == 'throws' && tt > 0.78) {
-            // it has left the hand: a curve through the air, then it rolls to a stop
-            final q = tt - 0.78, land = 0.62, fly = math.min(q, land), roll = q > land ? 26 * (1 - math.exp(-(q - land) * 4)) : 0.0;
-            final sx = x + main * 21 * u, sy = gy - 72 * u, vy = (gy - 5 * u - sy) / land - 0.5 * 900 * k * land;
+          if (name == 'throws' && tt > 0.86) {
+            // it leaves the open hand, exactly from where the hand is, flies in a
+            // curve, then rolls to a stop
+            paintGesture(Cx(ui.Canvas(ui.PictureRecorder())), who[i].look, list[j], x, gy, _h(who[i].look) * k, 0.86, seed: i + 1, dirn: dirn, turn: n > 1 ? 0.35 : 0, empty: false);
+            final (sx, sy) = handPos[main]!;
+            final q = tt - 0.86, land = 0.6, fly = math.min(q, land), roll = q > land ? 26 * (1 - math.exp(-(q - land) * 4)) : 0.0;
+            final vy = (gy - 5 * u - sy) / land - 0.5 * 900 * k * land;
             c.save();
-            c.translate(sx + main * (330 * k * fly + roll), sy + vy * fly + 450 * k * fly * fly);
+            c.translate(sx + main * (260 * k * fly + roll), sy + vy * fly + 450 * k * fly * fly);
             c.rotate(main * (9 * fly + roll * 0.06));
             handedThing(c, thing, 0, 0, _h(who[i].look) * k * 0.32, 0);
             c.restore();

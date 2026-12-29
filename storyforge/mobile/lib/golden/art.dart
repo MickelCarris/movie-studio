@@ -923,6 +923,9 @@ final Map<int, (double, double)> handPos = {}, shoulderPos = {};
 double bodyBend = 0, bodyCrouch = 0, headTilt = 0, headPitch = 0;
 Map<int, double> footUp = const {};
 
+/// How far a lifted foot goes out to its side for each unit it is lifted (a kick: 1).
+double footOut = 0.15;
+
 void posed(void Function() draw, {double bend = 0, double crouch = 0, double tilt = 0, double pitch = 0, Map<int, double> feet = const {}}) {
   final was = (bodyBend, bodyCrouch, headTilt, headPitch, footUp);
   bodyBend = bend;
@@ -1220,7 +1223,7 @@ void _personRaw(Cx c, String who, double x, double y, double h,
       ell(c, hx + s * r * 0.62 * fw, hy - r * 0.92 * fh, r * 0.34, r * 0.32);
       c.fill();
     }
-  } else if (body == 'malli' && hs == 'braids') {
+  } else if (body == 'malli' && hs == 'braids' && !back) {
     for (final s in const [-1, 1]) {
       final bx = hx + s * r * 0.85;
       c.setLineWidth(r * 0.36);
@@ -1261,7 +1264,7 @@ void _personRaw(Cx c, String who, double x, double y, double h,
     for (final (s, phase) in const [(-1, 0.0), (1, pi)]) {
       final sw = _sin(ph + phase) * (walk != 0 ? 12 * u : 0);
       final up = (footUp[s] ?? 0) * u;
-      final hipx = x + s * 4.5 * u * chub, ax = x + s * 4.5 * u + sw + s * up * 0.15, ay = y - 3 * u - up;
+      final hipx = x + s * 4.5 * u * chub, ax = x + s * 4.5 * u + sw + s * up * footOut, ay = y - 3 * u - up;
       // the knee: where two bones of one length must meet
       final ld = math.sqrt((ax - hipx) * (ax - hipx) + (ay - hipy) * (ay - hipy)), bone = 16.05 * u;
       final kx = (hipx + ax) / 2 + math.sqrt(math.max(0, bone * bone - ld * ld / 4)) * (body == 'grandma' || body == 'murugan' ? 0.15 * s : s * 0.34 * (1 - faceTurn.abs().clamp(0.0, 0.9)) + (0.62 + 0.08 * s) * flip * faceTurn.clamp(-1.0, 1.0)), ky = (hipy + ay) / 2;
@@ -2501,6 +2504,7 @@ void personBack(Cx c, String who, double x, double y, double h, {double t = 0, d
     c.moveTo(bx, hy + r * 0.5);
     c.curveTo(bx + s * r * 0.1, hy + r * 1.4, bx, hy + r * 2.2, bx + s * r * 0.05, hy + r * 2.9);
     c.stroke();
+    _plait(c, [bx, hy + r * 0.7, bx + s * r * 0.1, hy + r * 1.4, bx, hy + r * 2.2, bx + s * r * 0.05, hy + r * 2.9], r * 0.32, hair);
     rgb(c, lk.accent2);
     ell(c, bx + s * r * 0.05, hy + r * 2.95, r * 0.2, r * 0.13);
     c.fill();

@@ -224,7 +224,7 @@ final Map<String, GestureDef> gestureBook = {};
 /// not say. [empty]: false when the scene puts a thing in the hand itself.
 /// Afterwards handPos holds the hands; the acting one is [dirn].
 void paintGesture(Cx c, CharLook lk, GestureDef g, double x, double gy, double h, double t,
-    {double talk = 0, int seed = 1, double dirn = 1, GestureDef? after, double turn = 0, bool empty = true, bool alone = false}) {
+    {double talk = 0, int seed = 1, double dirn = 1, GestureDef? after, double turn = 0, bool empty = true, bool alone = false, double? face, double? time}) {
   final u = h / 100, rad = math.pi / 180, d = dirn < 0 ? -1 : 1;
   // no two people move in step, and nobody repeats a movement like a clock
   final tt = seed > 1 && g.loop ? t * (0.93 + 0.05 * (seed % 4)) + 0.05 * math.sin(t * 1.7 + seed) : t;
@@ -240,7 +240,7 @@ void paintGesture(Cx c, CharLook lk, GestureDef g, double x, double gy, double h
   final spring = hop ? math.max(0.0, math.max(g.at(tt + 0.13).jump, g.at(math.max(0, tt - 0.13)).jump) - p.jump) * (p.jump < 0.03 ? 7 : 0) : 0.0;
   final lean = mix(was.lean, p.lean) * d + 0.7 * sway * rest;
   final crouch = mix(was.crouch, p.crouch) + math.min(0.6, spring) + math.max(0.0, lean.abs() - 16) / 45 + (hop ? 0 : (g._hop - p.jump) * 9);
-  final face = mix((after != null && after._turns ? was.turn : turn) * d, (g._turns ? p.turn : turn) * d);
+  face ??= mix((after != null && after._turns ? was.turn : turn) * d, (g._turns ? p.turn : turn) * d);
   final up = mix(was.lookUp, p.lookUp);
   final shift = mix(was.shift, p.shift) * d;
   // stepping aside: one foot after the other
@@ -280,11 +280,11 @@ void paintGesture(Cx c, CharLook lk, GestureDef g, double x, double gy, double h
       feet: {1: foot(1), -1: foot(-1)},
       () => person(c, lk.body, bx, by, h,
               charLook: lk,
-              t: t + seed * 0.7,
+              t: (time ?? t) + seed * 0.7,
               mouth: math.max(talk, p.mouth * (0.35 + 0.65 * on)),
-              blink: math.max(blinkAt(t, seed), mix(was.eyes, p.eyes)),
+              blink: math.max(blinkAt(time ?? t, seed), mix(was.eyes, p.eyes)),
               expr: on < 0.5 && after != null ? was.expr : p.expr,
-              turn: face,
+              turn: face!,
               stick: false,
               look: (face * 0.45, -up * 0.75),
               arm: {
@@ -521,6 +521,17 @@ void _tool(Cx c, String name, double t, (double, double) a, (double, double) b, 
 /// Small things that lie in front of the fingers.
 void _toolFront(Cx c, String name, double t, (double, double) a, (double, double) b, int d, double u) {
   switch (name) {
+    case 'combs':
+      c.save();
+      c.translate(a.$1 - d * 1.5 * u, a.$2);
+      c.rotate(d * 1.35);
+      for (var i = 0; i < 9; i++) {
+        c.rectangle((-4 + i) * 1.05 * u, 0, 0.45 * u, 2.8 * u);
+        fillStroke(c, inAir(const C3(0.45, 0.26, 0.12)), lw: 0.15 * u);
+      }
+      c.rectangle(-5 * u, -1.4 * u, 10 * u, 1.6 * u);
+      fillStroke(c, inAir(const C3(0.55, 0.32, 0.15)), lw: 0.3 * u);
+      c.restore();
     case 'drinks':
       // a steel tumbler; it tips as he drinks
       final (mx, my) = mouthPos;

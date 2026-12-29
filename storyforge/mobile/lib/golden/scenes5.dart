@@ -115,7 +115,10 @@ void handedThing(Cx c, String thing, double x, double y, double size, double t) 
       }
       c.restore();
     case _ when stageThings.contains(thing):
+      c.save();
+      c.translate(x, y);
       stageThing(c, thing, size * (thing == 'stone' ? 0.27 : 0.8), t, 0);
+      c.restore();
     default:
       // a small parcel tied with string
       c.rectangle(x - size * 0.25, y - size * 0.2, size * 0.5, size * 0.4);
@@ -161,7 +164,7 @@ bool paint5(ui.Canvas cv, Planned s, double t, PlaceImages pl, CastBook? cast) {
       final (ax, ay) = handPos[1] ?? (580.0, 560.0);
       person(c, b.body, xb, gy, hb, stick: false,
           charLook: b, t: t, mouth: s.shot.speaker == bn ? m : 0, blink: blinkAt(t, 2),
-          expr: cross > 0.9 ? 'smile' : 'surprised', turn: -0.6, flip: -1, arm: {1: 0.25 + 0.95 * take, -1: 0.15});
+          expr: cross > 0.9 ? 'smile' : 'surprised', turn: -0.6, flip: -1, pose: 'stand', arm: {1: 0.25 + 0.95 * take - 0.6 * _e((t - 1.6) / 0.6), -1: 0.15});
       final (bx, by) = handPos[1] ?? (700.0, 560.0);
       final x = ax + (bx - ax) * cross, y = ay + (by - ay) * cross - 30 * math.sin(cross * math.pi);
       if (shop) shopCounter(c);
@@ -171,8 +174,8 @@ bool paint5(ui.Canvas cv, Planned s, double t, PlaceImages pl, CastBook? cast) {
       final name = (ex['who'] as String?) ?? 'Murugan';
       final lk = cast?.byName(name)?.look ?? CharLook.murugan;
       final z = shop ? 1.15 : 1.55, cy = shop ? 400.0 : 530.0;
-      drawPlace(cv, pl.get(place, false), z, 600, cy);
-      final c = Cx(cv, _v(z, 600, cy));
+      drawPlace(cv, pl.get(place, false), z, 600, math.min(cy, 719 - 360 / z));
+      final c = Cx(cv, _v(z, 600, math.min(cy, 719 - 360 / z)));
       // nearer behind the shop counter, so the fall can be seen
       final gy = shop ? 700.0 : 660.0, h = _height(lk) * (shop ? 1.6 : 1.0);
       final f = _e((t - 0.9) / 0.7);
@@ -182,10 +185,12 @@ bool paint5(ui.Canvas cv, Planned s, double t, PlaceImages pl, CastBook? cast) {
       c.rotate(-f * 1.35);
       c.translate(-640, -gy);
       final clutch = _e(t / 0.35);
-      person(c, lk.body, 640, gy, h,
-          charLook: lk, t: t, mouth: s.shot.speaker == name ? m : 0,
+      // the knees go first; then he topples and lies loose
+      final give = clutch * (1 - f) * 0.9;
+      posed(crouch: give, bend: -0.12 * give, tilt: -0.25 * f, () => person(c, lk.body, 640, gy - 6 * f, h,
+          charLook: lk, t: t, mouth: s.shot.speaker == name ? m : 0, stick: false,
           blink: f > 0.6 ? 1 : blinkAt(t), expr: f > 0.6 ? 'dazed' : 'surprised',
-          arm: {1: 0.3 + 2.5 * clutch - f * 0.6, -1: 0.3 + 2.5 * clutch - f * 0.6});
+          arm: {1: 0.3 + 1.5 * clutch - f * 1.2, -1: 0.3 + 1.2 * clutch - f * 0.4}));
       c.restore();
       if (shop) shopCounter(c);
       return true;
@@ -219,8 +224,8 @@ bool paint5(ui.Canvas cv, Planned s, double t, PlaceImages pl, CastBook? cast) {
       final name = (ex['who'] as String?) ?? 'Malli';
       final lk = cast?.byName(name)?.look ?? CharLook.malli;
       final g = builtInGestures['${ex['action']}'] ?? gestureBook['${ex['action']}'];
-      drawPlace(cv, pl.get(place, false), 1.5, 640, 520);
-      final c = Cx(cv, _v(1.5, 640, 520));
+      drawPlace(cv, pl.get(place, false), 1.5, 640, 479);
+      final c = Cx(cv, _v(1.5, 640, 479));
       final h = _height(lk);
       softShadow(c, 640, 662, 52, 9, 0.35);
       if (g == null) {
@@ -232,21 +237,22 @@ bool paint5(ui.Canvas cv, Planned s, double t, PlaceImages pl, CastBook? cast) {
       return true;
     case 'cheer':
       final who = ((ex['who'] as List?) ?? const ['Malli']).cast<String>();
-      drawPlace(cv, pl.get(place, false), 1.4, 640, 500);
-      final c = Cx(cv, _v(1.4, 640, 500));
+      drawPlace(cv, pl.get(place, false), 1.75, 640, 512);
+      final c = Cx(cv, _v(1.75, 640, 512));
       final n = who.length;
       for (var i = 0; i < n; i++) {
         final lk = cast?.byName(who[i])?.look ?? CharLook.malli;
-        final x = n == 1 ? 640.0 : 470 + 340 * i / (n - 1);
+        final x = n == 1 ? 640.0 : 640 + (i - (n - 1) / 2) * 150;
         final h = _height(lk);
         // each one jumps on their own beat
         final ph = t * 4.2 + i * 1.3;
         final jump = math.max(0.0, math.sin(ph)) * h * 0.16;
         softShadow(c, x, 662, 48 * (1 - jump / h), 9, 0.35);
-        person(c, lk.body, x, 660 - jump, h,
+        // down on the knees before each jump, and when landing
+        posed(crouch: math.max(0.0, -math.sin(ph)) * 0.55, tilt: 0.06 * math.sin(ph * 0.5 + i), () => person(c, lk.body, x, 660 - jump, h,
             charLook: lk, t: t + i, mouth: s.shot.speaker == who[i] ? m : 0.35 + 0.25 * math.sin(ph * 2),
-            blink: blinkAt(t, i + 1), expr: 'smile', look: (x < 640 ? 0.3 : -0.3, -0.2),
-            arm: {1: 2.6 + 0.2 * math.sin(ph), -1: 2.6 + 0.2 * math.sin(ph + 1)});
+            blink: blinkAt(t, i + 1), expr: 'laugh', turn: n == 1 ? 0 : (x < 640 ? 0.35 : -0.35), stick: false, look: (x < 640 ? 0.3 : -0.3, -0.2),
+            arm: {1: 1.9 + 0.75 * math.sin(ph - 0.4), -1: 1.9 + 0.75 * math.sin(ph - 0.1)}));
       }
       return true;
   }

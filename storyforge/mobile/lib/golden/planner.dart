@@ -788,7 +788,9 @@ Shot _seeShot(String id, String text, String place, bool night, CastBook cast, L
   }
   // "Malli laughs while Bala yawns": each has something of their own to do
   final busy = actsIn(text, cast);
-  final cue = isTwin || busy.length > 1 && busy.values.toSet().length > 1 ? null : stageFor(text, people: people, crow: crowName.isEmpty ? null : crowName, present: folk, thing: stageThing, night: night);
+  // a bicycle (or cart) the user has drawn: he rides that one
+  final ownRide = says('rides?|riding') && props.any((x) => RegExp('\\b${RegExp.escape(x)}\\b', caseSensitive: false).hasMatch(text));
+  final cue = isTwin || ownRide || busy.length > 1 && busy.values.toSet().length > 1 ? null : stageFor(text, people: people, crow: crowName.isEmpty ? null : crowName, present: folk, thing: stageThing, night: night);
   if (cue != null && cue.who.every((n) => cast.byName(n) != null)) {
     for (final (t, fx, g) in cue.sounds) {
       switch (fx) {
@@ -1022,7 +1024,7 @@ Shot _seeShot(String id, String text, String place, bool night, CastBook cast, L
     var thing = propNames.firstWhere((n) => RegExp('\\b${RegExp.escape(n)}', caseSensitive: false).hasMatch(text),
         orElse: () => '');
     if (thing.isEmpty) {
-      thing = giveThings.firstWhere((w) => _has(text, [w]), orElse: () => _has(text, ['pays']) ? 'money' : 'parcel');
+      thing = giveThings.firstWhere((w) => _has(text, [w]), orElse: () => _has(text, ['pays']) ? 'money' : says('water|tea|coffee|milk|juice|buttermilk') ? 'tumbler' : stageThing(text.replaceFirst(RegExp(r'\bhands?\b'), '')) ?? 'parcel');
     }
     at(0.7, 'whoosh', 0.3, d: 0.6);
     return Shot(id, 'give', dur: 3.2, ex: {'place': place, 'who': inOrder.take(2).toList(), 'thing': thing});
@@ -1051,7 +1053,7 @@ Shot _seeShot(String id, String text, String place, bool night, CastBook cast, L
     for (final a in acting.values) {
       len = math.max(len, [for (final g in a.split('>')) math.max(1.6, builtInGestures[g]!.length)].fold(0.0, (a, b) => a + b) + 0.2);
     }
-    return Shot(id, 'act', dur: math.min(len, 6.5), ex: {'place': place, 'who': who, 'acts': [for (final n in who) acting[n] ?? ''], if (held.isNotEmpty) ...{'thing': held, 'holder': inOrder.first, if (says(r'glows?|glowing|shines?')) 'shine': 1}});
+    return Shot(id, 'act', dur: math.min(len, 6.5), ex: {'place': place, 'who': who, 'acts': [for (final n in who) acting[n] ?? ''], if (held.isNotEmpty) ...{'thing': held, 'holder': inOrder.first, if (says(r'glows?|glowing|shines?')) 'shine': 1}, if (acting.values.contains('sits') && says('cot|bed')) 'seat': 'cot'});
   }
   // an action from the library ("waves", "shrugs"...), longest name first
   if (person.isNotEmpty) {
@@ -1188,7 +1190,7 @@ Shot _seeShot(String id, String text, String place, bool night, CastBook cast, L
     at(0.8, 'rumble', 0.9, d: 3.0);
     return Shot(id, 'tree_eye', dur: 5.0);
   }
-  if (_has(text, ['sky', 'ship', 'spaceship']) && _has(text, ['eye', 'ship', 'open', 'look'])) {
+  if (_has(text, ['sky', 'ship', 'spaceship']) && _has(text, ['eye', 'ship', 'open', 'opens'])) {
     at(0, 'rumble', 0.8, d: 4.0);
     sound.add({'type': 'riser', 'shot': id, 'dt': 1.4, 'd': 2.5, 'g': 0.6});
     sound.add({'type': 'hit', 'shot': id, 'dt': 1.4, 'g': 0.8});
@@ -1294,7 +1296,7 @@ Shot _seeShot(String id, String text, String place, bool night, CastBook cast, L
     final a = acting.values.first, held = says('seed') ? 'seed' : stageThing(text);
     return Shot(id, 'act', dur: math.min(6.5, builtInGestures[a.split('>').first]!.length + 0.3), ex: {
       'place': place, 'who': [acting.keys.first], 'acts': [a],
-      if (held != null && const {'picks', 'takes', 'finds', 'holds', 'shows', 'lifts', 'raises', 'grabs', 'looks at', 'drops', 'throws'}.contains(a)) ...{'thing': held, 'holder': acting.keys.first},
+      if (held != null && const {'picks', 'holds lamp', 'takes', 'finds', 'holds', 'shows', 'lifts', 'raises', 'grabs', 'looks at', 'drops', 'throws'}.contains(a)) ...{'thing': held, 'holder': acting.keys.first},
     });
   }
   // Anything else: the place with the characters named (or present) standing in it.

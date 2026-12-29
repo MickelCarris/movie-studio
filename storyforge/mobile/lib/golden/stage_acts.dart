@@ -379,7 +379,10 @@ StageCue? stageFor(String text, {required List<String> people, required String? 
         _s(3.8, [
           _a('B', [
             {'t': 0, 'x': 80, 'y': 0, 'face': -0.7, 'expr': 'worried', 'mouth': 0.5, 'front': [15, 84]},
-            {'t': 3.8, 'x': 80},
+            {'t': 2.8, 'x': 80, 'y': 0},
+            {'t': 3.05, 'x': 130, 'y': 34, 'front': [16, 60]},
+            {'t': 3.35, 'x': 186, 'y': 0, 'front': null, 'expr': 'smile', 'mouth': 0.2},
+            {'t': 3.8, 'x': 186},
           ]),
           _a('A', [
             for (var i = 0; i < 6; i++) {'t': i * 0.5, 'x': -110.0 - i * 9, 'face': 0.9, 'lean': i.isEven ? -9 : -20, 'front': [i.isEven ? 24 : 14, 48], 'back': [i.isEven ? 14 : 23, 44], 'expr': 'angry', 'mouth': i.isEven ? 0.1 : 0.5},
@@ -523,6 +526,24 @@ StageCue? stageFor(String text, {required List<String> people, required String? 
         [a],
         sounds: [(0, 'walk', 0.7), (1.2, 'whoosh', 0.9), (1.75, 'thud', 1.0)]);
   }
+  if (n == 1 && has('falls?|slips?|drops?|jumps?') && has('into') && has('well')) {
+    // over the edge of the wall, and down behind it
+    return StageCue(
+        _s(3.2, [
+          _a('A', [
+            {'t': 0, 'x': -260, 'way': 'walk', 'face': 1, 'look_up': 0.4},
+            {'t': 1.2, 'x': -118, 'way': 'stand', 'expr': 'surprised', 'mouth': 0.9, 'face': 0.7, 'y': 0},
+            {'t': 1.35, 'x': -112, 'y': 0, 'lean': 10, 'front': [18, 80], 'back': [-20, 80]},
+            {'t': 1.75, 'x': 20, 'y': 150, 'lean': 0, 'front': [16, 100], 'back': [-16, 100]},
+            {'t': 1.95, 'x': 60, 'y': 100},
+          ])
+        ], things: [
+          _t('well', 150, [{'t': 0, 'x': 60}])
+        ])
+          ..['sink'] = {'who': 'A', 'from': 0, 'to': 290, 'start': 1.95, 'until': 2.4},
+        [a],
+        sounds: [(0, 'walk', 0.7), (1.4, 'whoosh', 0.9), (2.4, 'thud', 0.6)]);
+  }
   if (n == 1 && has('falls?|slips?|drops?') && has('into') && has('hole|pit|well')) {
     return StageCue(
         _s(3.2, [
@@ -607,6 +628,81 @@ StageCue? stageFor(String text, {required List<String> people, required String? 
         [a, b],
         sounds: [(0, 'steps', 0.8), (1.5, 'rustle', 0.7)]);
   }
+  if (n > 0 && has('(?:hides?|hiding|crawls?|creeps?) (?:under|below|beneath)') && has('cot|bed|table')) {
+    return StageCue(
+        _s(3.6, [
+          _a('A', [
+            {'t': 0, 'x': -330, 'way': 'run', 'face': 1, 'expr': 'worried'},
+            {'t': 1.0, 'x': -130, 'way': 'stand', 'face': 0.7, 'lean': 0},
+            {'t': 1.5, 'x': -110, 'lean': 40, 'y': 0},
+            {'t': 2.0, 'x': -78, 'lean': 88, 'y': 13, 'front': [16, 78]},
+            {'t': 3.0, 'x': -78, 'face': 0.2, 'eyes': 0},
+          ])
+        ], things: [
+          _t('cot', 230, [{'t': 0, 'x': 20}])
+        ], zoom: 1.7),
+        [a],
+        sounds: [(0, 'steps', 0.8), (1.5, 'rustle', 0.7)]);
+  }
+  if (b != null && has('shakes? hands?|shaking hands')) {
+    return StageCue(
+        _s(2.8, [
+          for (final (i, w) in const ['A', 'B'].indexed)
+            _a(w, [
+              {'t': 0, 'x': (i == 0 ? -1 : 1) * 57.0, 'face': i == 0 ? 0.9 : -0.9, 'expr': 'smile'},
+              {'t': 0.6, 'front': [24, 48], 'lean': i == 0 ? 3 : -3},
+              for (var q = 0; q < 6; q++) {'t': 0.85 + q * 0.22, 'front': [24, q.isEven ? 52 : 46], 'mouth': q.isEven ? 0.25 : 0.05},
+              {'t': 2.4, 'front': [24, 48], 'mouth': 0},
+            ])
+        ]),
+        [a, b]);
+  }
+  if (b != null && has('feeds?|feeding')) {
+    final what = thing(low) ?? 'laddu';
+    return StageCue(
+        _s(3.2, [
+          _a('A', [
+            {'t': 0, 'x': -58, 'face': 0.9, 'expr': 'smile', 'front': [16, 48]},
+            {'t': 0.9, 'front': 'B.mouth', 'lean': 4},
+            {'t': 1.4, 'front': 'B.mouth'},
+            {'t': 2.0, 'front': [16, 50], 'lean': 0},
+          ]),
+          _a('B', [
+            {'t': 0, 'x': 44, 'face': -0.8, 'expr': 'smile'},
+            {'t': 0.8, 'mouth': 0.7, 'lean': -4},
+            {'t': 1.3, 'mouth': 0.7},
+            {'t': 1.45, 'mouth': 0},
+            for (var q = 0; q < 5; q++) {'t': 1.7 + q * 0.25, 'mouth': q.isEven ? 0.2 : 0.02, 'eyes': q < 3 ? 1 : 0, 'lean': 0},
+          ])
+        ], things: [
+          _t(what, 34, [{'t': 0, 'in': 'A.hand'}, {'t': 1.45, 'in': 'A.hand'}, {'t': 1.46, 'hide': 1}])
+        ], zoom: 2.2),
+        [a, b],
+        sounds: [(1.45, 'crunch', 0.7)]);
+  }
+  if (n > 0 && has('catch(?:es)?') && has('ball|stone|fruit|mango|coconut|murukku|laddu')) {
+    final what = thing(low) ?? 'ball';
+    return StageCue(
+        _s(2.6, [
+          _a('A', [
+            {'t': 0, 'x': 0, 'face': -0.7, 'look_up': 0.6},
+            {'t': 0.45, 'front': [20, 84], 'back': [-12, 84], 'expr': 'surprised', 'mouth': 0.4},
+            {'t': 0.9, 'front': [14, 74], 'back': [-4, 74], 'lean': -4},
+            {'t': 1.15, 'front': [9, 52], 'back': [-9, 52], 'lean': 5, 'look_up': 0},
+            {'t': 1.7, 'expr': 'laugh', 'mouth': 0.6, 'lean': 0, 'front': [9, 54], 'back': [-9, 54]},
+          ])
+        ], things: [
+          _t(what, what == 'ball' ? 42 : 32, [
+            {'t': 0, 'x': -300, 'y': 200},
+            {'t': 0.45, 'x': -150, 'y': 235, 'turn': -160},
+            {'t': 0.92, 'x': -12, 'y': 160, 'turn': -320},
+            {'t': 1.15, 'x': -2, 'y': 112, 'turn': -330},
+            {'t': 1.7, 'x': 0, 'y': 116, 'turn': -330},
+          ])
+        ]),
+        [a],
+        sounds: [(0.2, 'whoosh', 0.6), (0.95, 'click', 0.8)]);
+  }
   if (has('hides?|hiding') && !has('seek') || has('peeks?|peeps?') && has('behind|from')) {
     final cover = has('well|wall') ? 'well' : has('bush|bushes|plant|plants') ? 'bush' : has('tree') ? 'coconut tree' : has('pot|pots') ? 'pot' : has('cot|bed') ? 'cot' : has('box') ? 'box' : 'bush';
     final size = switch (cover) { 'coconut tree' => 430.0, 'pot' => 150.0, 'cot' => 170.0, 'box' => 150.0, 'bush' => 165.0, _ => 150.0 };
@@ -637,10 +733,25 @@ StageCue? stageFor(String text, {required List<String> people, required String? 
             {'t': 3.8, 'x': 190},
           ])
         ], things: [
-          _t(what, 66, [for (var i = 0; i < 9; i++) {'t': i * 0.47, 'in': has('head') ? 'A.head' : 'A.shoulder', 'y': -6, 'turn': i.isEven ? -5 : 5}])
-        ]),
+          _t(what, 66, [for (var i = 0; i < 9; i++) {'t': i * 0.47, 'in': has('head') ? 'A.head' : 'A.shoulder', 'y': has('head') ? -16 : -6, 'turn': i.isEven ? -5 : 5}])
+        ], follow: 'A'),
         [a],
         sounds: [(0, 'walk', 0.7), (1.9, 'walk', 0.7)]);
+  }
+  if (n > 0 && has('rides?|riding|cycles|cycling|pedals?') && (has('bicycle|cycle|bike') || has('cycles|cycling')) && !has('crash(?:es)?|bumps?|falls?|hits?')) {
+    return StageCue(
+        _s(4.2, [
+          _a('A', [
+            {'t': 0, 'x': -380, 'y': 30, 'way': 'walk', 'face': 1, 'expr': 'smile', 'front': [21, 47]},
+            {'t': 4.2, 'x': 330, 'y': 30},
+          ])
+        ], things: [
+          _t('bicycle', 128, [{'t': 0, 'in': 'A.feet', 'y': -30}])
+        ], fx: [
+          _f('dust', 0, 4.2, at: 'A.feet')
+        ], follow: 'A'),
+        [a],
+        sounds: [(0.2, 'jingle', 0.6), (2.4, 'jingle', 0.5)]);
   }
   if (has('crash(?:es)?|bumps?|collides?|runs? into|bangs? into')) {
     final ride = has('bicycle|cycle|bike|scooter'), into = has('well|wall') ? 'well' : has('tree') ? 'coconut tree' : has('pots?') ? 'pot' : has('bush') ? 'bush' : null;
@@ -725,6 +836,7 @@ StageCue? stageFor(String text, {required List<String> people, required String? 
             for (var i = 0; i < 7; i++) {'t': 0.3 + i * 0.5, 'x': -14.0 + i * 4, 'y': i * 26.0, 'way': 'back', 'front': [6, 100], 'lean': i.isEven ? 5 : -5},
           ])
         ], things: [
+          if (roof) _t('high wall', 300, [{'t': 0, 'x': 60}], behind: true),
           _t(roof ? 'ladder' : 'coconut tree', roof ? 420 : 520, [{'t': 0, 'x': 0}], behind: true)
         ], zoom: 1.12),
         [a],
@@ -739,10 +851,12 @@ StageCue? stageFor(String text, {required List<String> people, required String? 
         _s(3.2, [
           _a('A', [
             if (kick) {'t': 0, 'x': -290, 'way': 'run', 'face': 1},
-            if (kick) {'t': 0.85, 'x': -190, 'way': 'stand', 'lean': -14, 'front': [18, 66], 'back': [-20, 60]},
+            if (kick) {'t': 0.7, 'x': -190, 'way': 'stand', 'lean': 4, 'foot': 0, 'front': [-12, 50], 'back': [18, 56]},
+            if (kick) {'t': 0.9, 'x': -190, 'lean': -14, 'foot': 15, 'front': [-18, 60], 'back': [-20, 62]},
+            if (kick) {'t': 1.3, 'x': -190, 'lean': -4, 'foot': 0, 'back': null},
             if (!kick) {'t': 0, 'x': -190, 'face': 0.9, 'front': [12, 46]},
-            if (!kick) {'t': 0.7, 'front': [-14, 96], 'lean': -10, 'expr': 'angry'},
-            if (!kick) {'t': 0.95, 'front': [24, 74], 'lean': 12, 'mouth': 0.6},
+            if (!kick) {'t': 0.7, 'front': [31, 76], 'back': [-14, 50], 'lean': -13, 'expr': 'angry'},
+            if (!kick) {'t': 0.95, 'front': [33, 60], 'back': null, 'lean': 13, 'mouth': 0.6},
             {'t': 1.8, 'front': null, 'lean': 0, 'mouth': 0, 'expr': breaks ? 'surprised' : 'smug'},
           ]),
           if (b != null)
@@ -752,17 +866,18 @@ StageCue? stageFor(String text, {required List<String> people, required String? 
               {'t': 1.5, 'expr': 'dazed', 'lean': 9, 'mouth': 0.8, 'front': 'head'},
             ])
         ], things: [
-          if (b == null && has('pot')) _t('pot', 120, [{'t': 0, 'x': 180}, if (breaks) {'t': 1.45, 'x': 180}, if (breaks) {'t': 1.46, 'hide': 1}]),
+          if (b == null && has('pot') && what != 'pot') _t('pot', 120, [{'t': 0, 'x': 180}, if (breaks) {'t': 1.45, 'x': 180}, if (breaks) {'t': 1.46, 'hide': 1}]),
           if (b == null && has('pot') && breaks) _t('broken pot', 130, [{'t': 0, 'x': 180, 'hide': 1}, {'t': 1.46, 'x': 180}].map((k) => k['t'] == 0 ? k : {...k}).toList()),
           _t(what, what == 'ball' ? 42 : 30, [
             if (!kick) {'t': 0, 'in': 'A.hand'},
             if (!kick) {'t': 0.92, 'in': 'A.hand'},
             if (kick) {'t': 0, 'x': -150, 'y': 16},
             if (kick) {'t': 0.9, 'x': -150, 'y': 16},
-            {'t': 0.94, 'in': null, 'x': kick ? -140 : -140, 'y': kick ? 24 : 175},
-            {'t': 1.2, 'x': 20, 'y': 215, 'turn': 200},
+            {'t': 0.94, 'in': null, 'x': kick ? -140 : -112, 'y': kick ? 24 : 122},
+            {'t': 1.2, 'x': 30, 'y': kick ? 190 : 165, 'turn': 200},
             {'t': 1.45, 'x': 165, 'y': b == null ? 75 : 190, 'turn': 400},
-            {'t': 1.9, 'x': 240, 'y': 10, 'turn': 600},
+            // it bounces off what it hits
+            {'t': 1.9, 'x': kick && b == null && !has('pot') ? 260 : 98, 'y': 10, 'turn': 600},
           ])
         ], fx: [
           if (b != null) _f('stars', 1.5, 3.2, at: 'B.head'),
@@ -792,20 +907,23 @@ StageCue? stageFor(String text, {required List<String> people, required String? 
         [a],
         sounds: [(0, 'walk', 0.4), (2.3, 'click', 0.5), (2.9, 'steps', 0.8)]);
   }
-  if (has('stirs?|cooks?|cooking') && has('pot|sambar|curry|rice|food|soup|stew|payasam|stove|rasam|cooks?|cooking')) {
+  if (has('stirs?|cooks?|cooking') && (n != 1 || has('tastes?|sips?|licks?|child|together')) && has('pot|sambar|curry|rice|food|soup|stew|payasam|stove|rasam|cooks?|cooking')) {
     final taste = has('tastes?|sips?|licks?');
     return StageCue(
         _s(taste ? 4.2 : 3.2, [
           _a('A', [
-            {'t': 0, 'x': -72, 'face': 0.9},
-            for (var i = 0; i < 8; i++) {'t': 0.2 + i * 0.28, 'front': [i.isEven ? 21 : 27, i % 4 < 2 ? 52 : 49]},
-            if (taste) {'t': 3.0, 'front': [11, 64], 'mouth': 0.5},
+            {'t': 0, 'x': -72, 'face': 0.9, 'front': [27, 53]},
+            for (var i = 0; i < 7; i++) {'t': 0.2 + i * 0.28, 'front': [i.isEven ? 25 : 31, i % 4 < 2 ? 54 : 51]},
+            if (taste) {'t': 2.2, 'front': [28, 72]},
+            if (taste) {'t': 2.6, 'front': [25, 66]},
+            if (taste) {'t': 3.0, 'front': [29, 62], 'mouth': 0.5},
             if (taste) {'t': 3.5, 'mouth': 0, 'eyes': 1},
             if (taste) {'t': 4.0, 'eyes': 0, 'expr': 'smile'},
           ])
         ], things: [
-          _t('ladle', 66, [{'t': 0, 'in': 'A.hand', 'turn': 172, 'y': -4}, if (taste) {'t': 2.3, 'turn': 172}, if (taste) {'t': 3.0, 'turn': -58, 'y': 0}]),
           _t('cooking pot', 82, [{'t': 0, 'x': 0}]),
+          _t('ladle', 66, [{'t': 0, 'in': 'A.hand', 'turn': 172, 'y': -4}, if (taste) {'t': 2.25, 'turn': 172}, if (taste) {'t': 2.6, 'turn': 200, 'y': 0}, if (taste) {'t': 3.0, 'turn': 262, 'y': 0}]),
+          _t('pot front', 82, [{'t': 0, 'x': 0}]),
         ]),
         [a],
         sounds: [(0, 'bubbles', 0.8), if (taste) (3.0, 'drip', 0.8)]);
@@ -832,6 +950,7 @@ StageCue? stageFor(String text, {required List<String> people, required String? 
             for (var i = 0; i < 5; i++) {'t': i * 0.85, 'x': 105, 'y': 15.0 + (i.isEven ? 0 : 3), 'lean': -89, 'eyes': 1, 'mouth': i.isEven ? 0.05 : 0.42, 'expr': 'smile', 'front': 'belly'},
           ])
         ], things: [
+          if (has('tree')) _t('coconut tree', 430, [{'t': 0, 'x': -150}], behind: true),
           _t('mat', 135, [{'t': 0, 'x': 0, 'y': 3}], behind: true)
         ], fx: [
           _f('zzz', 0.2, 3.4, at: 'A.head')
@@ -844,10 +963,10 @@ StageCue? stageFor(String text, {required List<String> people, required String? 
         _s(3.4, [
           _a('A', [
             {'t': 0, 'x': -190, 'way': 'walk', 'face': 1},
-            {'t': 0.9, 'x': -118, 'way': 'kneel', 'face': 0.9},
-            {'t': 1.5, 'lean': 34, 'front': [16, 36], 'expr': 'confused'},
-            {'t': 2.3, 'lean': 40},
-            {'t': 2.8, 'lean': 30, 'expr': 'surprised', 'mouth': 0.4},
+            {'t': 0.9, 'x': -118, 'way': 'stand', 'face': 0.9, 'stoop': 1, 'lean': 0},
+            {'t': 1.5, 'lean': 58, 'front': [16, 16], 'back': [6, 12], 'expr': 'confused'},
+            {'t': 2.3, 'lean': 64},
+            {'t': 2.8, 'lean': 52, 'expr': 'surprised', 'mouth': 0.4},
           ])
         ], things: [
           _t('cot', 170, [{'t': 0, 'x': 130}])
@@ -871,7 +990,7 @@ StageCue? stageFor(String text, {required List<String> people, required String? 
         [a],
         sounds: [(0.8, 'creak', 0.8), if (!opens) (1.55, 'thud', 0.7)]);
   }
-  if (has('digs?|digging')) {
+  if (has('digs?|digging') && (n != 1 || has('finds?|seed|discovers?|uncovers?'))) {
     final what = has('seed') ? 'seed' : thing(low.contains('find') ? low.substring(low.indexOf('find')) : '');
     return StageCue(
         _s(4.0, [
@@ -879,7 +998,7 @@ StageCue? stageFor(String text, {required List<String> people, required String? 
             {'t': 0, 'x': -64, 'way': 'kneel', 'face': 0.8, 'look_up': -0.6},
             for (var i = 0; i < 7; i++) {'t': 0.2 + i * 0.3, 'way': 'kneel', 'lean': i.isEven ? 16 : 9, 'front': [i.isEven ? 27 : 18, i.isEven ? 26 : 36], 'back': [i.isEven ? 16 : 25, i.isEven ? 36 : 26]},
             if (what != null) {'t': 2.6, 'way': 'kneel', 'lean': 8, 'front': [22, 34], 'back': [18, 32], 'expr': 'surprised'},
-            if (what != null) {'t': 3.3, 'way': 'kneel', 'lean': 0, 'front': [15, 58], 'back': [10, 56], 'mouth': 0.5, 'look_up': 0},
+            if (what != null) {'t': 3.3, 'way': 'kneel', 'lean': 0, 'front': [15, 46], 'back': [10, 44], 'mouth': 0.5, 'look_up': -0.5},
           ])
         ], things: [
           _t('hole', 62, [{'t': 0, 'x': 14, 'y': 3}], behind: true),
@@ -961,17 +1080,19 @@ StageCue? stageFor(String text, {required List<String> people, required String? 
                   'face': i < p.length / 2 ? 0.4 : -0.4,
                   'lean': (q + i).isEven ? -7 : 4,
                   'y': (q + i).isEven ? 4 : 0,
-                  'mouth': 0.95,
-                  'eyes': 0.85,
+                  'expr': 'laugh',
+                  'mouth': q.isEven ? 0.9 : 0.6,
+                  'eyes': q % 5 == 4 ? 0 : 1,
                   'front': i.isEven ? 'belly' : [10, 58],
                   if (i.isEven) 'back': [-4, 44],
                 },
             ])
-        ]),
+        ])
+          ..['again'] = 0.0,
         p,
         sounds: [(0, 'pluck', 0.4)]);
   }
-  if (has('sweeps?|sweeping')) {
+  if (has('sweeps?|sweeping') && n != 1) {
     return StageCue(
         _s(3.2, [
           _a('A', [
