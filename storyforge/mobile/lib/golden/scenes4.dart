@@ -43,14 +43,14 @@ CharLook _lk(CastBook? cast, String name, CharLook def) => cast?.byName(name)?.l
 double _e(double x) => ease(x.clamp(0.0, 1.0));
 
 /// A bent arm drawn by the scene (salute, hands on hips): shoulder → elbow → hand.
-void bentArm(Cx c, CharLook lk, int side, (double, double) elbow, (double, double) handAt, double u) {
+void bentArm(Cx c, CharLook lk, int side, (double, double) elbow, (double, double) handAt, double u, {double grip = 0, double? aim}) {
   // wings, paws and spirits have no bending arm: they keep their own pose
   if (lk.creature != null && lk.creature!.plan != 'biped') return;
   final (sx, sy) = shoulderPos[side] ?? (0.0, 0.0);
-  taper(c, sx, sy, elbow.$1, elbow.$2, 6.0 * u, 5 * u, inAir(lk.skin));
-  taper(c, elbow.$1, elbow.$2, handAt.$1, handAt.$2, 5 * u, 4 * u, inAir(lk.skin));
-  taper(c, sx, sy, sx + (elbow.$1 - sx) * 0.6, sy + (elbow.$2 - sy) * 0.6, 8 * u, 6.5 * u, inAir(lk.sleeve));
-  hand(c, handAt.$1, handAt.$2, 3 * u, math.atan2(handAt.$2 - elbow.$2, handAt.$1 - elbow.$1) - math.pi / 2, inAir(lk.skin), -side.toDouble());
+  // the elbow finds its own place (see [naturalArm]); [elbow] is only a wish
+  softDepth++;
+  naturalArm(c, side, sx, sy, handAt.$1, handAt.$2, u, inAir(lk.skin), inAir(lk.sleeve), wide: lk.body == 'bala' ? 1.25 : 1, grip: grip, aim: aim);
+  softDepth--;
 }
 
 /// Banana chip held between fingers.
@@ -254,7 +254,7 @@ bool paint4(ui.Canvas cv, Planned s, double t, PlaceImages pl, CastBook? cast) {
       final x = 160 + 270 * walkIn;
       softShadow(c, x, 702, 60, 10, 0.35);
       if (walkIn < 1) {
-        personSide(c, yg.body, x, 700, 215, t: t, phase: t * 1.1, blink: blinkAt(t, 4), dirn: 1, charLook: yg);
+        personSide(c, yg.body, x, 700, 215, t: t, toGo: 430 - x, blink: blinkAt(t, 4), dirn: 1, charLook: yg);
       } else {
         person(c, yg.body, x, 700, 215,
             charLook: yg, t: t, mouth: talkY, blink: blinkAt(t, 4),

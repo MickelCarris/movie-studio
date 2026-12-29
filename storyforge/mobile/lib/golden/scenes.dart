@@ -373,7 +373,7 @@ void _paintScene(ui.Canvas cv, Planned s, double t, PlaceImages pl, [CastBook? c
         final wl = _lookOf(cast, ex['who'] as String?) ?? CharLook.malli;
         personSide(c, wl.body, x, 640, 300,
             t: t,
-            phase: s.flag('run') ? t * 2.0 : (p < 0.89 ? t * 0.95 : pyRound(0.89 * d * 0.95 * 2) / 2),
+            toGo: 710 - x,
             blink: blinkAt(t, 1),
             run: s.flag('run'),
             charLook: wl);
@@ -461,7 +461,7 @@ void _paintScene(ui.Canvas cv, Planned s, double t, PlaceImages pl, [CastBook? c
       drawPlace(cv, pl.get('lane', false), 1.0, cx, 380);
       final c = Cx(cv, _view(1.0, cx, 380));
       final x = 150 + 1000 * p;
-      personSide(c, 'malli', x, 650, 300, t: t, phase: t * 2.0, run: true, seedr: 3, blink: blinkAt(t));
+      personSide(c, 'malli', x, 650, 300, t: t, toGo: 2000 - x, run: true, seedr: 3, blink: blinkAt(t));
     case 'pot_cu':
       _blank(cv, const C3(0.12, 0.06, 0.03));
       final c = Cx(cv, _view(1 + 0.05 * p, 640, 360));
@@ -895,7 +895,7 @@ void _paintScene(ui.Canvas cv, Planned s, double t, PlaceImages pl, [CastBook? c
       glow(c, 780, 430, 300, const C3(1, 0.8, 0.3), 0.25 + 0.1 * math.sin(t * 2));
       final double x = 180 + 330 * math.min(1.0, p * 1.1);
       personSide(c, 'malli', x, 650, 230,
-          t: t, phase: p < 0.9 ? t * 0.85 : (0.9 * d * 0.85 * 2 + 0.5).floorToDouble() / 2, blink: blinkAt(t));
+          t: t, toGo: 510 - x, blink: blinkAt(t));
     case 'lights_rise':
       drawPlace(cv, pl.get('square_eve', false), 1.15, 640, 300);
       final c = Cx(cv, _view(1.15, 640, 300));
@@ -1161,7 +1161,6 @@ void _paintScene(ui.Canvas cv, Planned s, double t, PlaceImages pl, [CastBook? c
         crow(c, x, y, 160, t, flap: math.sin(t * 22) * 0.8, look: dirn, blink: blinkAt(t, 3));
       } else {
         final lk = ch?.look ?? _lookOf(cast, name) ?? CharLook.malli;
-        final stopAt = 0.95;
         if (s.flag('lamp')) {
           final hh = run ? 300.0 : 260.0, u = hh / 100;
           final fl = 1 + 0.1 * math.sin(t * 17);
@@ -1177,7 +1176,8 @@ void _paintScene(ui.Canvas cv, Planned s, double t, PlaceImages pl, [CastBook? c
           final mh = (run ? 300.0 : 260.0) * (mk.body == 'bala' || mk.body == 'malli' ? 0.84 : 1.0) * (shop ? 1.55 : 1.0);
           personSide(c, mk.body, x - dirn * 150, shop ? 700 : 650, mh,
               t: t,
-              phase: (p < stopAt ? t * (run ? 2.0 : 0.95) : pyRound(stopAt * d * (run ? 2.0 : 0.95) * 2) / 2) + 0.5,
+              phase: 0.5,
+              toGo: 640 + dirn * travel / 2 - x,
               run: run,
               blink: blinkAt(t, 2),
               dirn: dirn,
@@ -1190,7 +1190,8 @@ void _paintScene(ui.Canvas cv, Planned s, double t, PlaceImages pl, [CastBook? c
         personSide(c, lk.body, x, (shop ? 700 : 650) - (fly ? 200 + 30 * math.sin(p * pi * 2) : 0),
             (run && !fly ? 300 : 260) * (shop ? 1.55 : 1.0),
             t: t,
-            phase: p < stopAt ? t * (run ? 2.0 : 0.95) : pyRound(stopAt * d * (run ? 2.0 : 0.95) * 2) / 2,
+            toGo: fly ? null : 640 + dirn * travel / 2 - x,
+            phase: fly ? t : 0,
             run: run,
             blink: blinkAt(t, 1),
             dirn: dirn,

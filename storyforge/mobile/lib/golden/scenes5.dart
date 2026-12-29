@@ -19,6 +19,8 @@ import 'gestures.dart';
 import 'props.dart';
 import 'scenes.dart';
 import 'scenes4.dart' show memoryBubble, murukku;
+import 'scenes6.dart' show builtInGestures;
+import 'stage.dart' show stageThing, stageThings;
 
 const scenes5Kinds = {'give', 'faint_any', 'cheer', 'memory_bubble', 'gesture'};
 
@@ -46,6 +48,8 @@ void handedThing(Cx c, String thing, double x, double y, double size, double t) 
     return;
   }
   switch (thing) {
+    case 'seed':
+      seed(c, x, y, size * 0.3, t);
     case 'murukku' || 'snack' || 'snacks':
       murukku(c, x, y - 4, size * 0.16, t * 0.5);
     case 'ladle':
@@ -110,6 +114,8 @@ void handedThing(Cx c, String thing, double x, double y, double size, double t) 
         c.fill();
       }
       c.restore();
+    case _ when stageThings.contains(thing):
+      stageThing(c, thing, size * (thing == 'stone' ? 0.27 : 0.8), t, 0);
     default:
       // a small parcel tied with string
       c.rectangle(x - size * 0.25, y - size * 0.2, size * 0.5, size * 0.4);
@@ -149,11 +155,11 @@ bool paint5(ui.Canvas cv, Planned s, double t, PlaceImages pl, CastBook? cast) {
         softShadow(c, xa, gy + 2, 50, 9, 0.35);
         softShadow(c, xb, gy + 2, 50, 9, 0.35);
       }
-      person(c, a.body, xa, gy, ha,
+      person(c, a.body, xa, gy, ha, stick: false,
           charLook: a, t: t, mouth: s.shot.speaker == an ? m : 0, blink: blinkAt(t, 1),
           expr: (ex['expr'] as String?) ?? 'smile', turn: 0.6, arm: {1: 0.2 + 1.1 * reach, -1: 0.15});
       final (ax, ay) = handPos[1] ?? (580.0, 560.0);
-      person(c, b.body, xb, gy, hb,
+      person(c, b.body, xb, gy, hb, stick: false,
           charLook: b, t: t, mouth: s.shot.speaker == bn ? m : 0, blink: blinkAt(t, 2),
           expr: cross > 0.9 ? 'smile' : 'surprised', turn: -0.6, flip: -1, arm: {1: 0.25 + 0.95 * take, -1: 0.15});
       final (bx, by) = handPos[1] ?? (700.0, 560.0);
@@ -212,7 +218,7 @@ bool paint5(ui.Canvas cv, Planned s, double t, PlaceImages pl, CastBook? cast) {
     case 'gesture':
       final name = (ex['who'] as String?) ?? 'Malli';
       final lk = cast?.byName(name)?.look ?? CharLook.malli;
-      final g = gestureBook['${ex['action']}'];
+      final g = builtInGestures['${ex['action']}'] ?? gestureBook['${ex['action']}'];
       drawPlace(cv, pl.get(place, false), 1.5, 640, 520);
       final c = Cx(cv, _v(1.5, 640, 520));
       final h = _height(lk);

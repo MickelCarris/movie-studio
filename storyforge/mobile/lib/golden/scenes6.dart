@@ -27,73 +27,81 @@ GestureDef _g(String name, double len, bool loop, List<Map<String, Object>> keys
 /// Actions every script can use without teaching the app.
 final Map<String, GestureDef> builtInGestures = {
   for (final g in [
-    _g('laughs', 1.0, true, [{'t': 0, 'right_hand': 'chest', 'left': 15, 'lean': -3, 'mouth': 0.7, 'expr': 'smile', 'look_up': 0.4}, {'t': 0.25, 'lean': 4, 'mouth': 0.35, 'jump': 0.012}, {'t': 0.5, 'lean': -4, 'mouth': 0.8}, {'t': 0.75, 'lean': 3, 'mouth': 0.4, 'jump': 0.012}, {'t': 1.0, 'lean': -3, 'mouth': 0.7}]),
-    _g('nods', 1.2, true, [{'t': 0, 'look_up': 0.1, 'lean': 0}, {'t': 0.3, 'look_up': -0.9, 'lean': 2}, {'t': 0.6, 'look_up': 0.2, 'lean': 0}, {'t': 0.9, 'look_up': -0.8, 'lean': 2}, {'t': 1.2, 'look_up': 0.1, 'lean': 0}]),
-    _g('shakes', 1.2, true, [{'t': 0, 'turn': 0, 'expr': 'worried'}, {'t': 0.3, 'turn': -0.8}, {'t': 0.75, 'turn': 0.8}, {'t': 1.2, 'turn': 0}]),
-    _g('points', 2.4, false, [{'t': 0, 'right': 10, 'turn': 0}, {'t': 0.5, 'right': 98, 'turn': 0.6, 'expr': 'surprised', 'mouth': 0.3}, {'t': 1.2, 'right': 92, 'mouth': 0.1}, {'t': 2.4, 'right': 96}]),
-    _g('yawns', 2.6, false, [{'t': 0, 'right': 10, 'left': 10}, {'t': 0.7, 'right_hand': 'mouth', 'left': 120, 'mouth': 0.9, 'expr': 'dazed', 'lean': -5}, {'t': 1.7, 'mouth': 1, 'left': 150, 'lean': -8}, {'t': 2.4, 'mouth': 0, 'left': 10, 'lean': 0}, {'t': 2.6, 'right_hand': 'none', 'right': 10}]),
-    _g('stretches', 2.4, false, [{'t': 0, 'right': 10, 'left': 10}, {'t': 0.8, 'right': 165, 'left': 165, 'lean': -4, 'mouth': 0.4}, {'t': 1.6, 'right': 170, 'left': 160, 'lean': 5}, {'t': 2.4, 'right': 12, 'left': 12, 'lean': 0, 'mouth': 0}]),
-    _g('sneezes', 2.0, false, [{'t': 0, 'lean': 0}, {'t': 0.7, 'lean': -10, 'mouth': 0.7, 'look_up': 0.8, 'expr': 'dazed'}, {'t': 0.9, 'lean': 16, 'mouth': 1, 'right_hand': 'mouth', 'look_up': -0.8, 'jump': 0.03}, {'t': 1.3, 'lean': 6, 'mouth': 0.1, 'jump': 0}, {'t': 2.0, 'lean': 0, 'expr': 'confused'}]),
-    _g('coughs', 1.4, true, [{'t': 0, 'right_hand': 'mouth', 'lean': 0}, {'t': 0.2, 'lean': 9, 'mouth': 0.7, 'expr': 'worried'}, {'t': 0.45, 'lean': 2, 'mouth': 0}, {'t': 0.65, 'lean': 10, 'mouth': 0.7}, {'t': 1.4, 'lean': 0, 'mouth': 0}]),
-    _g('bows', 2.0, false, [{'t': 0, 'lean': 0, 'right_hand': 'chest'}, {'t': 0.7, 'lean': 22, 'look_up': -1}, {'t': 1.3, 'lean': 22}, {'t': 2.0, 'lean': 0, 'look_up': 0}]),
-    _g('stomps', 0.9, true, [{'t': 0, 'right_hand': 'hip', 'left_hand': 'hip', 'expr': 'angry', 'jump': 0}, {'t': 0.3, 'jump': 0.05, 'lean': -4}, {'t': 0.45, 'jump': 0, 'lean': 3}, {'t': 0.9, 'lean': 0}]),
-    _g('thinks', 2.6, false, [{'t': 0, 'right_hand': 'mouth', 'look_up': 0.8, 'turn': 0.3, 'expr': 'confused'}, {'t': 1.3, 'turn': -0.3, 'lean': 3}, {'t': 2.6, 'turn': 0.2, 'lean': 0}]),
-    _g('shivers', 0.4, true, [{'t': 0, 'right_hand': 'chest', 'left_hand': 'chest', 'lean': -1.4, 'expr': 'worried', 'mouth': 0.15}, {'t': 0.1, 'lean': 1.4}, {'t': 0.2, 'lean': -1.4}, {'t': 0.3, 'lean': 1.4}, {'t': 0.4, 'lean': -1.4}]),
-    _g('trembles', 0.4, true, [{'t': 0, 'right_hand': 'chest', 'left_hand': 'chest', 'lean': -1.4, 'expr': 'worried', 'mouth': 0.15}, {'t': 0.1, 'lean': 1.4}, {'t': 0.2, 'lean': -1.4}, {'t': 0.3, 'lean': 1.4}, {'t': 0.4, 'lean': -1.4}]),
-    _g('screams', 1.0, true, [{'t': 0, 'right_hand': 'ear', 'left_hand': 'ear', 'mouth': 1, 'expr': 'surprised', 'lean': -2}, {'t': 0.5, 'mouth': 0.85, 'lean': 2}, {'t': 1.0, 'mouth': 1, 'lean': -2}]),
-    _g('shouts', 1.2, true, [{'t': 0, 'right_hand': 'mouth', 'mouth': 0.9, 'expr': 'angry', 'lean': 5}, {'t': 0.6, 'mouth': 0.3, 'lean': 1}, {'t': 1.2, 'mouth': 0.9, 'lean': 5}]),
-    _g('sings', 2.0, true, [{'t': 0, 'right': 50, 'left': 40, 'mouth': 0.6, 'lean': -5, 'look_up': 0.4, 'expr': 'smile'}, {'t': 0.5, 'mouth': 0.2, 'lean': 0}, {'t': 1.0, 'mouth': 0.8, 'lean': 5, 'right': 90}, {'t': 1.5, 'mouth': 0.3, 'lean': 0}, {'t': 2.0, 'mouth': 0.6, 'lean': -5, 'right': 50}]),
-    _g('unfolds', 2.8, false, [{'t': 0, 'right': 20, 'left': 20, 'look_up': -0.9}, {'t': 0.8, 'right': 34, 'left': 34}, {'t': 1.6, 'turn': -0.2, 'mouth': 0.15}, {'t': 2.8, 'turn': 0.2, 'expr': 'surprised', 'mouth': 0.4}]),
+    _g('laughs', 1.1, true, [{'t': 0, 'right_hand': 'belly', 'left': 14, 'lean': -5, 'mouth': 0.7, 'expr': 'laugh', 'look_up': 0.35, 'crouch': 0.06, 'eyes': 1, 'tilt': -4}, {'t': 0.14, 'crouch': 0.13, 'mouth': 0.5}, {'t': 0.28, 'crouch': 0.04, 'mouth': 0.75}, {'t': 0.42, 'crouch': 0.14, 'mouth': 0.5, 'lean': -1}, {'t': 0.56, 'crouch': 0.06, 'mouth': 0.8, 'tilt': 3}, {'t': 0.7, 'eyes': 1, 'crouch': 0.15, 'mouth': 0.5, 'lean': 4, 'look_up': -0.1}, {'t': 0.84, 'eyes': 0.0, 'crouch': 0.08, 'mouth': 0.7}, {'t': 1.1, 'eyes': 1, 'crouch': 0.06, 'lean': -5, 'tilt': -4, 'look_up': 0.35}]),
+    _g('nods', 1.5, true, [{'t': 0, 'look_up': 0.05}, {'t': 0.22, 'look_up': -0.85}, {'t': 0.46, 'look_up': 0.12}, {'t': 0.66, 'look_up': -0.55}, {'t': 0.88, 'look_up': 0.05}, {'t': 1.5, 'look_up': 0.05}]),
+    _g('shakes', 1.3, true, [{'t': 0, 'turn': 0, 'expr': 'worried', 'right': 12, 'left': 12}, {'t': 0.2, 'turn': -0.6, 'tilt': -2}, {'t': 0.52, 'turn': 0.6, 'tilt': 2}, {'t': 0.82, 'turn': -0.42, 'tilt': -1}, {'t': 1.08, 'turn': 0.25}, {'t': 1.3, 'turn': 0, 'tilt': 0}]),
+    _g('points', 2.6, false, [{'t': 0, 'right': 10, 'turn': 0.2}, {'t': 0.22, 'right_hand': 'chest', 'turn': 0.6, 'lean': -3}, {'t': 0.5, 'right_hand': 'none', 'right': 88, 'lean': 5, 'expr': 'surprised', 'mouth': 0.35}, {'t': 1.2, 'right': 84, 'lean': 4, 'mouth': 0.1}, {'t': 1.4, 'right': 90, 'lean': 6}, {'t': 1.65, 'right': 84, 'lean': 4}, {'t': 2.6, 'right': 82, 'lean': 3}]),
+    _g('points up', 2.4, false, [{'t': 0, 'right': 10, 'look_up': 0}, {'t': 0.5, 'right': 152, 'look_up': 0.8, 'lean': -4, 'expr': 'surprised', 'mouth': 0.5, 'turn': 0.2}, {'t': 1.1, 'right': 146, 'mouth': 0.2}, {'t': 1.3, 'right': 153}, {'t': 2.4, 'right': 148, 'look_up': 0.7, 'lean': -3, 'mouth': 0.1}]),
+    _g('yawns', 3.0, false, [{'t': 0, 'right': 10, 'left': 10}, {'t': 0.5, 'look_up': 0.2, 'expr': 'dazed', 'mouth': 0.15, 'crouch': 0.1}, {'t': 1.0, 'right_hand': 'mouth', 'mouth': 0.9, 'look_up': 0.65, 'lean': -5, 'left': 30, 'eyes': 1, 'tilt': 5, 'crouch': 0}, {'t': 1.9, 'mouth': 1, 'look_up': 0.75, 'lean': -7, 'left': 42, 'eyes': 1}, {'t': 2.4, 'mouth': 0.1, 'look_up': -0.3, 'lean': 0, 'left': 12, 'eyes': 0.6}, {'t': 3.0, 'right_hand': 'none', 'right': 10, 'look_up': -0.15, 'eyes': 0.3, 'crouch': 0.12, 'tilt': 0}]),
+    _g('stretches', 2.8, false, [{'t': 0, 'right': 10, 'left': 10, 'crouch': 0.15}, {'t': 0.9, 'right': 160, 'left': 158, 'lean': -3, 'mouth': 0.3, 'crouch': 0, 'look_up': 0.5, 'eyes': 1}, {'t': 1.5, 'right': 164, 'left': 150, 'lean': 9, 'tilt': -4}, {'t': 2.0, 'right': 150, 'left': 164, 'lean': -8, 'tilt': 4}, {'t': 2.8, 'right': 12, 'left': 12, 'lean': 0, 'tilt': 0, 'mouth': 0, 'eyes': 0, 'look_up': 0, 'crouch': 0.08, 'expr': 'smile'}]),
+    _g('sneezes', 2.4, false, [{'t': 0, 'turn': 0.4}, {'t': 0.5, 'right_hand': 'chin', 'look_up': 0.4, 'mouth': 0.25, 'eyes': 0.6, 'expr': 'dazed', 'lean': -3}, {'t': 0.95, 'look_up': 0.9, 'lean': -9, 'mouth': 0.75, 'eyes': 1, 'crouch': 0}, {'t': 1.1, 'right_hand': 'mouth', 'look_up': -1, 'lean': 20, 'mouth': 0.9, 'crouch': 0.55}, {'t': 1.35, 'lean': 15, 'mouth': 0.1, 'crouch': 0.4}, {'t': 1.8, 'lean': 3, 'crouch': 0.05, 'look_up': -0.1, 'eyes': 0, 'expr': 'confused'}, {'t': 2.4, 'right_hand': 'none', 'right': 12, 'lean': 0, 'look_up': 0, 'crouch': 0}]),
+    _g('coughs', 1.7, true, [{'t': 0, 'right_hand': 'mouth', 'left_hand': 'chest', 'lean': 6, 'turn': 0.35, 'expr': 'worried', 'look_up': -0.3}, {'t': 0.16, 'lean': 13, 'mouth': 0.65, 'look_up': -0.7, 'crouch': 0.25, 'eyes': 1}, {'t': 0.36, 'lean': 8, 'mouth': 0.05, 'crouch': 0.12}, {'t': 0.52, 'lean': 14, 'mouth': 0.7, 'crouch': 0.28}, {'t': 0.75, 'lean': 8, 'mouth': 0, 'crouch': 0.1}, {'t': 1.2, 'lean': 5, 'eyes': 0.3, 'crouch': 0.05, 'look_up': -0.2}, {'t': 1.7, 'lean': 6, 'look_up': -0.3}]),
+    _g('bows', 2.6, false, [{'t': 0, 'lean': 0, 'turn': 0.3}, {'t': 0.4, 'right_hand': 'clasp', 'left_hand': 'clasp', 'right_y': 5, 'left_y': 5, 'turn': 0.5}, {'t': 1.05, 'lean': 30, 'look_up': -0.9, 'crouch': 0.15, 'eyes': 1}, {'t': 1.6, 'lean': 30}, {'t': 2.2, 'lean': 0, 'look_up': 0, 'eyes': 0, 'crouch': 0}, {'t': 2.6, 'expr': 'smile'}]),
+    _g('stomps', 1.0, true, [{'t': 0, 'right_hand': 'hip', 'left_hand': 'hip', 'expr': 'angry', 'right_foot': 0, 'lean': 0, 'look_up': -0.1}, {'t': 0.28, 'right_foot': 11, 'lean': -5, 'crouch': 0}, {'t': 0.42, 'right_foot': 0, 'lean': 3, 'crouch': 0.32, 'mouth': 0.35}, {'t': 0.62, 'crouch': 0.08, 'lean': 0, 'mouth': 0.1}, {'t': 1.0, 'crouch': 0}]),
+    _g('thinks', 3.2, false, [{'t': 0, 'right': 10, 'left': 10}, {'t': 0.6, 'right_hand': 'chin', 'left_hand': 'belly', 'look_up': 0.5, 'turn': 0.35, 'expr': 'confused', 'tilt': 5}, {'t': 1.6, 'turn': -0.25, 'tilt': -3, 'look_up': 0.65}, {'t': 2.4, 'turn': 0.1, 'look_up': -0.2, 'tilt': 4, 'crouch': 0.06}, {'t': 3.2, 'turn': 0.25, 'look_up': 0.4, 'tilt': 3}]),
+    _g('shivers', 0.44, true, [{'t': 0, 'right_hand': 'clasp', 'left_hand': 'clasp', 'lean': -0.8, 'expr': 'worried', 'mouth': 0.15, 'crouch': 0.3, 'look_up': -0.15, 'right_x': 0}, {'t': 0.11, 'lean': 0.8, 'right_x': 0.7, 'crouch': 0.34}, {'t': 0.22, 'lean': -0.6, 'right_x': -0.4, 'crouch': 0.29}, {'t': 0.33, 'lean': 0.7, 'right_x': 0.5, 'crouch': 0.33}, {'t': 0.44, 'lean': -0.8, 'right_x': 0, 'crouch': 0.3}]),
+    _g('trembles', 0.44, true, [{'t': 0, 'right_hand': 'clasp', 'left_hand': 'clasp', 'lean': -0.8, 'expr': 'worried', 'mouth': 0.15, 'crouch': 0.3, 'look_up': -0.15, 'right_x': 0}, {'t': 0.11, 'lean': 0.8, 'right_x': 0.7, 'crouch': 0.34}, {'t': 0.22, 'lean': -0.6, 'right_x': -0.4, 'crouch': 0.29}, {'t': 0.33, 'lean': 0.7, 'right_x': 0.5, 'crouch': 0.33}, {'t': 0.44, 'lean': -0.8, 'right_x': 0, 'crouch': 0.3}]),
+    _g('screams', 1.3, true, [{'t': 0, 'right_hand': 'cheek', 'left_hand': 'cheek', 'mouth': 1, 'expr': 'surprised', 'lean': -4, 'crouch': 0.15, 'look_up': 0.2, 'tilt': -3}, {'t': 0.4, 'mouth': 0.85, 'tilt': 3, 'crouch': 0.25}, {'t': 0.85, 'mouth': 1, 'tilt': -3, 'crouch': 0.15}, {'t': 1.3, 'mouth': 1}]),
+    _g('shouts', 1.8, true, [{'t': 0, 'right_hand': 'cheek', 'right_x': 2, 'right_y': -2, 'mouth': 0.2, 'expr': 'angry', 'lean': -3, 'turn': 0.6, 'look_up': 0.1}, {'t': 0.3, 'mouth': 0.95, 'lean': 9, 'crouch': 0.12}, {'t': 0.85, 'mouth': 0.8, 'lean': 8}, {'t': 1.1, 'mouth': 0.1, 'lean': 1, 'crouch': 0}, {'t': 1.8, 'mouth': 0.2, 'lean': -3}]),
+    _g('sings', 3.0, true, [{'t': 0, 'right_hand': 'front', 'left_hand': 'chest', 'mouth': 0.6, 'lean': -4, 'look_up': 0.3, 'expr': 'smile', 'tilt': -5, 'crouch': 0.1}, {'t': 0.7, 'mouth': 0.25, 'lean': 0, 'right_x': 5, 'right_y': 6, 'crouch': 0}, {'t': 1.5, 'mouth': 0.8, 'lean': 4, 'tilt': 5, 'right_x': 9, 'right_y': 10, 'look_up': 0.45, 'eyes': 0.8, 'crouch': 0.1}, {'t': 2.2, 'mouth': 0.3, 'lean': 1, 'right_x': 4, 'right_y': 4, 'eyes': 0, 'crouch': 0}, {'t': 3.0, 'mouth': 0.6, 'lean': -4, 'tilt': -5, 'right_x': 0, 'right_y': 0, 'look_up': 0.3, 'crouch': 0.1}]),
+    _g('unfolds', 2.8, false, [{'t': 0, 'right_hand': 'clasp', 'left_hand': 'clasp', 'look_up': -0.7, 'turn': 0}, {'t': 0.9, 'right_hand': 'front', 'left_hand': 'front', 'lean': 2}, {'t': 1.6, 'turn': -0.15, 'mouth': 0.15, 'tilt': 3}, {'t': 2.8, 'turn': 0.15, 'expr': 'surprised', 'mouth': 0.4, 'tilt': -2}]),
     // hands held out, unable to keep the thing in them still
-    _g('holds shaking', 0.36, true, [{'t': 0, 'right': 52, 'left': 52, 'look_up': -0.8, 'expr': 'worried', 'mouth': 0.2, 'lean': -0.8}, {'t': 0.09, 'right': 57, 'left': 49, 'lean': 0.8}, {'t': 0.18, 'right': 50, 'left': 56, 'lean': -0.6}, {'t': 0.27, 'right': 58, 'left': 50, 'lean': 0.7}, {'t': 0.36, 'right': 52, 'left': 52, 'lean': -0.8}]),
-    _g('looks around', 2.8, false, [{'t': 0, 'turn': 0}, {'t': 0.7, 'turn': -1, 'expr': 'surprised'}, {'t': 1.3, 'turn': -0.9}, {'t': 2.1, 'turn': 1}, {'t': 2.8, 'turn': 0.8}]),
-    _g('looks up', 2.4, false, [{'t': 0, 'look_up': 0}, {'t': 0.6, 'look_up': 1, 'expr': 'surprised', 'lean': -4}, {'t': 2.4, 'look_up': 1, 'mouth': 0.35}]),
-    _g('hides', 2.4, false, [{'t': 0, 'right': 10, 'left': 10}, {'t': 0.5, 'right_hand': 'brow', 'left_hand': 'brow', 'lean': 8, 'expr': 'worried', 'look_up': -0.8}, {'t': 2.4, 'lean': 11}]),
-    _g('blushes', 2.2, false, [{'t': 0, 'turn': 0}, {'t': 0.6, 'right_hand': 'mouth', 'turn': -0.6, 'look_up': -0.6, 'expr': 'smile', 'lean': -5}, {'t': 2.2, 'turn': -0.7, 'lean': -7}]),
-    _g('gasps', 2.0, false, [{'t': 0, 'mouth': 0}, {'t': 0.25, 'mouth': 0.9, 'expr': 'surprised', 'right_hand': 'mouth', 'lean': -6, 'jump': 0.03}, {'t': 0.5, 'jump': 0}, {'t': 2.0, 'mouth': 0.5, 'lean': -4}]),
-    _g('sighs', 2.2, false, [{'t': 0, 'look_up': 0.4, 'lean': -3}, {'t': 0.9, 'look_up': 0.6, 'lean': -4, 'mouth': 0.1}, {'t': 1.5, 'look_up': -0.7, 'lean': 5, 'mouth': 0.35, 'expr': 'worried'}, {'t': 2.2, 'mouth': 0}]),
-    _g('throws', 1.8, false, [{'t': 0, 'right': 20}, {'t': 0.6, 'right': 165, 'lean': -9, 'turn': 0.4}, {'t': 0.85, 'right': 70, 'lean': 12, 'mouth': 0.4}, {'t': 1.8, 'right': 20, 'lean': 0}]),
-    _g('pushes', 1.8, false, [{'t': 0, 'right': 30, 'turn': 0.7}, {'t': 0.5, 'right': 70, 'left': 50, 'lean': -5}, {'t': 0.8, 'right': 95, 'left': 85, 'lean': 13, 'expr': 'angry'}, {'t': 1.8, 'right': 80, 'left': 70, 'lean': 8}]),
-    _g('pulls', 1.4, true, [{'t': 0, 'right': 90, 'left': 80, 'turn': 0.7, 'lean': 6, 'expr': 'angry'}, {'t': 0.6, 'right': 60, 'left': 50, 'lean': -13, 'mouth': 0.3}, {'t': 1.4, 'right': 90, 'left': 80, 'lean': 6}]),
-    _g('picks', 2.2, false, [{'t': 0, 'right': 10, 'lean': 0}, {'t': 0.8, 'right': 45, 'lean': 24, 'look_up': -1}, {'t': 1.2, 'right': 40, 'lean': 24}, {'t': 2.2, 'right': 80, 'lean': 0, 'look_up': 0, 'expr': 'smile'}]),
-    _g('drinks', 2.2, false, [{'t': 0, 'right': 10}, {'t': 0.6, 'right_hand': 'mouth', 'look_up': 0.5}, {'t': 1.6, 'look_up': 0.9, 'lean': -6}, {'t': 2.2, 'look_up': 0, 'lean': 0}]),
-    _g('prays', 2.6, false, [{'t': 0, 'right_hand': 'chest', 'left_hand': 'chest', 'look_up': -0.6, 'expr': 'blank'}, {'t': 1.3, 'lean': 5}, {'t': 2.6, 'lean': 0}]),
-    _g('smiles', 2.0, false, [{'t': 0, 'expr': 'smile'}, {'t': 1.0, 'lean': 3, 'turn': 0.2}, {'t': 2.0, 'lean': 0}]),
-    _g('frowns', 2.0, false, [{'t': 0, 'expr': 'angry', 'right_hand': 'hip'}, {'t': 1.0, 'lean': 3}, {'t': 2.0, 'lean': 2}]),
-    _g('winks', 1.8, false, [{'t': 0, 'expr': 'smug'}, {'t': 0.7, 'lean': 5, 'turn': 0.4}, {'t': 1.8, 'lean': 3}]),
-    _g('looks at', 2.4, false, [{'t': 0, 'right': 25}, {'t': 0.6, 'right': 62, 'look_up': -0.8, 'turn': 0.45, 'lean': 4}, {'t': 1.5, 'lean': 7, 'expr': 'surprised'}, {'t': 2.4, 'lean': 5}]),
-    _g('puts', 2.2, false, [{'t': 0, 'right': 62, 'look_up': -0.6}, {'t': 0.9, 'right': 40, 'lean': 5}, {'t': 1.5, 'right_hand': 'hip', 'look_up': -0.9}, {'t': 2.2, 'lean': 0, 'look_up': 0, 'expr': 'smile'}]),
-    _g('finds', 2.2, false, [{'t': 0, 'right': 15, 'look_up': -0.7, 'lean': 8}, {'t': 0.8, 'right': 30, 'lean': 12}, {'t': 1.2, 'right': 85, 'lean': -4, 'look_up': 0.1, 'expr': 'surprised', 'mouth': 0.5}, {'t': 2.2, 'right': 80, 'mouth': 0.1, 'expr': 'smile'}]),
-    _g('takes', 2.0, false, [{'t': 0, 'right': 15, 'turn': 0.5}, {'t': 0.6, 'right': 88, 'lean': 8}, {'t': 1.2, 'right': 62, 'lean': 0, 'look_up': -0.5}, {'t': 2.0, 'right': 60, 'expr': 'smile'}]),
-    _g('grabs', 1.6, false, [{'t': 0, 'right': 20, 'turn': 0.6}, {'t': 0.25, 'right': 96, 'lean': 13, 'expr': 'angry', 'mouth': 0.4}, {'t': 0.8, 'right': 55, 'lean': -5}, {'t': 1.6, 'right': 60, 'lean': 0}]),
-    _g('lifts', 2.0, false, [{'t': 0, 'right': 25, 'look_up': -0.3}, {'t': 0.8, 'right': 128, 'look_up': 0.7, 'lean': -4}, {'t': 2.0, 'right': 124}]),
-    _g('raises', 2.0, false, [{'t': 0, 'right': 25}, {'t': 0.7, 'right': 128, 'look_up': 0.5, 'lean': -3}, {'t': 2.0, 'right': 124}]),
-    _g('drops', 2.0, false, [{'t': 0, 'right': 70}, {'t': 0.5, 'right': 72, 'expr': 'surprised'}, {'t': 0.8, 'right': 40, 'look_up': -1, 'mouth': 0.6, 'lean': 5}, {'t': 2.0, 'right': 30, 'mouth': 0.2}]),
-    _g('shows', 2.2, false, [{'t': 0, 'right': 20}, {'t': 0.6, 'right': 88, 'turn': 0.5, 'expr': 'smile', 'mouth': 0.2}, {'t': 2.2, 'right': 84, 'lean': 4}]),
-    _g('clutches', 2.2, false, [{'t': 0, 'right': 20, 'left': 20}, {'t': 0.35, 'right_hand': 'head', 'left_hand': 'head', 'expr': 'surprised', 'mouth': 0.8}, {'t': 1.0, 'lean': -7}, {'t': 1.6, 'lean': 7, 'mouth': 0.4}, {'t': 2.2, 'lean': 0}]),
-    _g('freezes', 2.0, false, [{'t': 0, 'right': 30, 'left': 30, 'lean': 0}, {'t': 0.2, 'right': 48, 'left': 48, 'expr': 'surprised', 'lean': -6, 'mouth': 0.45}, {'t': 2.0, 'mouth': 0.4}]),
-    _g('stares', 2.4, false, [{'t': 0, 'turn': 0.2, 'expr': 'surprised'}, {'t': 1.2, 'lean': 5, 'turn': 0.6}, {'t': 2.4, 'lean': 7}]),
-    _g('knocks', 1.2, true, [{'t': 0, 'right': 70, 'turn': 0.7}, {'t': 0.15, 'right': 95, 'lean': 4}, {'t': 0.3, 'right': 72}, {'t': 0.45, 'right': 95, 'lean': 4}, {'t': 0.6, 'right': 72}, {'t': 0.75, 'right': 95, 'lean': 4}, {'t': 1.2, 'right': 70, 'lean': 0}]),
-    _g('pats', 1.0, true, [{'t': 0, 'right_hand': 'chest', 'look_up': -0.7}, {'t': 0.25, 'lean': 3}, {'t': 0.5, 'lean': 0}, {'t': 0.75, 'lean': 3}, {'t': 1.0, 'lean': 0}]),
-    _g('plays', 0.9, true, [{'t': 0, 'right': 60, 'left': 60, 'expr': 'smile', 'mouth': 0.4, 'jump': 0}, {'t': 0.25, 'right': 100, 'left': 50, 'jump': 0.03}, {'t': 0.5, 'right': 60, 'left': 100, 'jump': 0}, {'t': 0.9, 'right': 60, 'left': 60}]),
-    _g('whispers', 2.4, false, [{'t': 0, 'right_hand': 'mouth', 'turn': 0.7, 'lean': 0}, {'t': 0.5, 'lean': 11, 'mouth': 0.25}, {'t': 1.0, 'mouth': 0.1}, {'t': 1.5, 'mouth': 0.28}, {'t': 2.4, 'mouth': 0.1, 'lean': 9}]),
-    _g('reads', 2.8, false, [{'t': 0, 'right': 48, 'left': 48, 'look_up': -0.9}, {'t': 1.0, 'turn': -0.25}, {'t': 2.0, 'turn': 0.25, 'mouth': 0.2}, {'t': 2.8, 'turn': 0, 'expr': 'surprised'}]),
-    _g('writes', 0.8, true, [{'t': 0, 'right': 46, 'left': 40, 'look_up': -0.9}, {'t': 0.4, 'right': 54}, {'t': 0.8, 'right': 46}]),
-    _g('sweeps', 1.2, true, [{'t': 0, 'right': 55, 'left': 20, 'lean': 12, 'look_up': -0.8}, {'t': 0.6, 'right': 15, 'left': 45, 'lean': 6}, {'t': 1.2, 'right': 55, 'left': 20, 'lean': 12}]),
-    _g('stirs', 1.0, true, [{'t': 0, 'right': 50, 'look_up': -0.8, 'lean': 4}, {'t': 0.25, 'right': 62}, {'t': 0.5, 'right': 50}, {'t': 0.75, 'right': 38}, {'t': 1.0, 'right': 50}]),
-    _g('cooks', 1.0, true, [{'t': 0, 'right': 50, 'look_up': -0.8, 'lean': 4}, {'t': 0.25, 'right': 62}, {'t': 0.5, 'right': 50}, {'t': 0.75, 'right': 38}, {'t': 1.0, 'right': 50}]),
-    _g('digs', 1.4, true, [{'t': 0, 'right': 80, 'left': 70, 'lean': -4}, {'t': 0.6, 'right': 35, 'left': 30, 'lean': 20, 'look_up': -1}, {'t': 1.4, 'right': 80, 'left': 70, 'lean': -4}]),
-    _g('counts', 1.2, true, [{'t': 0, 'right': 45, 'left': 45, 'look_up': -0.8, 'mouth': 0.2}, {'t': 0.6, 'right': 55, 'mouth': 0.05}, {'t': 1.2, 'right': 45, 'mouth': 0.2}]),
-    _g('listens', 2.4, false, [{'t': 0, 'right': 10}, {'t': 0.5, 'right_hand': 'ear', 'lean': 8, 'turn': -0.6, 'expr': 'surprised'}, {'t': 2.4, 'lean': 11}]),
-    _g('hears', 2.2, false, [{'t': 0, 'turn': 0}, {'t': 0.4, 'right_hand': 'ear', 'turn': -0.6, 'expr': 'surprised', 'lean': 5}, {'t': 2.2, 'lean': 8}]),
-    _g('steps back', 2.0, false, [{'t': 0, 'lean': 0}, {'t': 0.4, 'lean': -10, 'right': 60, 'left': 60, 'expr': 'worried', 'mouth': 0.4}, {'t': 2.0, 'lean': -7}]),
+    _g('holds shaking', 0.4, true, [{'t': 0, 'right_hand': 'front', 'left_hand': 'front', 'look_up': -0.6, 'expr': 'worried', 'mouth': 0.2, 'lean': -0.5, 'crouch': 0.15}, {'t': 0.1, 'right_y': 1.6, 'left_y': -1.2, 'lean': 0.5}, {'t': 0.2, 'right_y': -1, 'left_y': 1.4, 'lean': -0.4}, {'t': 0.3, 'right_y': 1.8, 'left_y': -0.8, 'lean': 0.5}, {'t': 0.4, 'right_y': 0, 'left_y': 0, 'lean': -0.5}]),
+    _g('looks around', 3.4, false, [{'t': 0, 'turn': 0}, {'t': 0.55, 'turn': -0.9, 'expr': 'surprised', 'lean': -3}, {'t': 1.35, 'turn': -0.8, 'look_up': 0.15, 'tilt': -2}, {'t': 1.95, 'turn': 0.9, 'lean': 3, 'look_up': 0, 'tilt': 0}, {'t': 2.8, 'turn': 0.8, 'look_up': -0.1}, {'t': 3.4, 'turn': 0.15, 'lean': 0, 'expr': 'confused'}]),
+    _g('looks up', 2.6, false, [{'t': 0, 'look_up': 0}, {'t': 0.7, 'look_up': 0.9, 'expr': 'surprised', 'lean': -5}, {'t': 1.4, 'mouth': 0.35}, {'t': 2.6, 'look_up': 1, 'lean': -6, 'mouth': 0.2}]),
+    _g('hides', 2.6, false, [{'t': 0, 'right': 10, 'left': 10}, {'t': 0.35, 'crouch': 0.4, 'lean': -6, 'expr': 'worried'}, {'t': 0.75, 'right_hand': 'brow', 'left_hand': 'brow', 'crouch': 0.95, 'lean': 8, 'look_up': -0.8, 'eyes': 1}, {'t': 1.7, 'crouch': 1}, {'t': 2.1, 'eyes': 0, 'look_up': -0.4, 'turn': 0.4, 'crouch': 0.85}, {'t': 2.6, 'crouch': 0.9}]),
+    _g('blushes', 2.8, false, [{'t': 0, 'turn': 0}, {'t': 0.6, 'right_hand': 'cheek', 'left_hand': 'belly', 'turn': -0.5, 'look_up': -0.5, 'expr': 'smile', 'lean': -3, 'tilt': -7, 'crouch': 0.1}, {'t': 1.5, 'lean': 2, 'tilt': -9, 'eyes': 0.7}, {'t': 2.1, 'eyes': 0, 'turn': -0.3}, {'t': 2.8, 'lean': -2, 'tilt': -7, 'eyes': 0}]),
+    _g('gasps', 2.2, false, [{'t': 0, 'mouth': 0}, {'t': 0.22, 'mouth': 0.9, 'expr': 'surprised', 'right_hand': 'chest', 'left': 34, 'lean': -8, 'look_up': 0.15, 'crouch': 0}, {'t': 0.6, 'mouth': 0.75, 'left': 26, 'lean': -6}, {'t': 2.2, 'mouth': 0.4, 'lean': -4, 'left': 18}]),
+    _g('sighs', 2.6, false, [{'t': 0, 'look_up': 0}, {'t': 0.8, 'look_up': 0.35, 'lean': -3, 'right': 14, 'left': 14, 'crouch': 0}, {'t': 1.5, 'look_up': -0.65, 'lean': 4, 'mouth': 0.35, 'expr': 'worried', 'crouch': 0.22, 'eyes': 0.7, 'right': 6, 'left': 6, 'tilt': 4}, {'t': 2.6, 'mouth': 0, 'crouch': 0.2, 'eyes': 0.2, 'look_up': -0.5}]),
+    _g('throws', 2.0, false, [{'t': 0, 'right': 15, 'turn': 0.6}, {'t': 0.55, 'right': 140, 'left': 52, 'lean': -13, 'crouch': 0.3, 'left_foot': 2}, {'t': 0.62, 'right': 146, 'lean': -14}, {'t': 0.82, 'right': 80, 'left': 20, 'lean': 17, 'mouth': 0.4, 'crouch': 0.35, 'left_foot': 0, 'shift': 4}, {'t': 1.05, 'right': 30, 'lean': 20}, {'t': 1.6, 'right': 14, 'lean': 3, 'crouch': 0.05, 'mouth': 0}, {'t': 2.0, 'right': 12, 'lean': 0}]),
+    _g('pushes', 2.0, false, [{'t': 0, 'turn': 0.8}, {'t': 0.45, 'right_hand': 'chest', 'left_hand': 'chest', 'lean': -7, 'crouch': 0.35, 'expr': 'angry'}, {'t': 0.75, 'right_hand': 'none', 'left_hand': 'front', 'right': 80, 'left_x': 16, 'left_y': 5, 'lean': 17, 'crouch': 0.45, 'mouth': 0.4, 'shift': 7}, {'t': 1.4, 'lean': 13, 'crouch': 0.3}, {'t': 2.0, 'right_hand': 'none', 'left_hand': 'none', 'right': 15, 'left': 15, 'lean': 2, 'crouch': 0, 'mouth': 0}]),
+    _g('pulls', 1.5, true, [{'t': 0, 'right_hand': 'front', 'left_hand': 'front', 'right_x': 12, 'left_x': 22, 'turn': 0.8, 'lean': 4, 'crouch': 0.35, 'expr': 'angry'}, {'t': 0.55, 'right_x': 3, 'left_x': 12, 'lean': -17, 'crouch': 0.7, 'mouth': 0.35}, {'t': 0.85, 'lean': -15, 'crouch': 0.65}, {'t': 1.5, 'right_x': 12, 'left_x': 22, 'lean': 4, 'crouch': 0.35, 'mouth': 0}]),
+    _g('picks', 2.8, false, [{'t': 0, 'right': 10, 'turn': 0.5, 'look_up': -0.3}, {'t': 0.8, 'right_hand': 'floor', 'left_hand': 'lap', 'lean': 38, 'look_up': -0.8, 'crouch': 1.25, 'turn': 0.7}, {'t': 1.25, 'right_hand': 'floor', 'lean': 38, 'crouch': 1.25}, {'t': 2.1, 'right_hand': 'front', 'left_hand': 'none', 'left': 10, 'lean': 2, 'crouch': 0.05, 'look_up': -0.5, 'expr': 'smile'}, {'t': 2.8, 'lean': 0, 'crouch': 0, 'look_up': -0.4, 'turn': 0.4}]),
+    _g('drinks', 3.0, false, [{'t': 0, 'right_hand': 'front', 'look_up': -0.2}, {'t': 0.6, 'right_hand': 'mouth', 'right_x': 3, 'right_y': -1, 'look_up': 0.1}, {'t': 1.2, 'look_up': 0.5, 'lean': -5, 'eyes': 0.7, 'right_y': 0}, {'t': 1.9, 'look_up': 0.6, 'lean': -6}, {'t': 2.4, 'right_hand': 'front', 'right_x': 0, 'right_y': 0, 'look_up': 0, 'lean': 0, 'eyes': 0, 'expr': 'smile'}, {'t': 3.0, 'mouth': 0.2}]),
+    _g('prays', 3.0, false, [{'t': 0, 'right': 10}, {'t': 0.6, 'right_hand': 'clasp', 'left_hand': 'clasp', 'right_y': 5, 'left_y': 5, 'look_up': -0.35, 'expr': 'blank'}, {'t': 1.1, 'eyes': 1, 'look_up': -0.55}, {'t': 1.9, 'lean': 0, 'crouch': 0.06, 'eyes': 1}, {'t': 3.0, 'look_up': -0.5, 'eyes': 1, 'crouch': 0}]),
+    _g('smiles', 2.4, false, [{'t': 0, 'expr': 'smile'}, {'t': 0.9, 'tilt': 6, 'turn': 0.2, 'lean': 1, 'eyes': 0.15}, {'t': 2.4, 'tilt': 4, 'lean': -1, 'eyes': 0}]),
+    _g('frowns', 2.2, false, [{'t': 0, 'expr': 'smile'}, {'t': 0.35, 'expr': 'angry', 'right_hand': 'hip', 'look_up': -0.25}, {'t': 1.0, 'lean': 4, 'turn': 0.35, 'tilt': -3}, {'t': 2.2, 'lean': 3, 'tilt': -4}]),
+    _g('winks', 2.0, false, [{'t': 0, 'expr': 'smug'}, {'t': 0.6, 'tilt': 8, 'turn': 0.35, 'lean': 2}, {'t': 2.0, 'tilt': 5, 'lean': 1}]),
+    _g('looks at', 2.8, false, [{'t': 0, 'right': 12}, {'t': 0.6, 'right_hand': 'front', 'look_up': -0.5, 'turn': 0.4, 'lean': 2}, {'t': 1.3, 'lean': 6, 'expr': 'surprised', 'tilt': 4, 'right_y': 3}, {'t': 2.0, 'tilt': -3}, {'t': 2.8, 'lean': 4, 'tilt': 2}]),
+    _g('puts', 2.6, false, [{'t': 0, 'right_hand': 'front', 'look_up': -0.5, 'turn': 0.4}, {'t': 0.8, 'right_hand': 'hip', 'lean': 5, 'look_up': -0.8, 'tilt': 6}, {'t': 1.3, 'right_hand': 'hip', 'right_y': -2}, {'t': 1.9, 'right_hand': 'none', 'right': 12, 'lean': 0, 'look_up': 0, 'tilt': 0, 'expr': 'smile'}, {'t': 2.6, 'lean': 0}]),
+    _g('finds', 2.8, false, [{'t': 0, 'look_up': -0.6, 'lean': 10, 'crouch': 0.2, 'turn': 0.4}, {'t': 0.65, 'right_hand': 'floor', 'lean': 36, 'crouch': 1.2, 'look_up': -0.8, 'turn': 0.7}, {'t': 0.95, 'right_hand': 'floor', 'crouch': 1.2}, {'t': 1.6, 'right_hand': 'front', 'right_x': 2, 'right_y': 6, 'lean': -3, 'crouch': 0, 'look_up': -0.1, 'expr': 'surprised', 'mouth': 0.5, 'turn': 0.3}, {'t': 2.8, 'mouth': 0.1, 'expr': 'smile', 'right_y': 4, 'lean': 0}]),
+    _g('takes', 2.2, false, [{'t': 0, 'right': 12, 'turn': 0.6}, {'t': 0.6, 'right': 74, 'lean': 8, 'shift': 3}, {'t': 0.8, 'right': 74}, {'t': 1.4, 'right_hand': 'front', 'lean': 0, 'look_up': -0.45, 'shift': 0}, {'t': 2.2, 'expr': 'smile', 'lean': 0}]),
+    _g('grabs', 1.8, false, [{'t': 0, 'right': 14, 'turn': 0.6, 'lean': -3, 'crouch': 0.15}, {'t': 0.24, 'right': 84, 'lean': 17, 'crouch': 0.4, 'expr': 'angry', 'mouth': 0.4}, {'t': 0.38, 'right': 84}, {'t': 0.75, 'right_hand': 'chest', 'lean': -6, 'crouch': 0.15, 'mouth': 0.1}, {'t': 1.8, 'lean': -2, 'crouch': 0.05}]),
+    _g('lifts', 2.2, false, [{'t': 0, 'right_hand': 'front', 'look_up': -0.3, 'crouch': 0.2}, {'t': 0.85, 'right_hand': 'none', 'right': 138, 'look_up': 0.6, 'lean': -4, 'crouch': 0, 'expr': 'smile'}, {'t': 1.4, 'right': 133}, {'t': 2.2, 'right': 136, 'lean': -3}]),
+    _g('raises', 2.2, false, [{'t': 0, 'right_hand': 'front', 'look_up': -0.3, 'crouch': 0.2}, {'t': 0.85, 'right_hand': 'none', 'right': 138, 'look_up': 0.6, 'lean': -4, 'crouch': 0, 'expr': 'smile'}, {'t': 1.4, 'right': 133}, {'t': 2.2, 'right': 136, 'lean': -3}]),
+    _g('drops', 2.2, false, [{'t': 0, 'right_hand': 'front', 'turn': 0.3}, {'t': 0.5, 'right_hand': 'front', 'expr': 'surprised'}, {'t': 0.72, 'right_y': 4, 'mouth': 0.6, 'lean': 6, 'look_up': -0.8, 'crouch': 0.35, 'left': 30}, {'t': 1.2, 'lean': 8, 'look_up': -0.9, 'crouch': 0.25}, {'t': 2.2, 'right_y': 0, 'mouth': 0.2, 'lean': 4, 'left': 12, 'expr': 'worried'}]),
+    _g('shows', 2.6, false, [{'t': 0, 'right_hand': 'front'}, {'t': 0.6, 'right_hand': 'none', 'right': 66, 'turn': 0.5, 'expr': 'smile', 'mouth': 0.25, 'lean': 5}, {'t': 1.4, 'right': 60, 'lean': 3, 'mouth': 0.05}, {'t': 1.7, 'right': 68, 'lean': 6, 'mouth': 0.2}, {'t': 2.6, 'right': 62, 'lean': 3, 'mouth': 0}]),
+    _g('clutches', 2.6, false, [{'t': 0, 'right': 15, 'left': 15}, {'t': 0.3, 'right_hand': 'head', 'left_hand': 'head', 'expr': 'surprised', 'mouth': 0.8, 'crouch': 0.3, 'lean': -3}, {'t': 1.0, 'lean': 6, 'tilt': 8, 'look_up': -0.4, 'mouth': 0.5}, {'t': 1.8, 'lean': -5, 'tilt': -8, 'mouth': 0.6}, {'t': 2.6, 'lean': 0, 'tilt': 0, 'crouch': 0.4, 'mouth': 0.3}]),
+    _g('freezes', 2.0, false, [{'t': 0, 'right': 14, 'left': 14}, {'t': 0.16, 'right': 36, 'left': 44, 'expr': 'surprised', 'lean': -6, 'mouth': 0.45, 'crouch': 0.2}, {'t': 0.4, 'right': 34, 'left': 40, 'lean': -5}, {'t': 2.0, 'mouth': 0.35}]),
+    _g('stares', 2.6, false, [{'t': 0, 'turn': 0.2}, {'t': 0.4, 'expr': 'surprised', 'turn': 0.5}, {'t': 1.5, 'lean': 8, 'turn': 0.65, 'look_up': -0.05, 'crouch': 0.08}, {'t': 2.6, 'lean': 9, 'tilt': 3}]),
+    _g('knocks', 1.8, true, [{'t': 0, 'right_hand': 'front', 'right_x': 12, 'right_y': 11, 'turn': 0.8, 'lean': 4, 'shift': 8, 'look_up': 0.05}, {'t': 0.12, 'right_x': 18}, {'t': 0.27, 'right_x': 12}, {'t': 0.4, 'right_x': 18}, {'t': 0.55, 'right_x': 12}, {'t': 0.68, 'right_x': 18}, {'t': 0.85, 'right_x': 8, 'lean': 1}, {'t': 1.3, 'right_x': 7, 'lean': 6, 'tilt': 6}, {'t': 1.8, 'right_x': 12, 'lean': 2, 'tilt': 0}]),
+    _g('pats', 1.4, true, [{'t': 0, 'right_hand': 'front', 'right_x': 12, 'right_y': 2, 'look_up': -0.4, 'turn': 0.6, 'lean': 5, 'expr': 'smile'}, {'t': 0.25, 'right_y': 6}, {'t': 0.5, 'right_y': 1}, {'t': 0.75, 'right_y': 5.5}, {'t': 1.0, 'right_y': 1}, {'t': 1.4, 'right_y': 2}]),
+    _g('plays', 1.8, true, [{'t': 0, 'right': 40, 'left': 30, 'expr': 'smile', 'mouth': 0.4, 'jump': 0, 'turn': 0.3, 'shift': 0}, {'t': 0.3, 'crouch': 0.45, 'right': 20, 'left': 20}, {'t': 0.55, 'jump': 0.06, 'crouch': 0, 'right': 95, 'left': 70, 'mouth': 0.7, 'shift': 5}, {'t': 0.8, 'jump': 0, 'crouch': 0.4, 'right': 45, 'left': 40, 'shift': 8}, {'t': 1.2, 'crouch': 0.1, 'lean': -5, 'right': 30, 'left': 60, 'turn': -0.3}, {'t': 1.8, 'crouch': 0, 'lean': 0, 'right': 40, 'left': 30, 'shift': 0, 'turn': 0.3}]),
+    _g('whispers', 3.0, false, [{'t': 0, 'turn': 0.5}, {'t': 0.5, 'lean': 14, 'turn': 0.8, 'right_hand': 'cheek', 'right_x': 3, 'right_y': -3, 'crouch': 0.12}, {'t': 0.8, 'mouth': 0.25}, {'t': 1.1, 'mouth': 0.08}, {'t': 1.5, 'mouth': 0.28, 'tilt': 3}, {'t': 1.9, 'mouth': 0.08}, {'t': 2.3, 'mouth': 0.25}, {'t': 3.0, 'mouth': 0.05, 'lean': 11}]),
+    _g('reads', 3.4, false, [{'t': 0, 'right_hand': 'front', 'left_hand': 'front', 'look_up': -0.6, 'right_x': -1, 'left_x': 1}, {'t': 1.0, 'turn': -0.18, 'tilt': 2}, {'t': 2.0, 'turn': 0.2, 'mouth': 0.15, 'tilt': -2}, {'t': 2.4, 'turn': -0.15}, {'t': 3.4, 'turn': 0.15, 'expr': 'surprised', 'look_up': -0.5, 'mouth': 0}]),
+    _g('writes', 1.2, true, [{'t': 0, 'right_hand': 'clasp', 'left_hand': 'front', 'look_up': -0.75, 'right_x': -4, 'left_x': 3, 'right_y': 1, 'lean': 2}, {'t': 0.15, 'right_y': 2}, {'t': 0.3, 'right_y': 0.5, 'right_x': -2}, {'t': 0.45, 'right_y': 2}, {'t': 0.6, 'right_y': 0.5, 'right_x': 0}, {'t': 0.75, 'right_y': 2}, {'t': 0.95, 'right_x': 2, 'right_y': 0.5}, {'t': 1.2, 'right_x': -4, 'right_y': 1}]),
+    _g('sweeps', 1.5, true, [{'t': 0, 'right_hand': 'front', 'left_hand': 'chest', 'right_x': 2, 'right_y': -10, 'left_x': 3, 'left_y': -3, 'lean': 20, 'look_up': -0.5, 'turn': 0.6, 'crouch': 0.3}, {'t': 0.65, 'right_x': 12, 'right_y': -8, 'lean': 24, 'crouch': 0.35}, {'t': 0.85, 'right_x': 12, 'right_y': -6}, {'t': 1.5, 'right_x': 2, 'right_y': -10, 'lean': 20, 'crouch': 0.3}]),
+    _g('stirs', 1.6, true, [{'t': 0, 'right_hand': 'front', 'right_x': 6, 'right_y': 4, 'look_up': -0.45, 'lean': 7, 'turn': 0.6, 'left_hand': 'hip'}, {'t': 0.4, 'right_x': 10, 'right_y': 2}, {'t': 0.8, 'right_x': 14, 'right_y': 4, 'tilt': 2}, {'t': 1.2, 'right_x': 10, 'right_y': 6}, {'t': 1.6, 'right_x': 6, 'right_y': 4, 'tilt': 0}]),
+    _g('cooks', 1.6, true, [{'t': 0, 'right_hand': 'front', 'right_x': 6, 'right_y': 4, 'look_up': -0.45, 'lean': 7, 'turn': 0.6, 'left_hand': 'hip'}, {'t': 0.4, 'right_x': 10, 'right_y': 2}, {'t': 0.8, 'right_x': 14, 'right_y': 4, 'tilt': 2}, {'t': 1.2, 'right_x': 10, 'right_y': 6}, {'t': 1.6, 'right_x': 6, 'right_y': 4, 'tilt': 0}]),
+    _g('digs', 1.9, true, [{'t': 0, 'right_hand': 'front', 'left_hand': 'chest', 'right_x': 5, 'right_y': -8, 'left_x': 6, 'left_y': 6, 'lean': 6, 'turn': 0.7, 'crouch': 0.15, 'look_up': -0.4}, {'t': 0.45, 'right_x': 10, 'right_y': -16, 'left_x': 12, 'left_y': -3, 'lean': 26, 'crouch': 0.6}, {'t': 0.75, 'lean': 28, 'crouch': 0.7}, {'t': 1.25, 'right_x': 14, 'right_y': -3, 'left_x': 8, 'left_y': -4, 'lean': 6, 'crouch': 0.25, 'mouth': 0.2}, {'t': 1.9, 'right_x': 5, 'right_y': -8, 'left_x': 6, 'left_y': 6, 'lean': 6, 'crouch': 0.15, 'mouth': 0}]),
+    _g('counts', 1.2, true, [{'t': 0, 'right_hand': 'front', 'left_hand': 'front', 'right_x': -5, 'left_x': 2, 'look_up': -0.6, 'mouth': 0.2}, {'t': 0.3, 'right_y': 2.5, 'mouth': 0.05}, {'t': 0.6, 'right_y': 0, 'right_x': -3, 'mouth': 0.2}, {'t': 0.9, 'right_y': 2.5, 'mouth': 0.05}, {'t': 1.2, 'right_y': 0, 'right_x': -5, 'mouth': 0.2}]),
+    _g('listens', 2.8, false, [{'t': 0, 'right': 10}, {'t': 0.6, 'right_hand': 'ear', 'lean': 9, 'turn': 0.5, 'expr': 'surprised', 'tilt': 8}, {'t': 1.7, 'lean': 11, 'tilt': 10, 'eyes': 0.4}, {'t': 2.8, 'lean': 10, 'eyes': 0}]),
+    _g('hears', 2.4, false, [{'t': 0, 'turn': 0}, {'t': 0.25, 'turn': 0.7, 'expr': 'surprised', 'lean': -3}, {'t': 0.8, 'right_hand': 'ear', 'lean': 6, 'tilt': 6}, {'t': 2.4, 'lean': 7, 'tilt': 8}]),
+    _g('steps back', 2.2, false, [{'t': 0, 'lean': 0, 'shift': 0, 'turn': 0.5}, {'t': 0.2, 'lean': -8, 'expr': 'worried', 'mouth': 0.4, 'crouch': 0.15}, {'t': 0.55, 'shift': -13, 'right_hand': 'chest', 'left': 34}, {'t': 1.0, 'shift': -26, 'lean': -6}, {'t': 1.4, 'shift': -28, 'crouch': 0.12}, {'t': 2.2, 'lean': -4, 'mouth': 0.2}]),
+    _g('jumps back', 1.8, false, [{'t': 0, 'lean': 0, 'shift': 0, 'turn': 0.5}, {'t': 0.2, 'crouch': 0.35, 'expr': 'surprised', 'mouth': 0.7}, {'t': 0.46, 'jump': 0.1, 'shift': -14, 'lean': -9, 'crouch': 0, 'right': 62, 'left': 74}, {'t': 0.76, 'jump': 0, 'shift': -28, 'crouch': 0.6, 'lean': -10}, {'t': 1.15, 'crouch': 0.25, 'right_hand': 'chest', 'left': 30, 'expr': 'worried', 'lean': -6}, {'t': 1.8, 'crouch': 0.2, 'mouth': 0.3}]),
+    _g('covers mouth', 2.4, false, [{'t': 0, 'expr': 'surprised'}, {'t': 0.3, 'right_hand': 'mouth', 'left_hand': 'mouth', 'look_up': 0.05, 'lean': -3}, {'t': 1.2, 'turn': 0.4, 'tilt': 3}, {'t': 2.4, 'turn': 0.2, 'lean': -1}]),
+    _g('opens door', 2.4, false, [{'t': 0, 'right': 12, 'turn': 0.7}, {'t': 0.5, 'right_hand': 'front', 'right_x': 16, 'right_y': -1, 'lean': 8, 'shift': 7}, {'t': 0.8, 'right_x': 16, 'right_y': -2}, {'t': 1.4, 'right_x': 5, 'right_y': 0, 'lean': -5, 'shift': -4}, {'t': 2.4, 'right_hand': 'none', 'right': 16, 'lean': 2, 'look_up': 0.1, 'expr': 'surprised'}]),
+    // from behind (drawn apart), then to us
+    _g('turns around', 2.8, false, [{'t': 0, 'turn': 0.95}, {'t': 0.5, 'turn': 0.8, 'lean': 2}, {'t': 1.0, 'turn': 0, 'expr': 'surprised', 'lean': 0}, {'t': 2.8, 'tilt': 3}]),
     _g('sits', 2.8, false, [{'t': 0, 'lean': 0}, {'t': 2.8, 'lean': 0}]),
-    _g('waves', 1.6, true, [{'t': 0, 'right': 150, 'expr': 'smile', 'mouth': 0.2}, {'t': 0.4, 'right': 128}, {'t': 0.8, 'right': 155}, {'t': 1.2, 'right': 128}, {'t': 1.6, 'right': 150}]),
-    _g('claps', 0.7, true, [{'t': 0, 'right_hand': 'chest', 'left_hand': 'chest', 'mouth': 0.4, 'expr': 'smile'}, {'t': 0.35, 'right_hand': 'none', 'left_hand': 'none', 'right': 55, 'left': 55}, {'t': 0.7, 'right_hand': 'chest', 'left_hand': 'chest'}]),
-    _g('shrugs', 1.8, false, [{'t': 0, 'right': 10, 'left': 10}, {'t': 0.4, 'right': 62, 'left': 62, 'expr': 'confused', 'jump': 0.015}, {'t': 1.2, 'right': 60, 'left': 60}, {'t': 1.8, 'right': 10, 'left': 10, 'jump': 0}]),
+    _g('waves', 1.4, true, [{'t': 0, 'turn': 0.25, 'right': 138, 'expr': 'smile', 'mouth': 0.25, 'lean': -2, 'tilt': 4}, {'t': 0.35, 'right': 158, 'lean': 1}, {'t': 0.7, 'right': 136, 'tilt': 2}, {'t': 1.05, 'right': 157, 'lean': 1}, {'t': 1.4, 'right': 138, 'lean': -2, 'tilt': 4}]),
+    _g('claps', 0.6, true, [{'t': 0, 'right_hand': 'clasp', 'left_hand': 'clasp', 'mouth': 0.4, 'expr': 'smile', 'crouch': 0.08}, {'t': 0.3, 'right_x': 8, 'left_x': -8, 'right_y': 1, 'left_y': 1, 'crouch': 0}, {'t': 0.6, 'right_x': 0, 'left_x': 0, 'right_y': 0, 'left_y': 0, 'crouch': 0.08}]),
+    _g('shrugs', 2.0, false, [{'t': 0, 'right': 10, 'left': 10}, {'t': 0.4, 'right_hand': 'front', 'left_hand': 'front', 'right_x': 7, 'left_x': -7, 'right_y': 4, 'left_y': 4, 'expr': 'confused', 'tilt': 8, 'look_up': 0.1, 'mouth': 0.2}, {'t': 1.2, 'right_y': 3, 'left_y': 3, 'tilt': 9}, {'t': 1.7, 'right_hand': 'none', 'left_hand': 'none', 'right': 10, 'left': 10, 'tilt': 0, 'mouth': 0}, {'t': 2.0, 'tilt': 0}]),
   ])
     g.name: g
 };
+
+final _aside = _g('aside', 1, false, [{'t': 0, 'turn': 0.95}, {'t': 1, 'turn': 0.95}]);
 
 Aff _v(double z, double cx, double cy) => Aff.identity.translate(640, 360).scale(z, z).translate(-cx, -cy);
 double _h(CharLook lk) => lk.body == 'bala' ? 215.0 : lk.body == 'malli' ? 205.0 : 250.0;
@@ -166,34 +174,70 @@ bool paint6(ui.Canvas cv, Planned s, double t, PlaceImages pl, CastBook? cast) {
       return true;
     case 'act':
       final acts = [for (final a in (ex['acts'] as List?) ?? const []) '$a'];
-      final n = who.length, gap = (n > 3 ? 105.0 : 128.0) * k;
+      final n = who.length, gap = (n > 3 ? 105.0 : n == 2 ? 146.0 : 128.0) * k;
       final z = (shop ? 1.5 : const [2.1, 2.1, 2.05, 1.8, 1.6][math.min(n, 4)]) + 0.06 * p, cy = math.min(gy - 122 * k, 719 - 360 / z);
       drawPlace(cv, pl.get(place, false), z, mid, cy);
       final c = Cx(cv, _v(z, mid, cy));
       for (var i = 0; i < n; i++) {
         final x = mid + (i - (n - 1) / 2) * gap;
         // "yawns>stretches" = one after the other
-        final list = [for (final a in (i < acts.length ? acts[i] : '').split('>')) gestureBook[a] ?? builtInGestures[a]].whereType<GestureDef>().toList();
+        final list = [for (final a in (i < acts.length ? acts[i] : '').split('>')) builtInGestures[a] ?? gestureBook[a]].whereType<GestureDef>().toList();
         if (list.isEmpty || who[i].kind == 'crow') {
           _one(c, who[i], place: place, x, gy, i < n / 2 ? 1 : -1, t, seed: i + 1, turn: n > 1 ? 0.6 : 0, k: k,
               arm: acts.length > i && acts[i] == 'jumps' ? {1: 2.6, -1: 2.6} : null);
           continue;
         }
         if (list.any((g) => g.name == 'sits')) {
-          personSit(c, who[i].look.body, x, gy, _h(who[i].look) * k, t: t, blink: blinkAt(t, i + 1), mouth: s.shot.speaker == who[i].name ? m : 0, look: (i < n / 2 ? 0.4 : -0.4, 0), charLook: who[i].look);
+          // down on bent knees first, then he sits
+          if (t < 0.6 && who[i].look.creature == null) {
+            final q = ease(t / 0.6), h = _h(who[i].look) * k;
+            posed(crouch: 1.5 * q, bend: (i < n / 2 ? 0.3 : -0.3) * math.sin(q * 2.4), pitch: 0.4 * q,
+                () => person(c, who[i].look.body, x, gy, h, charLook: who[i].look, t: t, blink: 0, stick: false, turn: i < n / 2 ? 0.4 : -0.4, arm: {1: 0.2 + 0.5 * q, -1: 0.2 + 0.5 * q}));
+            continue;
+          }
+          final settle = who[i].look.creature == null ? 5.0 * k * (1 - ease(((t - 0.6) / 0.3).clamp(0.0, 1.0))) : 0.0;
+          personSit(c, who[i].look.body, x, gy - settle, _h(who[i].look) * k, t: t, blink: blinkAt(t, i + 1), mouth: s.shot.speaker == who[i].name ? m : 0, look: (i < n / 2 ? 0.4 : -0.4, 0), charLook: who[i].look);
           continue;
         }
+        if (list.first.name == 'turns around' && who[i].look.creature == null) {
+          // his back, a shoulder comes round, then the face
+          final h = _h(who[i].look) * k, away = t < 1.0, narrow = 1 - 0.3 * math.sin(((t - 0.72) / 0.56).clamp(0.0, 1.0) * pi);
+          c.save();
+          c.translate(x, 0);
+          c.scale(narrow, 1);
+          c.translate(-x, 0);
+          if (away) {
+            personBack(c, who[i].look.body, x, gy, h, t: t, charLook: who[i].look);
+          } else {
+            paintGesture(c, who[i].look, list.first, x, gy, h, t - 1.0, talk: s.shot.speaker == who[i].name ? m : 0, seed: i + 1, turn: 0.9, after: _aside);
+          }
+          c.restore();
+          continue;
+        }
+        final dirn = n > 1 && i >= n / 2 ? -1.0 : 1.0, main = dirn.toInt(); // everyone acts towards the others
         final part = s.d / list.length, j = math.min(list.length - 1, (t / part).floor());
-        paintGesture(c, who[i].look, list[j], x, gy, _h(who[i].look) * k, t - j * part, talk: s.shot.speaker == who[i].name ? m : 0, seed: i + 1);
+        paintGesture(c, who[i].look, list[j], x, gy, _h(who[i].look) * k, t - j * part,
+            talk: s.shot.speaker == who[i].name ? m : 0, seed: i + 1, dirn: dirn, after: j > 0 ? list[j - 1] : null, turn: n > 1 ? 0.35 : 0, empty: ex['holder'] != who[i].name || list[j].name.contains('door'), alone: n == 1);
         final thing = ex['thing'] as String?;
         if (thing != null && ex['holder'] == who[i].name) {
           // the thing is really in the hand; when dropped it falls and stays on the ground
           final u = _h(who[i].look) * k / 100, name = list[j].name, tt = t - j * part;
-          final (hx, hy) = name == 'puts' && tt > 1.3 ? (0.0, -999.0) : name == 'finds' && tt < 0.95 ? (0.0, -999.0) : handPos[1] ?? (x + 20 * u, gy - 45 * u);
-          final fall = name == 'drops' ? math.max(0.0, tt - 0.6) : 0.0;
+          final (hx, hy) = name == 'puts' && tt > 1.15 ? (0.0, -999.0) : (name == 'finds' || name == 'picks') && tt < 0.8 ? (0.0, -999.0) : handPos[main] ?? (x + 20 * u, gy - 45 * u);
+          if (name == 'throws' && tt > 0.78) {
+            // it has left the hand: a curve through the air, then it rolls to a stop
+            final q = tt - 0.78, land = 0.62, fly = math.min(q, land), roll = q > land ? 26 * (1 - math.exp(-(q - land) * 4)) : 0.0;
+            final sx = x + main * 21 * u, sy = gy - 72 * u, vy = (gy - 5 * u - sy) / land - 0.5 * 900 * k * land;
+            c.save();
+            c.translate(sx + main * (330 * k * fly + roll), sy + vy * fly + 450 * k * fly * fly);
+            c.rotate(main * (9 * fly + roll * 0.06));
+            handedThing(c, thing, 0, 0, _h(who[i].look) * k * 0.32, 0);
+            c.restore();
+            continue;
+          }
+          final fall = name == 'drops' ? math.max(0.0, tt - 0.55) : 0.0;
           if (name == 'unfolds' || name == 'reads') {
             // held open in both hands
-            final (lx, ly) = handPos[-1] ?? (hx - 30 * u, hy);
+            final (lx, ly) = handPos[-main] ?? (hx - 30 * u, hy);
             final px = (hx + lx) / 2, py = (hy + ly) / 2 - 3 * u;
             if (ex['shine'] != null) glow(c, px, py, 62 * k, const C3(1, 0.85, 0.4), 0.85 * ease((t / 1.6).clamp(0.0, 1.0)));
             // paper reaches from hand to hand
@@ -201,7 +245,7 @@ bool paint6(ui.Canvas cv, Planned s, double t, PlaceImages pl, CastBook? cast) {
             if (ex['shine'] != null) glow(c, px, py, 46 * k, const C3(1, 0.86, 0.4), 0.7 * ease((t / 1.6).clamp(0.0, 1.0)));
           } else if (name == 'holds shaking') {
             // between both hands, rattling
-            final (lx, ly) = handPos[-1] ?? (hx - 30 * u, hy);
+            final (lx, ly) = handPos[-main] ?? (hx - 30 * u, hy);
             handedThing(c, thing, (hx + lx) / 2 + 1.2 * u * math.sin(t * 47), (hy + ly) / 2 - 2 * u + 1.4 * u * math.sin(t * 39), _h(who[i].look) * k * 0.42, 0);
           } else if (hy > -900) {
             handedThing(c, thing, hx + 1.5 * u, math.min(hy + 500 * fall * fall, gy - 4 * u), _h(who[i].look) * k * 0.32, 0);
@@ -506,7 +550,7 @@ bool paint6(ui.Canvas cv, Planned s, double t, PlaceImages pl, CastBook? cast) {
         // comes up to it and cannot believe his eyes
         final go = ease((t / 1.3).clamp(0.0, 1.0)), x = mid - 330 + 210 * go;
         if (go < 0.98) {
-          personSide(c, who[0].look.body, x, gy, h, t: t, phase: t * 1.1, blink: 0, dirn: 1, charLook: who[0].look);
+          personSide(c, who[0].look.body, x, gy, h, t: t, toGo: mid - 120 - x, blink: 0, dirn: 1, charLook: who[0].look);
         } else {
           final up = ease(((t - 1.4) / 0.3).clamp(0.0, 1.0));
           person(c, who[0].look.body, x, gy - 9 * math.sin(((t - 1.4) * 2.5).clamp(0.0, 1.0) * pi), h,

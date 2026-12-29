@@ -552,7 +552,8 @@ String _names(CastBook cast) => ([for (final c in cast.all) if (c.kind != 'voice
 String _stem(String g) {
   final w = g.split(' ');
   final v = RegExp(r'(sh|ch|ss|x)es$').hasMatch(w.first) ? '${w.first.substring(0, w.first.length - 2)}(?:es)?' : w.first.endsWith('s') ? '${w.first.substring(0, w.first.length - 1)}s?' : w.first;
-  return [v, ...w.skip(1)].join(' ');
+  // "opens door" also finds "opens the door", "covers mouth" also "covers her mouth"
+  return [v, ...w.skip(1)].join(r'\s+(?:(?:the|a|an|his|her|their|my)\s+)?');
 }
 
 /// Who does which known actions in a line: "Malli waves and laughs while Bala
@@ -780,6 +781,10 @@ Shot _seeShot(String id, String text, String place, bool night, CastBook cast, L
       if (soundNames.contains(f['what'])) at(f['t'] as num, '${f['what']}', 0.8, d: 1.0);
     }
     return staged(e.value, all.take(need).toList());
+  }
+  // "Bala does not run": he shakes his head, he does not do it
+  if (people.isNotEmpty && RegExp("^(?:${_names(cast)}) (?:does not|doesn't|will not|won't|refuses to) (?:want to )?(?:run|go|come|eat|drink|take|give|leave|walk|jump|sit|agree|open|listen|share|help|play|sleep|join)\\b[^,;]*\$", caseSensitive: false).hasMatch(text.trim().replaceFirst(RegExp(r'[.!]+$'), ''))) {
+    return Shot(id, 'act', dur: 2.8, ex: {'place': place, 'who': people.take(3).toList(), 'acts': ['shakes', for (final _ in people.take(3).skip(1)) '']});
   }
   // "Malli laughs while Bala yawns": each has something of their own to do
   final busy = actsIn(text, cast);
@@ -1022,7 +1027,7 @@ Shot _seeShot(String id, String text, String place, bool night, CastBook cast, L
     at(0.7, 'whoosh', 0.3, d: 0.6);
     return Shot(id, 'give', dur: 3.2, ex: {'place': place, 'who': inOrder.take(2).toList(), 'thing': thing});
   }
-  if (person.isNotEmpty && _has(text, ['jumps for joy', 'cheer', 'cheers', 'celebrate', 'celebrates', 'dance', 'dances', 'jump', 'jumps'])) {
+  if (person.isNotEmpty && !says('jumps? (?:back|away|aside|in (?:fear|fright|shock|surprise))') && _has(text, ['jumps for joy', 'cheer', 'cheers', 'celebrate', 'celebrates', 'dance', 'dances', 'jump', 'jumps'])) {
     at(0.2, 'chimes', 0.5, d: 2.5);
     return Shot(id, 'cheer', dur: 3.0, ex: {'place': place, 'who': inOrder.take(3).toList()});
   }
@@ -1039,7 +1044,7 @@ Shot _seeShot(String id, String text, String place, bool night, CastBook cast, L
   if (acting.isNotEmpty && !better && (acting.length > 1 || !taught)) {
     // what is in the hand: a drawing, or one of the simple things
     final held = props.where((n) => propBook[n]?.isPlace != true && (propBook[n]?.sizeM ?? 0.3) < 0.9 && RegExp('\\b${RegExp.escape(n)}', caseSensitive: false).hasMatch(text)).firstOrNull ??
-        giveThings.firstWhere((w) => _has(text, [w]), orElse: () => '');
+        giveThings.firstWhere((w) => _has(text, [w]), orElse: () => acting.values.any((a) => RegExp('throws|picks|drops|takes|finds|lifts|grabs').hasMatch(a)) ? stageThing(text) ?? '' : '');
     // the others named in the line stand with them
     final who = {...acting.keys, ...inOrder}.take(4).toList()..sort((a, b) => posIn(a).compareTo(posIn(b)));
     var len = 2.6;
@@ -1282,6 +1287,14 @@ Shot _seeShot(String id, String text, String place, bool night, CastBook cast, L
     return Shot(id, 'walk', dur: run ? 3.0 : 3.8, ex: {
       'place': place, 'who': mover, if (run) 'run': 1, if (tree) 'tree': 450, if (tree && away) 'away': 1,
       if (mate != null) 'with': mate,
+    });
+  }
+  if (acting.isNotEmpty) {
+    // rather the action than people standing about
+    final a = acting.values.first, held = says('seed') ? 'seed' : stageThing(text);
+    return Shot(id, 'act', dur: math.min(6.5, builtInGestures[a.split('>').first]!.length + 0.3), ex: {
+      'place': place, 'who': [acting.keys.first], 'acts': [a],
+      if (held != null && const {'picks', 'takes', 'finds', 'holds', 'shows', 'lifts', 'raises', 'grabs', 'looks at', 'drops', 'throws'}.contains(a)) ...{'thing': held, 'holder': acting.keys.first},
     });
   }
   // Anything else: the place with the characters named (or present) standing in it.

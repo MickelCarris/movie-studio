@@ -129,12 +129,13 @@ StageCue? stageFor(String text, {required List<String> people, required String? 
   }
 
   // ---- the crow as a thief or a bomber
-  if (crowFirst && n > 0 && has('steals?|snatch(?:es)?|grabs?|takes?|picks?')) {
-    final what = has('towel|shawl') ? 'towel' : thing(text) ?? 'laddu';
+  final robbed = n > 0 ? who.first : present.where((p) => p != crow).firstOrNull;
+  if (crowFirst && robbed != null && (n > 0 || thing(text) != null) && has('steals?|snatch(?:es)?|grabs?|takes?|picks?')) {
+    final what = has('towel|shawl') ? 'towel' : thing(text) ?? 'laddu', worn = what == 'towel';
     return StageCue(
         _s(3.4, [
           _a('A', [
-            {'t': 0, 'x': 60, 'face': -0.2},
+            {'t': 0, 'x': 60, 'face': worn ? -0.2 : 0.3, if (!worn) 'front': [16, 50]},
             {'t': 1.1, 'expr': 'surprised', 'mouth': 0.7, 'face': 0.6, 'look_up': 0.7},
             {'t': 1.6, 'way': 'stand', 'front': [20, 98], 'back': [8, 100], 'y': 0, 'expr': 'angry'},
             {'t': 1.95, 'y': 22},
@@ -144,17 +145,17 @@ StageCue? stageFor(String text, {required List<String> people, required String? 
           ]),
           _a('B', [
             {'t': 0, 'x': -330, 'y': 330, 'way': 'fly', 'face': 1},
-            {'t': 1.0, 'x': 45, 'y': 235},
+            {'t': 1.0, 'x': worn ? 45 : 92, 'y': worn ? 235 : 122},
             {'t': 1.25, 'x': 90, 'y': 262},
             {'t': 3.4, 'x': 330, 'y': 400},
           ])
         ], things: [
           _t(what, what == 'towel' ? 90 : 44, [
-            {'t': 0, 'in': 'A.shoulder'},
+            {'t': 0, 'in': worn ? 'A.shoulder' : 'A.hand'},
             {'t': 1.0, 'in': 'B.feet'},
           ])
         ]),
-        [who.first, crow],
+        [robbed, crow],
         sounds: [(0, 'flap', 0.9), (1.0, 'whoosh', 0.8), (1.3, 'flap', 0.9)]);
   }
   if (crowFirst && n > 0 && has('drops?') && has('head')) {
@@ -584,6 +585,28 @@ StageCue? stageFor(String text, {required List<String> people, required String? 
         [a, b],
         sounds: [(0, 'steps', 0.7), (1.6, 'rustle', 0.8), (3.0, 'rustle', 0.4)]);
   }
+  if (b != null && has('(?:hides?|hiding|peeks?|peeps?|cowers?) behind (?:${RegExp.escape(b.toLowerCase())})')) {
+    // behind someone: runs up, ducks down at the back, one eye looks out
+    return StageCue(
+        _s(3.6, [
+          _a('A', [
+            {'t': 0, 'x': -290, 'way': 'run', 'face': 1, 'expr': 'worried'},
+            {'t': 1.1, 'x': -30, 'way': 'stand', 'face': 0.6},
+            {'t': 1.5, 'x': -16, 'way': 'kneel', 'face': 0.5},
+            {'t': 2.1, 'x': -16, 'face': 0.6},
+            {'t': 2.6, 'x': -44, 'lean': -10, 'face': -0.4},
+            {'t': 3.5, 'x': -42, 'lean': -8, 'face': 0.6},
+          ]),
+          _a('B', [
+            {'t': 0, 'x': 20, 'face': 0.3},
+            {'t': 0.8, 'face': -0.8, 'expr': 'surprised'},
+            {'t': 1.5, 'face': -0.6, 'back': [-14, 34]},
+            {'t': 2.2, 'face': 0.7, 'back': 'hip', 'expr': 'smile'},
+          ]),
+        ], zoom: 1.9),
+        [a, b],
+        sounds: [(0, 'steps', 0.8), (1.5, 'rustle', 0.7)]);
+  }
   if (has('hides?|hiding') && !has('seek') || has('peeks?|peeps?') && has('behind|from')) {
     final cover = has('well|wall') ? 'well' : has('bush|bushes|plant|plants') ? 'bush' : has('tree') ? 'coconut tree' : has('pot|pots') ? 'pot' : has('cot|bed') ? 'cot' : has('box') ? 'box' : 'bush';
     final size = switch (cover) { 'coconut tree' => 430.0, 'pot' => 150.0, 'cot' => 170.0, 'box' => 150.0, 'bush' => 165.0, _ => 150.0 };
@@ -787,7 +810,7 @@ StageCue? stageFor(String text, {required List<String> people, required String? 
         [a],
         sounds: [(0, 'bubbles', 0.8), if (taste) (3.0, 'drip', 0.8)]);
   }
-  if (has('tastes?|sips?|drinks?|gulps?') && has('sambar|curry|soup|rasam|payasam|water|milk|tea|coffee|juice|buttermilk')) {
+  if (has('tastes?|sips?|drinks?|gulps?') && has('sambar|curry|soup|rasam|payasam|water|milk|tea|coffee|juice|buttermilk') && (n > 1 || !has('drinks?|sips?') || has('pots?|ladle|coconut'))) {
     return StageCue(
         _s(3.0, [
           _a('A', [

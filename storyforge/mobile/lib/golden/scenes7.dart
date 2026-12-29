@@ -234,7 +234,7 @@ bool paint7(ui.Canvas cv, Planned s, double t, PlaceImages pl, CastBook? cast) {
       c.restore();
       final run = math.min(1.0, t / (d * 0.68)), x = 380 + 400 * run;
       if (run < 1) {
-        personSide(c, lk.body, x, gy, h, t: t, phase: t * 2.0, run: true, expr: 'surprised', mouth: 0.6, dirn: 1, charLook: lk);
+        personSide(c, lk.body, x, gy, h, t: t, toGo: 780 - x, run: true, expr: 'surprised', mouth: 0.6, dirn: 1, charLook: lk);
       } else {
         person(c, lk.body, x, gy, h, charLook: lk, t: t, stick: false, turn: 0.85, look: (0.7, 0), expr: 'worried', mouth: 0.8, arm: const {1: double.nan, -1: 0.5});
         final a = shoulderPos[1] ?? (x + 11 * u, gy - 60 * u), r = _e((t - d * 0.68) / 0.3);

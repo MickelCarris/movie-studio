@@ -197,10 +197,21 @@ class _Body {
   final GoldenCharacter ch;
   final _Now now;
   double x = 0, y = 0, h = 200, lean = 0, face = 0, u = 2;
+  double? toGo; // pixels left to walk; null = walking on the spot
   _Body(this.ch, this.now);
   bool get crow_ => ch.kind == 'crow';
 
+  /// Standing: the back bends at the hips. Falling, lying, walking: all of him tilts.
+  bool falls = false; // somewhere in the shot he falls over or lies
+  bool get bends => !crow_ && !falls && ch.look.creature == null && const {'stand', 'kneel'}.contains('${now.a['way'] ?? 'stand'}');
+  bool get walks => now.a['way'] == 'walk' || now.a['way'] == 'run';
+
   (double, double) world(double dx, double dy) {
+    if (bends) {
+      final kneel = now.a['way'] == 'kneel', low = kneel || lean.abs() <= 12 ? 0.0 : (lean.abs() - 12) / 40 * 11;
+      final (px, py) = bentPoint(dx / u, dy / u, lean * math.pi / 180, hip: kneel ? 6 : 35);
+      return (x + px * u, y + (py + (dy < -34 * u ? low : 0)) * u);
+    }
     final r = lean * math.pi / 180, c = math.cos(r), s = math.sin(r);
     return (x + dx * c - dy * s, y + dx * s + dy * c);
   }
@@ -270,6 +281,14 @@ void drawStage(ui.Canvas cv, Map<String, Object?> spec, double t, double d, List
       ..y = gy - now.v('y', 0) * k
       ..lean = now.v('lean', 0)
       ..face = now.v('face', 0);
+    if (b.walks && _n(now.a, 'x', 0) != _n(now.b, 'x', 0)) {
+      final left = (_n(now.b, 'x', 0) - _n(now.a, 'x', 0)).abs() * (1 - now.q) * k;
+      // only the last step brings the feet together
+      b.toGo = now.b['way'] == 'walk' || now.b['way'] == 'run' ? left + b.h * 4 : left;
+    }
+    b.falls = (a['keys'] as List).cast<Map>().any((k) => _n(k, 'lean', 0).abs() > 32);
+    // nobody stands like a post: the weight goes from foot to foot
+    if (b.bends && way == 'stand') b.lean += 0.6 * math.sin(t * 1.2 + i * 1.9);
     final sh = now.v('shake', 0);
     if (sh > 0) b.x += sh * math.sin(t * 43 + i);
     bodies['${a['who']}'] = b;
@@ -434,11 +453,12 @@ void _drawBody(Cx c, _Body b, double t, int seed, Map<String, _Body> all) {
   }
   c.save();
   c.translate(b.x, b.y);
-  c.rotate(b.lean * math.pi / 180);
+  if (!b.bends) c.rotate(b.lean * math.pi / 180);
   c.translate(-b.x, -b.y);
   final hands = {true: _handNow(b, true, all), false: _handNow(b, false, all)};
   // hands are given in the world: turn them back into the leaning body
   (double, double) local((double, double) p) {
+    if (b.bends) return p;
     final r = -b.lean * math.pi / 180, dx = p.$1 - b.x, dy = p.$2 - b.y;
     return (b.x + dx * math.cos(r) - dy * math.sin(r), b.y + dx * math.sin(r) + dy * math.cos(r));
   }
@@ -454,7 +474,7 @@ void _drawBody(Cx c, _Body b, double t, int seed, Map<String, _Body> all) {
     }
 
     farCarry = carry(hands[false]);
-    personSide(c, lk.body, b.x, b.y, b.h, t: t, phase: t * (way == 'run' ? 2.1 : 1.05), run: way == 'run', mouth: mouth, blink: blink, expr: expr, dirn: f, charLook: lk, carry: carry(hands[true]));
+    personSide(c, lk.body, b.x, b.y, b.h, t: t, phase: b.toGo == null ? t * (way == 'run' ? 1.7 : 0.95) : 0, toGo: b.toGo, run: way == 'run', mouth: mouth, blink: blink, expr: expr, dirn: f, charLook: lk, carry: carry(hands[true]));
   } else if (way == 'sit') {
     personSit(c, lk.body, b.x, b.y, b.h,
         t: t,
@@ -471,13 +491,13 @@ void _drawBody(Cx c, _Body b, double t, int seed, Map<String, _Body> all) {
     personBack(c, lk.body, b.x, b.y, b.h, t: t, charLook: lk, arms: hands[true] != null ? 2.6 : 0);
   } else {
     final side = f.toInt();
-    person(c, lk.body, b.x, b.y, b.h, charLook: lk, t: t, mouth: mouth, blink: blink, expr: expr, pose: way == 'kneel' ? 'kneel' : 'stand', stick: false, turn: b.face * 0.85, look: (
+    posed(bend: b.bends ? b.lean * math.pi / 180 : 0, crouch: b.bends && b.lean.abs() > 12 ? (b.lean.abs() - 12) / 40 : b.falls ? 0.55 * math.sin((b.lean.abs() * 2).clamp(0.0, 180.0) * math.pi / 180) : 0, pitch: -b.now.v('look_up', 0) * 0.7, () => person(c, lk.body, b.x, b.y, b.h, charLook: lk, t: t, mouth: mouth, blink: blink, expr: expr, pose: way == 'kneel' ? 'kneel' : 'stand', stick: false, turn: b.face * 0.85, look: (
       b.face * 0.55,
       -b.now.v('look_up', 0) * 0.6
     ), arm: {
       side: hands[true] != null ? double.nan : 0.14 + 0.03 * math.sin(t * 2 + seed),
       -side: hands[false] != null ? double.nan : 0.14 + 0.03 * math.sin(t * 2 + seed + 1),
-    });
+    }));
   }
   if (way != 'back' && !(way == 'walk' || way == 'run') || lying) {
     for (final front in const [false, true]) {

@@ -89,7 +89,17 @@ double _lashSide = 1; // -1: left eye (lashes point left), 1: right eye
 /// 0..1: how golden the eyes glow (a scripted moment only).
 double eyeGold = 0;
 
+bool _merry = false; // laughing: shut eyes curve up
 void _eye(Cx c, double x, double y, double r, double blink, Look look, double wide) {
+  if (_merry && blink > 0.45) {
+    c.setLineWidth(r * 0.34);
+    c.setLineCap(ui.StrokeCap.round);
+    rgb(c, const C3(0.1, 0.06, 0.05));
+    c.moveTo(x - r, y + r * 0.3);
+    c.curveTo(x - r * 0.45, y - r * 0.55, x + r * 0.45, y - r * 0.55, x + r, y + r * 0.3);
+    c.stroke();
+    return;
+  }
   if (blink > 0.6) {
     c.setLineWidth(r * 0.35);
     rgb(c, const C3(0.1, 0.06, 0.05));
@@ -203,6 +213,7 @@ void face(Cx c, double hx, double hy, double r, double mouth, double blink, Stri
   flatForms = true;
   final turn = faceTurn.clamp(-1.0, 1.0);
   hx = hx + turn * r * 0.2;
+  hy = hy + headPitch * r * 0.13; // looking down or up moves the whole face
   _turnDx = turn * r * 0.2;
   if (turn != 0) look = (look.$1 + turn * 0.45, look.$2);
   if (expr == 'confused') look = (look.$1 * 0.5 - 0.3, -0.55);
@@ -227,6 +238,7 @@ void face(Cx c, double hx, double hy, double r, double mouth, double blink, Stri
     glow(c, hx + softLightX * r * 0.28, hy - r * 0.34, r * 0.5, const C3(1, 0.86, 0.68), 0.2);
     glow(c, hx, hy + r * 0.8, r * 0.3, const C3(1, 0.86, 0.68), 0.12);
   }
+  _merry = expr == 'laugh';
   _lashSide = -1;
   _eye(c, hx - sepOf(-1), ey, erOf(-1), blink, look, wide);
   _lashSide = 1;
@@ -345,7 +357,37 @@ void face(Cx c, double hx, double hy, double r, double mouth, double blink, Stri
     c.scale(1 - chewing * (0.3 + 0.08 * _sin(chewBeat)), 1 + 0.12 * _sin(chewBeat) * chewing);
     c.translate(-hx, -my);
   }
-  if (mouth > 0.04) {
+  if (expr == 'laugh') {
+    // a big open laugh: the corners go up, the teeth show, the jaw shakes
+    final o = 0.45 + 0.55 * mouth.clamp(0.0, 1.0), mw = r * 0.43, y0 = my - r * 0.09, dp = r * 0.4 * o;
+    void shape() {
+      c.newPath();
+      c.moveTo(hx - mw, y0 - r * 0.03);
+      c.curveTo(hx - mw * 0.5, y0 + r * 0.07, hx + mw * 0.5, y0 + r * 0.07, hx + mw, y0 - r * 0.03);
+      c.curveTo(hx + mw * 0.92, y0 + dp * 1.2, hx - mw * 0.92, y0 + dp * 1.2, hx - mw, y0 - r * 0.03);
+      c.closePath();
+    }
+
+    rgb(c, const C3(0.28, 0.06, 0.07));
+    shape();
+    c.fill();
+    c.save();
+    shape();
+    c.clip();
+    rgb(c, const C3(0.97, 0.95, 0.9));
+    c.moveTo(hx - mw, y0 - r * 0.06);
+    c.lineTo(hx + mw, y0 - r * 0.06);
+    c.curveTo(hx + mw * 0.6, y0 + r * 0.16, hx - mw * 0.6, y0 + r * 0.16, hx - mw, y0 - r * 0.06);
+    c.fill();
+    rgb(c, const C3(0.82, 0.38, 0.4));
+    ell(c, hx, y0 + dp * 1.02, mw * 0.5, dp * 0.34);
+    c.fill();
+    c.restore();
+    c.setLineWidth(r * 0.032);
+    rgb(c, const C3(0.45, 0.16, 0.14));
+    shape();
+    c.stroke();
+  } else if (mouth > 0.04) {
     // lip shape from the sound: round ("oo") narrows and rounds the mouth,
     // wide ("ee") stretches it and shows the teeth; open is the jaw drop.
     final rd = mouthRound.clamp(0.0, 1.0), wd = mouthWide.clamp(0.0, 1.0);
@@ -606,12 +648,13 @@ void hand(Cx c, double x, double y, double r, double ang, [C3 k = skin, double t
     c.fill();
     flatForms = flatWas;
     for (var i = 0; i < 4; i++) {
-      final x0 = fx[i] * r, y0 = r * 0.32, L = fl[i] * r * (1 - 0.45 * curl);
-      final x1 = x0 * (1 + 0.12 * (1 - curl)), y1 = y0 + L;
+      final bent = curl < 0 ? (i == (thumb > 0 ? 3 : 0) ? -0.75 : 1.5) : curl; // curl -1: the first finger points
+      final x0 = fx[i] * r, y0 = r * 0.32, L = fl[i] * r * (1 - 0.45 * bent);
+      final x1 = x0 * (1 + 0.12 * (1 - bent)), y1 = y0 + L;
       taper(c, x0, y0, x1, y1, r * 0.3 + out * 2, r * 0.25 + out * 2, col);
     }
     final tx0 = thumb * r * 0.5, ty0 = -r * 0.2;
-    final tx1 = thumb * r * (0.98 - 0.35 * curl), ty1 = r * (0.3 + 0.2 * curl);
+    final tx1 = thumb * r * (0.98 - 0.35 * curl.abs()), ty1 = r * (0.3 + 0.2 * curl.abs());
     taper(c, tx0, ty0, tx1, ty1, r * 0.36 + out * 2, r * 0.27 + out * 2, col);
   }
 
@@ -623,7 +666,7 @@ void hand(Cx c, double x, double y, double r, double ang, [C3 k = skin, double t
   for (var i = 0; i < 3; i++) {
     final xm = (fx[i] + fx[i + 1]) / 2 * r;
     c.moveTo(xm, r * 0.42);
-    c.lineTo(xm * 1.05, r * (0.42 + 0.3 * (1 - 0.5 * curl)));
+    c.lineTo(xm * 1.05, r * (0.42 + 0.3 * (1 - 0.5 * curl.abs())));
     c.stroke();
   }
   c.restore();
@@ -869,6 +912,86 @@ bool shadeFigures = true;
 /// so a scene can put a ladle, a book or a snack in them. Shoulders too.
 final Map<int, (double, double)> handPos = {}, shoulderPos = {};
 
+/// Where the last drawn standing figure's mouth and head are.
+(double, double) mouthPos = (0, 0), headPos = (0, 0);
+
+/// How the next figures hold themselves; use [posed], which puts it back.
+/// [bodyBend]: the back bends at the hips (radians) while the feet stay put.
+/// [bodyCrouch]: 0..1, the knees give. [headTilt]: radians, to the side.
+/// [headPitch]: -1 (chin up) .. 1 (looking down). [footUp]: how high a foot is
+/// lifted, in hundredths of the height (left -1, right 1).
+double bodyBend = 0, bodyCrouch = 0, headTilt = 0, headPitch = 0;
+Map<int, double> footUp = const {};
+
+void posed(void Function() draw, {double bend = 0, double crouch = 0, double tilt = 0, double pitch = 0, Map<int, double> feet = const {}}) {
+  final was = (bodyBend, bodyCrouch, headTilt, headPitch, footUp);
+  bodyBend = bend;
+  bodyCrouch = crouch;
+  headTilt = tilt;
+  headPitch = pitch;
+  footUp = feet;
+  try {
+    draw();
+  } finally {
+    bodyBend = was.$1;
+    bodyCrouch = was.$2;
+    headTilt = was.$3;
+    headPitch = was.$4;
+    footUp = was.$5;
+  }
+}
+
+/// The back bends a little at each of a few places above the hips, like a spine:
+/// how far each bends, seen from the hips (hundredths of the height, up).
+const _spine = [-1.0, 1.0, 3.0, 5.0, 7.0, 9.0, 11.0];
+
+/// Where the hips' own frame is carried when the back bends by [bend] radians.
+(double, double) _spineShift(double bend) {
+  var x = 0.0, y = 0.0, a = 0.0;
+  for (final up in _spine) {
+    // the joint, as it is carried so far
+    final jx = x + up * _sin(a), jy = y - up * _cos(a);
+    a += bend / _spine.length;
+    x = jx - up * _sin(a);
+    y = jy + up * _cos(a);
+  }
+  return (x, y);
+}
+
+/// A point of the body ([dx], [dy] from the feet, y down, in hundredths of the
+/// height) when the back bends by [bend] at hips [hip] high.
+(double, double) bentPoint(double dx, double dy, double bend, {double hip = 35}) {
+  final up = -dy - hip;
+  if (up <= 1 || bend == 0) return (dx, dy);
+  final (ox, oy) = _spineShift(bend);
+  return (ox + dx * _cos(bend) + up * _sin(bend), -hip + oy + dx * _sin(bend) - up * _cos(bend));
+}
+
+/// A real arm from the shoulder to the hand: two bones of one length, so it
+/// never stretches like rubber; the elbow drops, or points outwards.
+void naturalArm(Cx c, int side, double sx, double sy, double tx, double ty, double u, C3 skin, C3 sleeve, {double wide = 1, double grip = 0, double? aim}) {
+  final dx = tx - sx, dy = ty - sy, d = math.max(0.01, math.sqrt(dx * dx + dy * dy));
+  final l = math.max(11.2 * u, d / 1.985);
+  final h = math.sqrt(math.max(0, l * l - d * d / 4));
+  // which way the elbow goes; straight on through the middle (bent towards us)
+  var nx = -dy / d, ny = dx / d;
+  final way = 0.55 * side * nx + ny;
+  if (way < 0) {
+    nx = -nx;
+    ny = -ny;
+  }
+  final b = h * math.min(1.0, way.abs() * 1.7);
+  final ex = (sx + tx) / 2 + nx * b, ey = (sy + ty) / 2 + ny * b;
+  if (softLook) {
+    taper(c, sx, sy, ex, ey, 6.2 * u * wide + 1.1 * u, 5.1 * u + 1.1 * u, ink);
+    taper(c, ex, ey, tx, ty, 5.1 * u + 1.1 * u, 4 * u + 1.1 * u, ink);
+  }
+  taper(c, sx, sy, ex, ey, 6.2 * u * wide, 5.1 * u, skin);
+  taper(c, ex, ey, tx, ty, 5.1 * u, 4 * u, skin);
+  taper(c, sx, sy, sx + (ex - sx) * 0.68, sy + (ey - sy) * 0.68, 8 * u * wide, 6.6 * u * wide, sleeve);
+  hand(c, tx, ty + 0.6 * u, 3 * u, aim ?? math.atan2(ty - ey, tx - ex) - pi / 2, skin, -side.toDouble(), grip);
+}
+
 /// The light of the place, set by the scene: people take its colour and throw
 /// their shadow on the ground. Null = plain studio light (pictures, previews).
 SceneLight? figureLight;
@@ -1036,6 +1159,41 @@ void _personRaw(Cx c, String who, double x, double y, double h,
   final kneel = pose == 'kneel';
   if (kneel) hy += 30 * u;
   hy += breathe;
+  // the pose: back, knees and head move by themselves, the feet stay
+  final low = kneel ? 0.0 : bodyCrouch.clamp(0.0, 1.5) * 11 * u;
+  final bend = bodyBend * flip, bendY = y - (kneel ? 6 : 35) * u + low;
+  hy += low + headPitch * 1.7 * u;
+  final neckY = hy + r * 1.05;
+  // nobody holds his head like a statue: it sways a little, and moves with the voice
+  final tilt = back ? 0.0 : headTilt * flip - bend * 0.45 + 0.022 * _sin(t * 0.83 + x * 0.013) + 0.012 * _sin(t * 1.9 + x * 0.007) + math.min(mouth, 0.7) * 0.035 * _sin(t * 5.1);
+  final (bendOx, bendOy) = _spineShift(bend);
+  void turnBody() {
+    c.translate(x + bendOx * u, bendY + bendOy * u);
+    c.rotate(bend);
+    c.translate(-x, -bendY);
+  }
+
+  void turnHead() {
+    c.translate(hx, neckY);
+    c.rotate(tilt);
+    c.translate(-hx, -neckY);
+  }
+
+  (double, double) out(double px, double py, [bool head = false]) {
+    if (head) {
+      final dx = px - hx, dy = py - neckY;
+      px = hx + dx * _cos(tilt) - dy * _sin(tilt);
+      py = neckY + dx * _sin(tilt) + dy * _cos(tilt);
+    }
+    final dx = px - x, dy = py - bendY;
+    return (x + flip * (bendOx * u + dx * _cos(bend) - dy * _sin(bend)), bendY + bendOy * u + dx * _sin(bend) + dy * _cos(bend));
+  }
+
+  headPos = out(hx, hy, true);
+  mouthPos = out(hx + faceTurn.clamp(-1.0, 1.0) * r * 0.2, hy + r * (0.52 + 0.13 * headPitch), true);
+  c.save();
+  turnBody();
+  turnHead();
   final hs = lk.hairStyle.isEmpty ? (const {'malli': 'braids', 'bala': 'spiky', 'murugan': 'balding'}[body] ?? '') : lk.hairStyle;
   final fw = const {'oval': 0.92, 'wide': 1.08}[lk.faceShape] ?? 1.0;
   final fh = const {'oval': 1.1, 'wide': 0.95}[lk.faceShape] ?? 1.0;
@@ -1089,8 +1247,9 @@ void _personRaw(Cx c, String who, double x, double y, double h,
     ell(c, hx, hy - r * 0.95, r * 0.42, r * 0.33);
     c.stroke();
   }
+  c.restore();
   // ---- legs
-  final hipy = y - 35 * u, ph = walk * 2 * pi;
+  final hipy = y - 35 * u + low, ph = walk * 2 * pi;
   final legw = 6.5 * u * chub;
   if (kneel) {
     rgb(c, lk.skinD);
@@ -1101,19 +1260,23 @@ void _personRaw(Cx c, String who, double x, double y, double h,
   } else {
     for (final (s, phase) in const [(-1, 0.0), (1, pi)]) {
       final sw = _sin(ph + phase) * (walk != 0 ? 12 * u : 0);
+      final up = (footUp[s] ?? 0) * u;
+      final hipx = x + s * 4.5 * u * chub, ax = x + s * 4.5 * u + sw + s * up * 0.15, ay = y - 3 * u - up;
+      // the knee: where two bones of one length must meet
+      final ld = math.sqrt((ax - hipx) * (ax - hipx) + (ay - hipy) * (ay - hipy)), bone = 16.05 * u;
+      final kx = (hipx + ax) / 2 + math.sqrt(math.max(0, bone * bone - ld * ld / 4)) * (body == 'grandma' || body == 'murugan' ? 0.15 * s : s * 0.34 * (1 - faceTurn.abs().clamp(0.0, 0.9)) + (0.62 + 0.08 * s) * flip * faceTurn.clamp(-1.0, 1.0)), ky = (hipy + ay) / 2;
       if (softLook) {
         // the line round the whole leg first, so the knee has no seam
-        taper(c, x + s * 4.5 * u * chub, hipy, x + s * 4.6 * u + sw * 0.5, hipy + 17 * u, legw * 1.1 + 1.3 * u, legw * 0.85 + 1.3 * u, ink);
-        taper(c, x + s * 4.6 * u + sw * 0.5, hipy + 17 * u, x + s * 4.5 * u + sw, y - 3 * u, legw * 0.85 + 1.3 * u, legw * 0.65 + 1.3 * u, ink);
+        taper(c, hipx, hipy, kx, ky, legw * 1.1 + 1.3 * u, legw * 0.85 + 1.3 * u, ink);
+        taper(c, kx, ky, ax, ay, legw * 0.85 + 1.3 * u, legw * 0.65 + 1.3 * u, ink);
       }
       final edge = softLook ? 0.0 : 1.3 * u;
-      taper(c, x + s * 4.5 * u * chub, hipy, x + s * 4.6 * u + sw * 0.5, hipy + 17 * u,
-          legw * 1.1, legw * 0.85, lk.skin, out: edge);
-      taper(c, x + s * 4.6 * u + sw * 0.5, hipy + 17 * u, x + s * 4.5 * u + sw, y - 3 * u,
-          legw * 0.85, legw * 0.65, lk.skin, out: edge);
+      taper(c, hipx, hipy, kx, ky, legw * 1.1, legw * 0.85, lk.skin, out: edge);
+      taper(c, kx, ky, ax, ay, legw * 0.85, legw * 0.65, lk.skin, out: edge);
       rgb(c, lk.skin);
       c.save();
-      c.translate(x + s * 4.5 * u + sw + s * 1.5 * u, y - 1.5 * u);
+      c.translate(ax + s * 1.5 * u, ay + 1.5 * u);
+      if (up > 0) c.rotate(s * 0.02 * up / u);
       c.moveTo(-4 * u, 0);
       c.curveTo(-4 * u, -3 * u, 4 * u, -3 * u, 4.5 * u, 0.5 * u);
       c.curveTo(2 * u, 2 * u, -2 * u, 2 * u, -4 * u, 0);
@@ -1126,14 +1289,15 @@ void _personRaw(Cx c, String who, double x, double y, double h,
       if (body == 'malli' && s == -1) {
         rgb(c, lk.jewel);
         c.setLineWidth(1.3 * u);
-        ell(c, x + s * 4.5 * u + sw, y - 5 * u, 3.6 * u, 1.2 * u);
+        ell(c, ax, ay - 2 * u, 3.6 * u, 1.2 * u);
         c.stroke();
       }
     }
   }
   // ---- body
-  final shy = y - 62 * u + (kneel ? 30 * u : 0) + breathe;
+  final shy = y - 62 * u + (kneel ? 30 * u : 0) + breathe + low;
   double tw = 10 * u;
+  void bodyShape() {
   softWeave = true;
   if (body == 'malli') {
     final hem = shy + 31 * u + (!kneel ? 0 : -6 * u);
@@ -1261,22 +1425,44 @@ void _personRaw(Cx c, String who, double x, double y, double h,
     tw = 11 * u;
   }
   softWeave = false;
+  }
+
+  if (bend.abs() < 0.013) {
+    bodyShape();
+  } else {
+    // the cloth below the hips hangs down; above them slice by slice the back bends
+    final joints = bend.abs() < 0.1 ? 1 : _spine.length;
+    c.save();
+    for (var i = 0; i <= joints; i++) {
+      final from = i == 0 ? -90.0 : _spine[i - 1], to = i == joints ? 90.0 : _spine[i];
+      if (i > 0) {
+        final jy = bendY - (joints == 1 ? 0 : from) * u;
+        c.translate(x, jy);
+        c.rotate(bend / joints);
+        c.translate(-x, -jy);
+      }
+      c.save();
+      c.rectangle(x - 60 * u, bendY - to * u, 120 * u, (to - from) * u + (i == 0 ? 0 : 0.8 + 15 * _sin(bend / joints).abs()) * u);
+      c.clip();
+      bodyShape();
+      c.restore();
+    }
+    c.restore();
+  }
+  c.save(); // all that follows bends with the back
+  turnBody();
   // ---- arms
   final a = arm ?? const <int, double>{};
   for (final s in const [-1, 1]) {
     final sx = hx + s * tw * 0.95, sy = shy + 3 * u;
     final ang = a[s] ?? (walk == 0 ? 0.15 : 0.15 + _sin(ph + (s == 1 ? pi : 0)) * 0.5);
-    shoulderPos[s] = (x + flip * (sx - x), sy);
+    shoulderPos[s] = out(sx, sy);
     if (ang.isNaN) continue; // the caller draws this arm itself (hugs)
-    final ex = sx + s * _sin(ang) * 20 * u, ey = sy + _cos(ang) * 20 * u;
-    final sleeve = lk.sleeve;
-    final mx = sx + (ex - sx) * 0.5 + s * 1.2 * u, my = sy + (ey - sy) * 0.5;
-    taper(c, sx, sy, mx, my, 6.2 * u * chub, 5 * u, lk.skin);
-    taper(c, mx, my, ex, ey, 5 * u, 4 * u, lk.skin);
-    taper(c, sx, sy, sx + (ex - sx) * 0.4, sy + (ey - sy) * 0.4, 8 * u * chub, 6.5 * u * chub, sleeve);
-    hand(c, ex, ey + 1 * u, 3 * u, -s * ang * 0.5, lk.skin, -s.toDouble());
-    handPos[s] = (x + flip * (ex - x), ey + 1 * u);
-    shoulderPos[s] = (x + flip * (sx - x), sy);
+    // hanging arms swing a little with the breath
+    final a2 = ang + (walk == 0 ? 0.03 * _sin(t * 1.3 + s) : 0), reach = 21.2 * u * (1 - 0.07 * _sin(a2).abs());
+    final ex = sx + s * _sin(a2) * reach, ey = sy + _cos(a2) * reach;
+    naturalArm(c, s, sx, sy, ex, ey, u, lk.skin, lk.sleeve, wide: chub);
+    handPos[s] = out(ex, ey + 1 * u);
     if (lk.stick && s == 1 && stick) {
       c.setLineWidth(2.4 * u);
       rgb(c, const C3(0.45, 0.28, 0.12));
@@ -1287,6 +1473,7 @@ void _personRaw(Cx c, String who, double x, double y, double h,
   }
   if (seedr != 0) seed(c, hx + 3 * u, shy + 11 * u, seedr * u, t);
   // ---- head (its shadow on the shoulders first)
+  turnHead();
   if (softOn) {
     for (final s in const [-1.0, 1.0]) {
       ear(c, hx + s * r * 0.95 * fw, hy + r * 0.1, r, s, lk.skin, lk.skinD);
@@ -1385,7 +1572,7 @@ void _personRaw(Cx c, String who, double x, double y, double h,
     c.restore();
     if (lk.bindi) {
       rgb(c, const C3(0.8, 0.1, 0.15));
-      ell(c, hx + _turnDx, hy - r * 0.38, r * 0.06, r * 0.06);
+      ell(c, hx + _turnDx, hy - r * (0.38 - 0.13 * headPitch), r * 0.06, r * 0.06);
       c.fill();
     }
   } else if (body == 'bala' && hs == 'neat') {
@@ -1396,7 +1583,7 @@ void _personRaw(Cx c, String who, double x, double y, double h,
     c.curveTo(hx - r * 0.5, hy - r * 0.7, hx - r * 0.9 * fw, hy - r * 0.5, hx - r * 1.02 * fw, hy - r * 0.05);
     c.fill();
     if (lk.glasses) {
-      _glasses(c, hx, hy, r, lk.glassCol, r * 0.07, r * 0.3);
+      _glasses(c, hx, hy + headPitch * r * 0.13, r, lk.glassCol, r * 0.07, r * 0.3);
     }
   } else if (body == 'bala') {
     hairShadow(c, hx, hy, r, 0.36);
@@ -1429,7 +1616,7 @@ void _personRaw(Cx c, String who, double x, double y, double h,
       }
     }
     if (lk.glasses) {
-      _glasses(c, hx, hy, r, lk.glassCol, r * 0.07, r * 0.3);
+      _glasses(c, hx, hy + headPitch * r * 0.13, r, lk.glassCol, r * 0.07, r * 0.3);
     }
   } else if (body == 'grandma') {
     hairShadow(c, hx, hy, r, 0.56);
@@ -1446,7 +1633,7 @@ void _personRaw(Cx c, String who, double x, double y, double h,
     hairSheen(c, hx, hy, r, lk.hair, partY: -0.92);
     c.restore();
     if (lk.glasses) {
-      _glasses(c, hx, hy, r, lk.glassCol, r * 0.06, r * 0.28);
+      _glasses(c, hx, hy + headPitch * r * 0.13, r, lk.glassCol, r * 0.06, r * 0.28);
     }
     // wrinkles only on an old face (light hair)
     final old = lk.hair.r + lk.hair.g + lk.hair.b > 1.8;
@@ -1460,7 +1647,7 @@ void _personRaw(Cx c, String who, double x, double y, double h,
     c.stroke();
     if (lk.bindi) {
       rgb(c, const C3(0.8, 0.1, 0.15));
-      ell(c, hx + _turnDx, hy - r * 0.38, r * 0.06, r * 0.06);
+      ell(c, hx + _turnDx, hy - r * (0.38 - 0.13 * headPitch), r * 0.06, r * 0.06);
       c.fill();
     }
   } else if (body == 'murugan') {
@@ -1505,7 +1692,7 @@ void _personRaw(Cx c, String who, double x, double y, double h,
     if (lk.moustache) {
       // moustache
       rgb(c, const C3(0.06, 0.05, 0.05));
-      final my = hy + r * 0.42 - _lastMouth * r * 0.05;
+      final my = hy + headPitch * r * 0.13 + r * 0.42 - _lastMouth * r * 0.05;
       for (final s in const [-1, 1]) {
         c.moveTo(hx, my);
         c.curveTo(hx + s * r * 0.3, my - r * 0.12, hx + s * r * 0.6, my - r * 0.05, hx + s * r * 0.62,
@@ -1516,9 +1703,10 @@ void _personRaw(Cx c, String who, double x, double y, double h,
         c.closePath();
         c.fill();
       }
-    }    c.restore();
-
+    }
+    c.restore();
   }
+  c.restore();
   c.restore();
 }
 
@@ -1752,17 +1940,27 @@ void personSide(Cx c, String who, double x, double y, double h,
     double seedr = 0,
     double dirn = 1,
     (double, double)? carry,
-    CharLook? charLook}) {
+    CharLook? charLook,
+    double? toGo}) {
+  // [toGo]: pixels still to walk. The steps then follow the ground (no sliding
+  // feet) and the last one ends with both feet together. [phase] is an offset.
+  var settle = 1.0;
+  if (toGo != null) {
+    final stride = h * (run ? 0.95 : 0.6);
+    settle = math.min(1.0, toGo.abs() / (stride * 0.35));
+    phase = phase - toGo / stride;
+  }
   if (charLook?.creature != null || figureLight == null) {
-    return _personSideRaw(c, who, x, y, h, t: t, phase: phase, run: run, mouth: mouth, blink: blink, expr: expr,
+    return _personSideRaw(c, who, x, y, h, settle: settle, t: t, phase: phase, run: run, mouth: mouth, blink: blink, expr: expr,
         seedr: seedr, dirn: dirn, carry: carry, charLook: charLook);
   }
-  _shadeLayer(c, x, y, h, 1, () => _personSideRaw(c, who, x, y, h, t: t, phase: phase, run: run, mouth: mouth,
+  _shadeLayer(c, x, y, h, 1, () => _personSideRaw(c, who, x, y, h, settle: settle, t: t, phase: phase, run: run, mouth: mouth,
       blink: blink, expr: expr, seedr: seedr, dirn: dirn, carry: carry, charLook: charLook));
 }
 
 void _personSideRaw(Cx c, String who, double x, double y, double h,
     {double t = 0,
+    double settle = 1,
     double phase = 0.0,
     bool run = false,
     double mouth = 0,
@@ -1790,14 +1988,20 @@ void _personSideRaw(Cx c, String who, double x, double y, double h,
   c.translate(x, 0);
   c.scale(dirn, 1);
   c.translate(-x, 0);
-  final A = run ? 0.75 : 0.45, K = run ? 1.1 : 0.7;
-  final bob = _sin(ph).abs() * (run ? 3 : 1.5) * u;
+  final A = run ? 0.75 : 0.45, K = (run ? 1.1 : 0.7) * settle;
   final lean = run ? 0.12 : 0.03;
-  final hip0 = x, hip1 = y - 36 * u - bob + (run ? 2 * u : 0);
+  // the hips are as high as the standing leg allows: it always touches the ground
+  double drop(double phi) {
+    final th = A * _sin(phi), sa = th - (K * math.max(0, _cos(phi)) + 0.08 * settle);
+    return _cos(th) * 18 * u + _cos(sa) * 17 * u;
+  }
+
+  final air = run ? 3.2 * u * math.max(0, _sin(ph).abs() - 0.45) : 0.0; // both feet off the ground
+  final hip0 = x, hip1 = y - 1.6 * u - math.max(drop(ph), drop(ph + pi)) - air;
   final chub = body == 'bala' ? 1.25 : 1.0;
   final top = lk.sideCloth.$1, bot = lk.sideCloth.$2;
   void leg(double phi, bool near) {
-    final th = A * _sin(phi), kn = K * math.max(0, _cos(phi)) + 0.08;
+    final th = A * _sin(phi), kn = K * math.max(0, _cos(phi)) + 0.08 * settle;
     final kx = hip0 + _sin(th) * 18 * u, ky = hip1 + _cos(th) * 18 * u;
     final sa = th - kn, ax = kx + _sin(sa) * 17 * u, ay = ky + _cos(sa) * 17 * u;
     feet.add(ax);
@@ -1831,9 +2035,9 @@ void _personSideRaw(Cx c, String who, double x, double y, double h,
 
   void armF(double phi, bool near) {
     final sx = hip0 + 2 * u + lean * 20 * u, sy = hip1 - 24 * u;
-    final a = -(!run ? 0.55 : 0.9) * _sin(phi);
+    final a = -(!run ? 0.45 : 0.9) * _sin(phi);
     var ex = sx + _sin(a) * 12 * u, ey = sy + _cos(a) * 12 * u;
-    var fa = a + (!run ? 0.35 : 1.3);
+    var fa = a + (!run ? 0.3 + 0.18 * _sin(phi + pi) : 1.3 * (0.35 + 0.65 * settle));
     var hx_ = ex + _sin(fa) * 11 * u, hy_ = ey + _cos(fa) * 11 * u;
     final held = near ? carry : farCarry;
     final holding = held != null;
@@ -2217,7 +2421,7 @@ void personBack(Cx c, String who, double x, double y, double h, {double t = 0, d
   }
   final lk = charLook ?? CharLook.preset(who);
   final u = h / 100;
-  final top = lk.sideCloth.$1, bot = lk.sideCloth.$2;
+  final top = lk.sideCloth.$1;
   final hx = x, hy = y - 77 * u, r = 14 * u;
   if (lk.body != 'malli') {
     // everyone else: their own body and clothes, and the back of their own head
@@ -2261,34 +2465,12 @@ void personBack(Cx c, String who, double x, double y, double h, {double t = 0, d
     }
     return;
   }
-  markFocus(c, hx, hy, r);
-  for (final s in const [-1, 1]) {
-    final sx = hx + s * 9.5 * u, sy = y - 59 * u, a = 0.15 + arms * 2.3;
-    final ex = sx + s * _sin(a) * 20 * u, ey = sy + _cos(a) * 20 * u;
-    taper(c, sx, sy, ex, ey, 6 * u, 4.5 * u, lk.skin);
-    hand(c, ex, ey, 3 * u, arms > 0.5 ? pi : 0, lk.skin, s.toDouble());
-    taper(c, sx, sy, sx + (ex - sx) * 0.4, sy + (ey - sy) * 0.4, 8 * u, 6.5 * u, top);
-  }
-  final shy = y - 62 * u;
-  c.moveTo(hx - 9 * u, shy);
-  c.curveTo(hx - 3 * u, shy - 1.5 * u, hx + 3 * u, shy - 1.5 * u, hx + 9 * u, shy);
-  c.curveTo(hx + 11.5 * u, shy + 5 * u, hx + 11.5 * u, shy + 10 * u, hx + 11 * u, shy + 14 * u);
-  c.lineTo(hx - 11 * u, shy + 14 * u);
-  c.curveTo(hx - 11.5 * u, shy + 10 * u, hx - 11.5 * u, shy + 5 * u, hx - 9 * u, shy);
-  c.closePath();
-  fillStroke(c, top, lw: 0.7 * u);
-  final hem = shy + 31 * u;
-  c.moveTo(hx - 10 * u, shy + 12 * u);
-  c.lineTo(hx + 10 * u, shy + 12 * u);
-  c.curveTo(hx + 13 * u, shy + 20 * u, hx + 17 * u, hem - 4 * u, hx + 18 * u, hem);
-  c.curveTo(hx + 8 * u, hem + 3 * u, hx - 8 * u, hem + 3 * u, hx - 18 * u, hem);
-  c.curveTo(hx - 17 * u, hem - 4 * u, hx - 13 * u, shy + 20 * u, hx - 10 * u, shy + 12 * u);
-  c.closePath();
-  fillStroke(c, bot, lw: 0.7 * u);
-  for (final s in const [-1.0, 1.0]) {
-    ear(c, hx + s * r * 0.93, hy + r * 0.1, r, s, lk.skin, lk.skinD);
-  }
-  rgb(c, lk.hair);
+  // the same girl as from the front: legs, dress and arms, then the back of her head
+  person(c, lk.body, x, y, h, charLook: lk, t: t, stick: false, back: true, arm: {1: 0.15 + arms, -1: 0.15 + arms});
+  final hair = inAir(lk.hair);
+  c.setSource(RadialGradient(hx - r * 0.35, hy - r * 0.45, r * 0.1, hx, hy, r * 1.25)
+    ..stopRgba(0, hair.r + 0.16, hair.g + 0.14, hair.b + 0.13, 1)
+    ..stopRgba(1, hair.r, hair.g, hair.b, 1));
   ell(c, hx, hy, r, r * 1.05);
   c.fill();
   c.setLineWidth(r * 0.04);
