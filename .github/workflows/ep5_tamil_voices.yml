@@ -12,6 +12,7 @@ concurrency: ep5-tamil-voices
 jobs:
   voices:
     runs-on: ubuntu-latest
+    environment: GEMINI_API_KEY
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
