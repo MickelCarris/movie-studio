@@ -1,0 +1,27 @@
+# Copies the recordings of an earlier voice run into a draft release, so they can
+# be collected without recording again. A draft is not public and never becomes "latest".
+name: Episode 5 voices to draft release
+on:
+  push:
+    branches: [ep5-tamil-voices]
+    paths: ['ep5_voices_job/fetch_run_id.txt']
+permissions:
+  contents: write
+  actions: read
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - id: r
+        run: echo "id=$(tr -dc 0-9 < ep5_voices_job/fetch_run_id.txt)" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@v4
+        with:
+          name: ep5_voices
+          path: got
+          run-id: ${{ steps.r.outputs.id }}
+          github-token: ${{ github.token }}
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "ep5-voices-${{ steps.r.outputs.id }}" got/* --draft --title "Episode 5 Tamil voices (working files)" --notes "Recordings for the Episode 5 film. Safe to delete afterwards." --target ep5-tamil-voices
