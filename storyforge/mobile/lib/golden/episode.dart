@@ -5,6 +5,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'audio.dart';
+import 'score_scary.dart';
 import 'cast.dart';
 import 'scenes.dart';
 
@@ -250,6 +251,16 @@ class SoundMixer {
             final lm = Map<String, Object>.from(l);
             _put(mus, t0, fx.fade(fx.make(lm['fx'] as String, d, _args(lm)), 1.2, 1.5), _g(lm));
           }
+        case 'scary': // the scary score: it knows when the frights come
+          final to = tl.byId((e['to'] as String?) ?? s.id), end = to.t0 + to.d;
+          final frights = <double>[];
+          for (final h in plan) {
+            if (h['type'] != 'hit' && !(h['type'] == 'at' && h['fx'] == 'sting')) continue;
+            final hs = tl.byId(h['shot'] as String), t = hs.t0 + evalTime(h['dt'], hs);
+            if (t >= s.t0 && t < end) frights.add(t - s.t0);
+          }
+          _put(mus, s.t0, scaryScore(end - s.t0, key: (e['key'] as num?)?.toInt() ?? 0, frights: frights,
+              soft: e['soft'] == 1, chase: e['chase'] == 1), _g(e));
         case 'hit':
           _put(mus, s.t0 + evalTime(e['dt'], s), fx.hit(), _g(e));
         case 'riser': // rises to the moment dt

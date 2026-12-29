@@ -55,6 +55,7 @@ List<Need> findNeeds(ParsedScript script, CastBook cast, {Set<String> props = co
   final actions = <String>[];
   for (final sc in script.scenes) {
     for (final it in sc.items) {
+      if (it.speaker == null && musicNote(it.text) != null) continue; // heard, not seen
       it.speaker == null ? actions.add(it.text) : speakers.putIfAbsent(it.speaker!.toLowerCase(), () => it.speaker!);
     }
   }

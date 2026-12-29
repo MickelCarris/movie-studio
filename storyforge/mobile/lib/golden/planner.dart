@@ -89,6 +89,13 @@ ParsedScript parseScript(String text, {String title = 'New episode'}) {
       if (t.isNotEmpty) scenes.last.items.add(ScriptItem(null, t));
       continue;
     }
+    // "Music: scary" is not somebody speaking
+    if (RegExp(r'^(?:background )?(?:music|bgm)\s*:', caseSensitive: false).hasMatch(line)) {
+      inCharacters = false;
+      if (scenes.isEmpty) scenes.add(ScriptScene(''));
+      scenes.last.items.add(ScriptItem(null, line));
+      continue;
+    }
     final dm = RegExp(r"^([A-Za-z][A-Za-z0-9 .'\-]{0,30}?)\s*(\([^)]*\))?\s*:\s*(.+)$").firstMatch(line);
     if (dm != null) {
       inCharacters = false;
@@ -168,6 +175,27 @@ bool placeKnown(String heading) => placeFor(heading).startsWith('drawn:') || !_n
       'grandma', 'well', 'square', 'golden tree', 'tree', 'temple', 'market', 'crowd', 'headman', 'village',
     ]);
 
+/// The music a script line asks for: "[Scary music]", "[Music: sad]", "[Chase
+/// music starts]", "[Music stops]" -> scary | chase | sad | happy | funny |
+/// magic | none; '?' for music the app doesn't know; null if it isn't about music.
+String? musicNote(String text) {
+  final l = text.toLowerCase().replaceAll(RegExp(r'[^a-z ]'), ' ').replaceAll(RegExp(r'\s+'), ' ').trim();
+  if (RegExp(r'\bmusic ?box\b').hasMatch(l)) return null;
+  if (RegExp(r'^(?:complete |total |sudden |dead )?silence$').hasMatch(l)) return 'none';
+  if (l.split(' ').length > 8 || !RegExp(r'^(?:background )?(?:music|bgm)\b|\b(?:music|bgm)(?: (?:starts?|begins?|plays?|playing|rises?|builds?|swells?|stops?|ends?|fades?(?: out| in)?|here|now|on|off|again|continues?|gets? louder|in the background))*$').hasMatch(l)) return null;
+  // somebody making music is something to see
+  if (RegExp(r'\b(?:dances?|listens?|hears?|sings?|plays? (?:the|a|some)|turns?)\b').hasMatch(l)) return null;
+  bool has(String w) => RegExp('\\b(?:$w)').hasMatch(l);
+  if (has(r'stops?\b|ends?\b|off\b|none\b|no music|without|silen|fades? out|fades?$')) return 'none';
+  if (has('chas|running|escape|fast')) return 'chase';
+  if (has('scar|horror|creep|eerie|spook|haunt|fear|terrif|terror|fright|suspens|tens|thrill|myster|dark|ghost|danger|sinister')) return 'scary';
+  if (has('sad|emotion|sorrow|cry|tear|melanchol|lonely')) return 'sad';
+  if (has('happ|joy|cheer|warm|celebrat|gentle|soft')) return 'happy';
+  if (has('fun|comed|comic|silly|playful')) return 'funny';
+  if (has('magic|wonder|dream|fantasy|golden')) return 'magic';
+  return '?';
+}
+
 /// The mood of a scene, for its music: eerie | funny | sad | happy | magic.
 String sceneMood(String heading, List<String> lines, bool night) {
   final all = '${heading.toLowerCase()} ${lines.join(' ').toLowerCase()}';
@@ -236,7 +264,22 @@ PlanResult planEpisode(ParsedScript script, CastBook cast, {Set<String> props = 
   String? twin; // who has a look-alike in this story
 
   for (var si = 0; si < script.scenes.length; si++) {
-    final sc = script.scenes[si];
+    // lines about the music are heard, not seen
+    final sc = ScriptScene(script.scenes[si].heading), asked = <ScriptItem, String>{}, cues = <(int, String)>[];
+    String? wanted;
+    for (final it in script.scenes[si].items) {
+      final m = it.speaker == null ? musicNote(it.text) : null;
+      if (m == null) {
+        if (wanted != null) asked[it] = wanted;
+        wanted = null;
+        sc.items.add(it);
+      } else if (m == '?') {
+        notes.add('Scene ${si + 1}: "[${it.text}]": the app can play scary, chase, sad, happy, funny or magic music, or stop it. This line is left out.');
+      } else {
+        wanted = m;
+      }
+    }
+    if (sc.items.isEmpty) continue;
     final place = placeFor(sc.heading);
     final night = place == 'village_night' || place == 'square_eve' || place == 'bedroom' || place == 'kitchen' || place == 'forest_night';
     final first = shots.length;
@@ -295,6 +338,8 @@ PlanResult planEpisode(ParsedScript script, CastBook cast, {Set<String> props = 
       if (o != null) outside.addAll(peopleIn(o));
     }
     for (var it in sc.items) {
+      // asked for before the first line: from the very start of the scene
+      if (asked[it] case final m?) cues.add((identical(it, sc.items.first) ? first : shots.length, m));
       var place = scenePlace;
       if (it.speaker == null) {
         var see = it.text;
@@ -464,7 +509,12 @@ PlanResult planEpisode(ParsedScript script, CastBook cast, {Set<String> props = 
         final s = shots[i];
         shots[i] = Shot(s.id, s.kind, dur: s.dur, speaker: s.speaker, line: s.line, ex: {...s.ex, 'dread': 1, if (s.talks && s.ex['cam'] == null) 'cam': 'creep'});
       }
-      sound.add(_amb(shots[first].id, shots.last.id, 'pulse', 0.35, {'bpm': 58}));
+      // a scream is a fright: the music strikes with it
+      for (final s in shots.skip(first)) {
+        if (RegExp(r'\bscream', caseSensitive: false).hasMatch(lines[s.id] ?? '') && !sound.any((x) => x['shot'] == s.id && (x['fx'] == 'sting' || x['type'] == 'hit'))) {
+          sound.add({'type': 'at', 'shot': s.id, 'fx': 'sting', 'dt': 0.35, 'g': 0.8});
+        }
+      }
     }
     if (wet.isNotEmpty) sound.add(_amb(wet.first, wet.last, 'rain', 0.8));
     // Background sound for the whole scene.
@@ -480,34 +530,58 @@ PlanResult planEpisode(ParsedScript script, CastBook cast, {Set<String> props = 
         sound.add(_amb(a, b, 'birds', 0.6));
         sound.add(_amb(a, b, 'wind', 0.5, {'amt': 0.07}));
       case 'lane':
-        sound.add(_amb(a, b, 'crickets', 0.5));
+        sound.add(_amb(a, b, 'crickets', dread ? 0.25 : 0.5));
       default: // night places
-        sound.add(_amb(a, b, 'crickets', 0.8));
+        sound.add(_amb(a, b, 'crickets', dread ? 0.3 : 0.8)); // the night goes quiet
         sound.add(_amb(a, b, 'wind', 0.5, {'amt': 0.06}));
     }
-    // Music under the scene follows its mood: eerie (the channel's sound),
-    // funny, sad, happy or magical.
-    final mood = dread ? 'eerie' : sceneMood(sc.heading, [for (final it in sc.items) it.text], night);
-    final layers = mood != 'eerie'
-        ? <Map<String, Object>>[
-            if (mood == 'funny') {'fx': 'pluck', 'g': 0.45, 'args': <String, num>{'bpm': 104}},
-            if (mood == 'sad') {'fx': 'pads', 'g': 0.5, 'args': <String, num>{'mood': 1}},
-            if (mood == 'happy') {'fx': 'pads', 'g': 0.45, 'args': <String, num>{'mood': 0}},
-            if (mood == 'magic') ...[
-              {'fx': 'pads', 'g': 0.45, 'args': <String, num>{'mood': 2}},
-              {'fx': 'glass', 'g': 0.35, 'args': <String, num>{}},
-            ],
-            if (si == script.scenes.length - 1) {'fx': 'pulse', 'g': 0.5, 'args': <String, num>{'bpm': 72}},
-          ]
-        : <Map<String, Object>>[
-      if (place == 'kitchen' || place == 'kitchen_day')
-        {'fx': 'musicbox', 'g': 0.7, 'args': <String, num>{}}
-      else
-        {'fx': 'drone', 'g': night ? 0.8 : 0.6, 'args': <String, num>{}},
-      {'fx': 'glass', 'g': 0.5, 'args': <String, num>{}},
-      if (si == script.scenes.length - 1) {'fx': 'pulse', 'g': 0.6, 'args': <String, num>{'bpm': 72}},
-    ];
-    sound.add({'type': 'cue', 'shot': a, 'to': b, 'layers': layers});
+    // Music under the scene follows its mood: scary, eerie (the channel's
+    // sound), funny, sad, happy or magical; the script may ask for its own.
+    final base = dread ? 'scary' : sceneMood(sc.heading, [for (final it in sc.items) it.text], night);
+    if (dread && cues.isEmpty) {
+      // people running for their lives: the music runs too, then creeps again
+      final runs = [
+        for (var i = first; i < shots.length; i++)
+          if (RegExp(r'\b(?:chas(?:es?|ing)|flees?|fleeing|escapes?|runs? (?:away|for (?:her|his|their) li(?:fe|ves)|after)|running away)\b', caseSensitive: false).hasMatch(lines[shots[i].id] ?? '')) i
+      ];
+      if (runs.isNotEmpty) {
+        cues.add((runs.first, 'chase'));
+        if (runs.last + 2 < shots.length) cues.add((runs.last + 2, 'scary'));
+      }
+    }
+    final parts = <(int, String)>[(first, base)];
+    for (final c in cues) {
+      if (c.$1 >= shots.length) continue;
+      if (parts.last.$1 == c.$1) parts.removeLast();
+      if (parts.isEmpty || parts.last.$2 != c.$2) parts.add(c);
+    }
+    final lastScene = si == script.scenes.length - 1;
+    for (var k = 0; k < parts.length; k++) {
+      final from = shots[parts[k].$1].id, to = shots[(k + 1 < parts.length ? parts[k + 1].$1 : shots.length) - 1].id, mood = parts[k].$2;
+      if (mood == 'none') continue;
+      if (mood == 'scary' || mood == 'chase') {
+        sound.add({'type': 'scary', 'shot': from, 'to': to, 'g': 1.3, 'key': const [0, -2, 2, -1][si % 4], if (mood == 'chase') 'chase': 1});
+        continue;
+      }
+      final home = place == 'kitchen' || place == 'kitchen_day';
+      if (mood == 'eerie' && !home && fear > 0) {
+        sound.add({'type': 'scary', 'shot': from, 'to': to, 'g': 0.7, 'key': const [0, -2, 2, -1][si % 4], 'soft': 1});
+      }
+      sound.add({'type': 'cue', 'shot': from, 'to': to, 'layers': <Map<String, Object>>[
+        if (mood == 'funny') {'fx': 'pluck', 'g': 0.45, 'args': <String, num>{'bpm': 104}},
+        if (mood == 'sad') {'fx': 'pads', 'g': 0.5, 'args': <String, num>{'mood': 1}},
+        if (mood == 'happy') {'fx': 'pads', 'g': 0.45, 'args': <String, num>{'mood': 0}},
+        if (mood == 'magic') ...[
+          {'fx': 'pads', 'g': 0.45, 'args': <String, num>{'mood': 2}},
+          {'fx': 'glass', 'g': 0.35, 'args': <String, num>{}},
+        ],
+        if (mood == 'eerie') ...[
+          if (home) {'fx': 'musicbox', 'g': 0.7, 'args': <String, num>{}} else {'fx': 'drone', 'g': night ? 0.8 : 0.6, 'args': <String, num>{}},
+          {'fx': 'glass', 'g': 0.5, 'args': <String, num>{}},
+        ],
+        if (lastScene) {'fx': 'pulse', 'g': mood == 'eerie' ? 0.6 : 0.5, 'args': <String, num>{'bpm': 72}},
+      ]});
+    }
     lastShot = b;
   }
   for (final m in missing) {

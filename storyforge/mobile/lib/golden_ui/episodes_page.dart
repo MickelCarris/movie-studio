@@ -85,6 +85,9 @@ Malli: What deal, Grandma?
   creaks open by itself, someone knocks on the door, the lamp flickers, footprints appear, Bala vanishes,
   Malli turns around slowly, her reflection in the mirror smiles, Kaakai's eye glows red. Write "Horror" in the
   SCENE line for the cold look, the heartbeat and the slow camera through the whole scene.
+• Music: every scene gets music that fits it, and scenes of fear get scary music by themselves. To choose it, write
+  [Scary music], [Chase music], [Sad music], [Happy music], [Funny music], [Magic music] or [Music stops] on its own
+  line; it plays from there to the end of the scene.
 • Anything from your Drawings by its name: [A bullock cart stands by the well], [Bala holds the clay water pot].
 • Actions you taught the app (Drawings → Action): [Bala waves at Malli], [Murugan shrugs].
 • Name: line = who speaks. Names must match Characters (Narrator and Tree included).''';

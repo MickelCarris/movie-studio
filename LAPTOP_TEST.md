@@ -765,3 +765,10 @@ On the phone (install over the old app; never uninstall it, that deletes films):
    The door creaks open by itself / A hand comes out of the tree and grabs Bala. Is it bright enough on the phone?
 4. Listen: whispers, heartbeat, the sudden fright sound. Not too loud against the voices?
 Checked in the cloud only: pictures, planning, one silent-voiced test film with its sounds (not judged by ear).
+
+## Scary music (2026-12-29, golden-seed-app)
+On the phone (install over the old app; never uninstall it, that deletes films):
+1. Make a film with a "Horror" scene. On the phone's own speaker: is there a real tune, does it climb, go quiet and strike with the fright?
+2. Is every voice still easy to hear over it?
+3. Put [Chase music], [Sad music] and [Music stops] on their own lines: the music changes there, and the lines are not shown or spoken.
+Checked in the cloud only by measurement (levels, timing, phone range); nobody has judged it by ear yet.
