@@ -1,0 +1,36 @@
+# Records the 63 Tamil lines of Episode 5 with Gemini and saves them on this branch.
+# The key is read from the repository secret GEMINI_API_KEY; it is never printed.
+name: Episode 5 Tamil voices
+on:
+  push:
+    branches: [ep5-tamil-voices]
+    paths: ['ep5_voices_job/run.txt']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: ep5-tamil-voices
+jobs:
+  voices:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ep5-tamil-voices
+      - run: pip install numpy
+      - name: Record the voices
+        working-directory: ep5_voices_job
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          if [ -z "$GEMINI_API_KEY" ]; then echo "NO_SECRET: add GEMINI_API_KEY in Settings > Secrets and variables > Actions" | tee result.txt; exit 0; fi
+          set +e
+          python3 -u make_voices.py 2>&1 | tee result.txt
+      - name: Save the voices on this branch
+        if: always()
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A ep5_voices_job
+          git diff --cached --quiet || git commit -m "Episode 5 Tamil voices: result of the run"
+          git push origin HEAD:ep5-tamil-voices
