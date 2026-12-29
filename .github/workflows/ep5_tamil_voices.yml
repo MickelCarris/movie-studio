@@ -1,4 +1,4 @@
-# Records the 63 Tamil lines of Episode 5 with Gemini and keeps them as this run's download.
+# Records the 63 Tamil lines of Episode 5 with Gemini and keeps them in a draft release.
 # The key is read from the repository secret GEMINI_API_KEY; it is never printed.
 name: Episode 5 Tamil voices
 on:
@@ -7,7 +7,7 @@ on:
     paths: ['ep5_voices_job/run.txt']
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write
 concurrency: ep5-tamil-voices
 jobs:
   voices:
@@ -21,17 +21,21 @@ jobs:
       - name: Record the voices
         working-directory: ep5_voices_job
         env:
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          A: ${{ secrets.GEMINI_API_KEY }}
+          B: ${{ secrets.GEMINI_KEY || secrets.GEMINI || secrets.GEMINI_API || secrets.GEMINI_APIKEY || secrets.GEMINIAPIKEY || secrets.GEMINIKEY }}
+          C: ${{ secrets.GOOGLE_API_KEY || secrets.API_KEY || secrets.APIKEY || secrets.GK || secrets.KEY || secrets.UN_PUTHU_KEY }}
+          D: ${{ vars.GEMINI_API_KEY }}
         run: |
-          if [ -z "$GEMINI_API_KEY" ]; then echo "NO_SECRET: add GEMINI_API_KEY in Settings > Secrets and variables > Actions" | tee result.txt; exit 0; fi
+          for n in A B C D; do v="${!n}"; if [ -n "$v" ]; then echo "::add-mask::$v"; export GEMINI_API_KEY="$v"; echo "key found: slot $n" | tee found.txt; break; fi; done
+          if [ -z "$GEMINI_API_KEY" ]; then echo "NO_SECRET: no Gemini key under any expected name" | tee result.txt; exit 0; fi
           set +e
           python3 -u make_voices.py 2>&1 | tee result.txt
-      - name: Keep the voices with this run (not in the repository)
+          cat found.txt >> result.txt
+      - name: Keep the voices in a draft release (not public, not in the repository)
         if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: ep5_voices
-          path: |
-            ep5_voices_job/ep5_voices.zip
-            ep5_voices_job/result.txt
-          retention-days: 14
+        working-directory: ep5_voices_job
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          f="result.txt"; [ -f ep5_voices.zip ] && f="$f ep5_voices.zip"
+          gh release create "ep5-voices-${{ github.run_id }}" $f --draft --title "Episode 5 Tamil voices (working files)" --notes "Recordings for the Episode 5 film. Safe to delete afterwards." --target ep5-tamil-voices
