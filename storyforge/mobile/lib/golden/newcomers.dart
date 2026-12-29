@@ -10,6 +10,8 @@ import 'cx.dart';
 import 'gestures.dart' show gestureBook;
 import 'stage.dart' show stageBook;
 import 'planner.dart';
+import 'sense.dart' show castOfScript;
+import 'director.dart' show Directions;
 import 'scenes6.dart' show builtInGestures;
 
 enum NeedKind { character, place, thing, action }
@@ -48,7 +50,8 @@ const _notNames = {
 };
 
 /// Finds what [script] needs that is not in the cast or the libraries.
-List<Need> findNeeds(ParsedScript script, CastBook cast, {Set<String> props = const {}}) {
+List<Need> findNeeds(ParsedScript script, CastBook cast, {Set<String> props = const {}, Directions directed = const {}}) {
+  cast = castOfScript(script, cast); // look-alikes and voices need no drawing
   final out = <Need>[];
   final declared = {for (final e in script.characters.entries) e.key.toLowerCase(): e};
   final speakers = <String, String>{}; // lower case -> as written
@@ -119,7 +122,7 @@ List<Need> findNeeds(ParsedScript script, CastBook cast, {Set<String> props = co
     for (final n in out)
       if (n.kind == NeedKind.character) characterFromWords(n.name, n.about, cast)
   ]);
-  final plan = planEpisode(script, trial, props: props);
+  final plan = planEpisode(script, trial, props: props, directed: directed);
   final places = <String>{};
   for (final h in plan.newPlaces) {
     final n = placeName(h);

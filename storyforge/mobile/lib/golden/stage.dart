@@ -18,6 +18,7 @@ import 'scenes.dart';
 import 'scenes4.dart' show bentArm;
 import 'scenes5.dart' show handedThing;
 import 'stage_scary.dart' show scaryThing, scaryThings;
+import 'stage_tale.dart' show taleThing, taleThings;
 
 const stageWays = {'stand', 'walk', 'run', 'sit', 'kneel', 'lie', 'back', 'fly'};
 const stageSpots = {'head', 'ear', 'eye', 'mouth', 'shoulder', 'chest', 'belly', 'hand', 'neck', 'feet'};
@@ -248,12 +249,14 @@ bool paintStage(ui.Canvas cv, Planned s, double t, PlaceImages pl, CastBook? cas
       : shop
           ? 540.0
           : 640.0;
-  drawStage(cv, spec, t, s.d, names.map((n) => cast?.byName(n)).toList(), mid: mid, k: shop ? 1.5 : 1, gy: shop ? 700 : 660, background: (z, cx, cy) => drawPlace(cv, pl.get(place, false), z, cx, cy), front: shop ? shopCounter : null);
+  // the village well stands where the picture has it
+  final atWell = spec['at'] == 'well' && place == 'village_night';
+  drawStage(cv, spec, t, s.d, names.map((n) => cast?.byName(n)).toList(), mid: atWell ? 600 - _n(spec, 'wellX', 0) : mid, k: shop ? 1.5 : 1, gy: shop ? 700 : 660, background: (z, cx, cy) => drawPlace(cv, pl.get(place, false), z, cx, cy), front: shop ? shopCounter : null, roof: indoors.contains(place));
   return true;
 }
 
 /// Draws a moment. [who]: the characters playing A, B, C...
-void drawStage(ui.Canvas cv, Map<String, Object?> spec, double t, double d, List<GoldenCharacter?> who, {double mid = 640, double gy = 660, double k = 1, required void Function(double z, double cx, double cy) background, void Function(Cx)? front}) {
+void drawStage(ui.Canvas cv, Map<String, Object?> spec, double t, double d, List<GoldenCharacter?> who, {double mid = 640, double gy = 660, double k = 1, required void Function(double z, double cx, double cy) background, void Function(Cx)? front, bool roof = false}) {
   final length = _n(spec, 'length', 3);
   final tt = math.min(t, length);
   final bodies = <String, _Body>{};
@@ -362,6 +365,17 @@ void drawStage(ui.Canvas cv, Map<String, Object?> spec, double t, double d, List
     }
     _drawBody(c, e.value, t, e.key.codeUnitAt(0), bodies);
   }
+  if (spec['ropeTo'] is List && bodies.isNotEmpty) {
+    // from the hands over the edge, and down
+    final to = (spec['ropeTo'] as List).cast<num>(), p = _handNow(bodies['A']!, true, bodies) ?? bodies['A']!.spot('hand'), x = mid + to[0] * k, y = gy - to[1] * k;
+    for (final (w, col_) in const [(7.0, C3(0.32, 0.22, 0.12)), (4.4, C3(0.78, 0.62, 0.4))]) {
+      rgb(c, inAir(col_));
+      c.setLineWidth(w * k);
+      c.moveTo(p.$1, p.$2);
+      c.curveTo((p.$1 * 2 + x) / 3, (p.$2 * 2 + y) / 3 + 5, (p.$1 + x * 2) / 3, y - 8, x, y);
+      c.stroke();
+    }
+  }
   if (spec['rope'] != null && bodies.length > 1) {
     final p = _handNow(bodies['A']!, true, bodies) ?? bodies['A']!.spot('hand'), q = _handNow(bodies['B']!, true, bodies) ?? bodies['B']!.spot('hand');
     for (final (w, col_) in const [(7.0, C3(0.32, 0.22, 0.12)), (4.4, C3(0.78, 0.62, 0.4))]) {
@@ -387,11 +401,11 @@ void drawStage(ui.Canvas cv, Map<String, Object?> spec, double t, double d, List
       case 'dark':
         paintDark(cv, a);
       case 'rain':
-        paintRain(cv, t, a);
+        if (!roof) paintRain(cv, t, a);
       case 'fog':
         paintFog(cv, t, a);
       case 'gloom':
-        paintGloom(cv, a);
+        paintGloom(cv, a * _n(f, 'much', 1));
       case 'lightning':
         paintLightning(cv, t - _n(f, 'from', 0));
       case 'eyes' || 'beam':
@@ -805,8 +819,8 @@ void _fx(Cx c, Map f, double t, double a, Map<String, _Body> bodies, double mid,
 // ------------------------------------------------------------ things
 
 const stageThings = {
-  'broom', 'banana peel', 'stone', 'laddu', 'pot', 'broken pot', 'torch', 'towel', 'bucket', 'cot', 'window', 'coconut tree', 'well', 'bush', //
-  'ladder', 'ball', 'rope', 'rope knot', 'kolam', 'bicycle', 'plate', 'cooking pot', 'mat', 'box', 'hole', 'umbrella', 'lamp', ...scaryThings,
+  'broom', 'banana peel', 'stone', 'laddu', 'pot', 'broken pot', 'torch', 'towel', 'bucket', 'cot', 'window', 'coconut tree', 'well', 'well mouth', 'well front', 'wall', 'bush', //
+  'ladder', 'ball', 'rope', 'rope knot', 'kolam', 'bicycle', 'plate', 'cooking pot', 'mat', 'box', 'hole', 'umbrella', 'lamp', ...scaryThings, ...taleThings,
 };
 
 /// A thing at (0, 0): what is held has its middle there, what stands has its foot there.
@@ -833,6 +847,7 @@ void stageThing(Cx c, String what, double s, double t, double open) {
   }
 
   if (scaryThings.contains(what) && scaryThing(c, what, s, t, open)) return;
+  if (taleThings.contains(what) && taleThing(c, what, s, t, open)) return;
   switch (what) {
     case 'broom':
       line(0, s * 0.35, 0, -s * 0.5, s * 0.05, const C3(0.6, 0.42, 0.24));
@@ -1075,10 +1090,35 @@ void stageThing(Cx c, String what, double s, double t, double open) {
       }
     case 'coconut tree':
       c.save();
-      for (var i = 0; i < 22; i++) {
-        final q = i / 22, x = s * 0.1 * q * q, w = s * (0.062 - 0.022 * q);
-        c.rectangle(x - w, -s * (q + 1 / 22) - 1, w * 2, s / 22 + 2);
-        fill(i.isEven ? const C3(0.6, 0.48, 0.35) : const C3(0.52, 0.41, 0.29), lw: 0.6);
+      // a round trunk that bends a little, with the rings old leaves left
+      double tx(double q) => s * 0.1 * q * q;
+      double tw(double q) => s * (0.05 - 0.016 * q + 0.018 * math.exp(-q * 14));
+      c.newPath();
+      c.moveTo(tx(0) - tw(0), 0);
+      for (var i = 1; i <= 24; i++) {
+        c.lineTo(tx(i / 24) - tw(i / 24), -s * i / 24);
+      }
+      for (var i = 24; i >= 0; i--) {
+        c.lineTo(tx(i / 24) + tw(i / 24), -s * i / 24);
+      }
+      c.closePath();
+      final ta = inAir(const C3(0.72, 0.6, 0.45)), tb = inAir(const C3(0.36, 0.27, 0.19));
+      c.setSource(LinearGradient(-s * 0.05, 0, s * 0.1, 0)
+        ..stopRgba(0, ta.r, ta.g, ta.b, 1)
+        ..stopRgba(1, tb.r, tb.g, tb.b, 1));
+      c.fillPreserve();
+      c.setRgba(0.12, 0.08, 0.06, 0.9);
+      c.setLineWidth(1.8);
+      c.stroke();
+      for (var i = 1; i < 34; i++) {
+        final q = i / 34, y = -s * q, w = tw(q) * 0.96, x = tx(q);
+        for (final (lw, dy, k, al) in const [(2.4, 0.0, C3(0.24, 0.17, 0.12), 0.55), (1.2, 2.2, C3(0.9, 0.78, 0.6), 0.3)]) {
+          rgb(c, inAir(k), al);
+          c.setLineWidth(lw);
+          c.moveTo(x - w, y + dy);
+          c.curveTo(x - w * 0.4, y + s * 0.012 + dy, x + w * 0.4, y + s * 0.012 + dy, x + w, y + dy);
+          c.stroke();
+        }
       }
       for (var i = 0; i < 11; i++) {
         final a = -math.pi * (-0.12 + 1.24 * i / 10), l = s * 0.5, sway = 0.05 * math.sin(t * 1.4 + i);
@@ -1096,7 +1136,55 @@ void stageThing(Cx c, String what, double s, double t, double open) {
         fill(const C3(0.45, 0.55, 0.2));
       }
       c.restore();
-    case 'well' || 'wall':
+    case 'well' || 'well mouth' || 'well front':
+      // round, of stone; people stand between its mouth and its front
+      final w = s * 0.5, h = s * 0.42, ry = s * 0.115;
+      if (what != 'well front') {
+        ell(c, 0, -h, w, ry);
+        fillStroke(c, inAir(const C3(0.72, 0.7, 0.68)), lw: 1.6);
+        ell(c, 0, -h + 2, w * 0.82, ry * 0.76);
+        c.setRgba(0.015, 0.02, 0.05, 1);
+        c.fill();
+      }
+      if (what != 'well mouth') {
+        ui.Path arc(double y0, double y1) => ui.Path()
+          ..moveTo(-w, y0)
+          ..arcToPoint(ui.Offset(w, y0), radius: ui.Radius.elliptical(w, ry), clockwise: false)
+          ..lineTo(w, y1)
+          ..arcToPoint(ui.Offset(-w, y1), radius: ui.Radius.elliptical(w, ry))
+          ..close();
+        c.cv.save();
+        c.cv.transform(c.ctm.m4());
+        c.cv.drawOval(ui.Rect.fromCenter(center: ui.Offset(s * 0.04, ry * 0.6), width: s * 1.2, height: ry * 2.2), ui.Paint()
+          ..color = const ui.Color(0x59100810)
+          ..maskFilter = const ui.MaskFilter.blur(ui.BlurStyle.normal, 6));
+        c.cv.save();
+        c.cv.clipPath(arc(-h, 0));
+        final dark = inAir(const C3(0.27, 0.25, 0.26));
+        c.cv.drawRect(ui.Rect.fromLTRB(-w, -h - ry, w, ry * 1.2), ui.Paint()..color = col(dark.r, dark.g, dark.b));
+        for (var row = 0; row < 6; row++) {
+          for (var i = -1; i < 10; i++) {
+            final a0 = ((i + (row.isOdd ? 0.5 : 0)) / 9).clamp(0.0, 1.0), a1 = ((i + 1 + (row.isOdd ? 0.5 : 0)) / 9 - 0.012).clamp(0.0, 1.0);
+            if (a1 <= a0) continue;
+            final x0 = -w * math.cos(a0 * math.pi), x1 = -w * math.cos(a1 * math.pi), y = -h + row * h * 0.2 + ry * math.sin((a0 + a1) / 2 * math.pi) - 2, lit = (1.06 - 0.62 * (a0 + a1) / 2) * (0.84 + 0.24 * (((i + 5) * (row + 3) * 37) % 10) / 10);
+            final k = inAir(const C3(0.66, 0.63, 0.6) * lit);
+            c.cv.drawRRect(ui.RRect.fromRectAndRadius(ui.Rect.fromLTRB(x0 + 1, y, x1 - 1, y + h * 0.18), const ui.Radius.circular(3)), ui.Paint()..color = col(math.min(1, k.r), math.min(1, k.g), math.min(1, k.b)));
+          }
+        }
+        c.cv.restore();
+        final rim = inAir(const C3(0.76, 0.74, 0.71));
+        final edge = ui.Path()..addArc(ui.Rect.fromCenter(center: ui.Offset(0, -h), width: w * 1.86, height: ry * 1.8), 0, math.pi);
+        c.cv.drawPath(edge, ui.Paint()
+          ..style = ui.PaintingStyle.stroke
+          ..strokeWidth = s * 0.05
+          ..color = const ui.Color(0xFF18121A));
+        c.cv.drawPath(edge, ui.Paint()
+          ..style = ui.PaintingStyle.stroke
+          ..strokeWidth = s * 0.038
+          ..color = col(rim.r, rim.g, rim.b));
+        c.cv.restore();
+      }
+    case 'wall':
       for (var r = 0; r < 3; r++) {
         for (var i = -3; i < 4; i++) {
           c.rectangle((i - (r.isOdd ? 0.5 : 0.0)) * s * 0.3 - s * 0.15, -s * (0.26 * (r + 1)), s * 0.29, s * 0.25);

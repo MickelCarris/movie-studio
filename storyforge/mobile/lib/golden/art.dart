@@ -556,6 +556,8 @@ class CharLook {
   final bool flower, earrings, dimples;
   /// Not a person: an alien, a bird, an animal... drawn by creature.dart.
   final CreatureLook? creature;
+  /// A look-alike: throws no shadow, and never blinks.
+  final bool noShadow, stare;
   const CharLook({
     required this.body,
     this.skin = const C3(0.66, 0.45, 0.32),
@@ -580,6 +582,8 @@ class CharLook {
     this.flower = false,
     this.earrings = false,
     this.dimples = false,
+    this.noShadow = false,
+    this.stare = false,
     this.creature,
   });
 
@@ -635,6 +639,19 @@ SceneLight? figureLight;
 
 /// Off while someone jumps, sits or lies (their feet are not on the ground).
 bool figureShadow = true;
+
+/// Whose shadow has gone, in the shot being drawn.
+Set<CharLook> shadowGone = const {};
+
+void _own(CharLook? k, void Function() draw) {
+  final was = figureShadow;
+  if (k != null && (k.noShadow || shadowGone.contains(k))) figureShadow = false;
+  try {
+    draw();
+  } finally {
+    figureShadow = was;
+  }
+}
 
 /// A colour as it looks in the air of the place (for arms drawn on top of a figure).
 C3 inAir(C3 k) {
@@ -767,9 +784,10 @@ void person(Cx c, String who, double x, double y, double h,
   final lb = (charLook ?? CharLook.preset(who)).body;
   faceTurn = turn * flip;
   eyeLashes = lb == 'malli' || lb == 'grandma';
-  _shadeLayer(c, x, y, h, flip, () => _personRaw(c, who, x, y, h,
+  if (charLook?.stare ?? false) blink = 0;
+  _own(charLook, () => _shadeLayer(c, x, y, h, flip, () => _personRaw(c, who, x, y, h,
       charLook: charLook, t: t, mouth: mouth, blink: blink, expr: expr, pose: pose, walk: walk, look: look,
-      arm: arm, seedr: seedr, flip: flip, stick: stick, back: back));
+      arm: arm, seedr: seedr, flip: flip, stick: stick, back: back)));
   faceTurn = 0;
   _turnDx = 0;
 }
@@ -1513,8 +1531,9 @@ void personSide(Cx c, String who, double x, double y, double h,
     return _personSideRaw(c, who, x, y, h, t: t, phase: phase, run: run, mouth: mouth, blink: blink, expr: expr,
         seedr: seedr, dirn: dirn, carry: carry, charLook: charLook);
   }
-  _shadeLayer(c, x, y, h, 1, () => _personSideRaw(c, who, x, y, h, t: t, phase: phase, run: run, mouth: mouth,
-      blink: blink, expr: expr, seedr: seedr, dirn: dirn, carry: carry, charLook: charLook));
+  if (charLook?.stare ?? false) blink = 0;
+  _own(charLook, () => _shadeLayer(c, x, y, h, 1, () => _personSideRaw(c, who, x, y, h, t: t, phase: phase, run: run, mouth: mouth,
+      blink: blink, expr: expr, seedr: seedr, dirn: dirn, carry: carry, charLook: charLook)));
 }
 
 void _personSideRaw(Cx c, String who, double x, double y, double h,

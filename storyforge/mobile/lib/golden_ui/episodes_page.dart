@@ -7,11 +7,15 @@ import 'package:flutter/material.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../golden/cast.dart';
+import '../golden/director.dart';
 import '../golden/episode.dart';
 import '../golden/newcomers.dart';
 import '../golden/planner.dart';
 import '../golden/scenes.dart';
+import '../golden/stage.dart' show StageError;
+import '../core/app_settings.dart';
 import 'characters_page.dart';
+import 'director_call.dart';
 import 'newcomers_page.dart';
 import 'prop_library.dart';
 import 'script_editor.dart';
@@ -23,6 +27,8 @@ class SavedEpisode {
   String title, script;
   DateTime updated;
   Set<String> skipped = {}; // new things the user chose to do without
+  Directions directed = {}; // lines the Director corrected
+  Set<String> checked = {}; // lines the Director has seen
   SavedEpisode(this.id, this.title, this.script, this.updated);
 
   static Future<Directory> dir() async {
@@ -38,7 +44,9 @@ class SavedEpisode {
         final j = jsonDecode(await f.readAsString()) as Map;
         out.add(SavedEpisode(j['id'] as String, j['title'] as String? ?? 'Episode', j['script'] as String? ?? '',
             DateTime.tryParse(j['updated'] as String? ?? '') ?? DateTime(2000))
-          ..skipped = {for (final x in (j['skipped'] as List?) ?? const []) '$x'});
+          ..skipped = {for (final x in (j['skipped'] as List?) ?? const []) '$x'}
+          ..directed = directionsFromJson(j['directed'])
+          ..checked = {for (final x in (j['checked'] as List?) ?? const []) '$x'});
       } catch (_) {}
     }
     out.sort((a, b) => b.updated.compareTo(a.updated));
@@ -51,7 +59,7 @@ class SavedEpisode {
     final tmp = File('${f.path}.tmp');
     await tmp.writeAsString(
         jsonEncode({'id': id, 'title': title, 'script': script, 'updated': updated.toIso8601String(),
-          'skipped': skipped.toList()}));
+          'skipped': skipped.toList(), if (directed.isNotEmpty) 'directed': directionsToJson(directed), if (checked.isNotEmpty) 'checked': checked.toList()}));
     await tmp.rename(f.path);
   }
 
@@ -85,6 +93,11 @@ Malli: What deal, Grandma?
   creaks open by itself, someone knocks on the door, the lamp flickers, footprints appear, Bala vanishes,
   Malli turns around slowly, her reflection in the mirror smiles, Kaakai's eye glows red. Write "Horror" in the
   SCENE line for the cold look, the heartbeat and the slow camera through the whole scene.
+• Write naturally: "she", "his hand", "the copy" and "both girls" are understood. A look-alike needs one line under
+  CHARACTERS: "Copy - female - the tree's copy of Malli" (same drawing, never blinks, no shadow). "Little Girl - a voice
+  in the dark" is only heard.
+• The Director: with a Gemini key, the whole script is read once and lines the app misunderstood are corrected. You see
+  each correction and can undo it. Without internet the app uses its own reading.
 • Music: every scene gets music that fits it, and scenes of fear get scary music by themselves. To choose it, write
   [Scary music], [Chase music], [Sad music], [Happy music], [Funny music], [Magic music] or [Music stops] on its own
   line; it plays from there to the end of the scene.
@@ -117,7 +130,8 @@ class _EpisodePageState extends State<EpisodePage> {
   final _scriptFocus = FocusNode();
   PlanResult? _plan;
   Timeline? _rough;
-  bool _planning = false;
+  bool _planning = false, _directing = false;
+  String? _directorNote;
   List<Need> _needs = const []; // new in the script, not approved or skipped yet
   int? _shortFrom, _shortTo; // shots of the Short (inclusive)
 
@@ -143,7 +157,7 @@ class _EpisodePageState extends State<EpisodePage> {
       final cast = await CastStore.load();
       final parsed = parseScript(_script.text, title: widget.ep.title);
       await GestureLibrary.load();
-      final r = planEpisode(parsed, cast, props: await PropLibrary.load());
+      final r = planEpisode(parsed, cast, props: await PropLibrary.load(), directed: widget.ep.directed);
       // Rough length: about 0.45 s per word for speech, plus pauses.
       var t = 0.0;
       final planned = <Planned>[];
@@ -164,8 +178,34 @@ class _EpisodePageState extends State<EpisodePage> {
     }
   }
 
+  /// The Director reads the whole script once and corrects what the app got wrong
+  /// (only when there are new lines, and only with a Gemini key).
+  Future<void> _direct() async {
+    final parsed = parseScript(_script.text, title: widget.ep.title), plan = _plan;
+    final keys = {for (final (i, t) in actionLines(parsed)) lineKey(i, t)};
+    if (plan == null || keys.difference(widget.ep.checked).isEmpty) return;
+    if ((await AppSettings.load()).firstGeminiKey.isEmpty) return;
+    if (!mounted) return;
+    setState(() {
+      _planning = true;
+      _directing = true;
+      _directorNote = null;
+    });
+    try {
+      final d = await directWithGemini(parsed, plan);
+      widget.ep
+        ..directed = {for (final e in widget.ep.directed.entries) if (keys.contains(e.key)) e.key: e.value, ...d}
+        ..checked = keys;
+    } catch (e) {
+      _directorNote = e is StageError ? e.message : 'The Director could not be reached.';
+    } finally {
+      if (mounted) setState(() => _directing = false);
+    }
+    if (mounted) await _planIt();
+  }
+
   Future<List<Need>> _findNeeds(CastBook cast) async => [
-        for (final n in findNeeds(parseScript(_script.text), cast, props: await PropLibrary.load()))
+        for (final n in findNeeds(parseScript(_script.text), cast, props: await PropLibrary.load(), directed: widget.ep.directed))
           if (n.required || !widget.ep.skipped.contains(n.key)) n
       ];
 
@@ -189,6 +229,7 @@ class _EpisodePageState extends State<EpisodePage> {
   /// Plays the planned film without voices; a wrong picture can be put right.
   Future<void> _watch() async {
     if (_plan == null) await _planIt();
+    if (mounted) await _direct();
     var plan = _plan;
     while (mounted && plan != null && plan.episode.shots.isNotEmpty) {
       final a = await Navigator.push<WatchAnswer>(context, MaterialPageRoute(builder: (_) => WatchPage(plan: plan!)));
@@ -215,6 +256,8 @@ class _EpisodePageState extends State<EpisodePage> {
   /// The one button: check, approve what is new, then make everything.
   Future<void> _makeAll() async {
     await _planIt();
+    if (!mounted) return;
+    await _direct();
     if (!mounted) return;
     if (_needs.isNotEmpty && !await _approveNew()) return;
     final plan = _plan;
@@ -305,7 +348,7 @@ class _EpisodePageState extends State<EpisodePage> {
             style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 16)),
             onPressed: _planning || _script.text.trim().isEmpty ? null : _makeAll,
             icon: const Icon(Icons.auto_awesome),
-            label: Text(_planning ? 'Reading the script…' : 'Make everything'),
+            label: Text(_directing ? 'The Director checks every line…' : _planning ? 'Reading the script…' : 'Make everything'),
           ),
           const Padding(
             padding: EdgeInsets.symmetric(vertical: 6),
@@ -330,6 +373,30 @@ class _EpisodePageState extends State<EpisodePage> {
               Card(
                 color: Theme.of(context).colorScheme.errorContainer,
                 child: Padding(padding: const EdgeInsets.all(10), child: Text(p)),
+              ),
+            if (_directorNote != null)
+              Card(child: Padding(padding: const EdgeInsets.all(10), child: Text('The Director did not check this script: $_directorNote The film can still be made with the app\'s own reading.'))),
+            if (widget.ep.directed.isNotEmpty)
+              Card(
+                child: ExpansionTile(
+                  leading: const Icon(Icons.theaters),
+                  title: Text('The Director corrected ${widget.ep.directed.length} ${widget.ep.directed.length == 1 ? 'line' : 'lines'}'),
+                  children: [
+                    for (final e in widget.ep.directed.entries.toList())
+                      ListTile(
+                        dense: true,
+                        title: Text(e.key.substring(e.key.indexOf('|') + 1)),
+                        subtitle: Text([for (final b in e.value) b.stage != null ? 'acted by ${b.who.join(' and ')}' : b.line].join(' → ')),
+                        trailing: IconButton(
+                            tooltip: 'Use the app\'s own reading',
+                            icon: const Icon(Icons.undo),
+                            onPressed: () {
+                              widget.ep.directed.remove(e.key);
+                              _planIt();
+                            }),
+                      ),
+                  ],
+                ),
               ),
             if (_needs.isNotEmpty)
               Card(

@@ -548,6 +548,24 @@ class Sfx {
   }
 
   /// The fright: high strings that cut in at once, over a deep blow.
+  /// Knuckles on old wood, in a quiet night.
+  Float64List knock() {
+    final n = _n(0.7), x = Float64List(n), nz = R.noise(n);
+    for (var i = 0; i < n; i++) {
+      final t = i / sr;
+      var v = nz[i] * 0.5 * math.exp(-t * 260);
+      for (final (f, a, d) in const [(172.0, 1.0, 22.0), (318.0, 0.7, 30.0), (545.0, 0.45, 45.0), (890.0, 0.3, 70.0), (1480.0, 0.18, 110.0)]) {
+        v += a * math.sin(_tau * f * t) * math.exp(-t * d);
+      }
+      x[i] = v;
+    }
+    final out = Float64List.fromList(x);
+    for (final (o, a) in const [(0.031, 0.25), (0.057, 0.18), (0.093, 0.12), (0.14, 0.07)]) {
+      addAt(out, x, _n(o), a);
+    }
+    return norm(out, 0.9);
+  }
+
   Float64List sting() {
     final x = hit(), n = _n(1.7);
     for (var i = 0; i < n && i < x.length; i++) {
@@ -987,6 +1005,8 @@ class Sfx {
         return whispers(d);
       case 'sting':
         return sting();
+      case 'knock':
+        return knock();
       case 'crackle':
         return crackle(d);
       case 'bubbles':
@@ -1035,7 +1055,7 @@ class Sfx {
 
 const soundNames = {
   'jingle', 'step', 'scrape', 'flap', 'hum', 'shimmer', 'drip', 'ripple_wash', 'crickets',
-  'birds', 'wind', 'rain', 'whispers', 'sting', 'crackle', 'bubbles', 'click', 'thud', 'crunch', 'creak', 'chimes', 'rustle',
+  'birds', 'wind', 'rain', 'whispers', 'sting', 'knock', 'crackle', 'bubbles', 'click', 'thud', 'crunch', 'creak', 'chimes', 'rustle',
   'whoosh', 'sparkle', 'rumble', 'drone', 'cluster', 'glass', 'pulse', 'riser', 'hit', 'musicbox',
   'pads', 'pluck',
 };

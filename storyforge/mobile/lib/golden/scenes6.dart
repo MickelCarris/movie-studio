@@ -583,14 +583,14 @@ String? cameraIn(String text) {
 /// "(shocked)", "(whispers angrily)" beside a name: the face for that line.
 String? faceIn(String how) {
   const faces = {
-    'surprised': 'shock|shocked|surprised|amazed|gasps|stunned|excited|wide-eyed',
+    'surprised': 'panic|screaming|screams|calling|jumping|shock|shocked|surprised|amazed|gasps|stunned|excited|wide-eyed',
     'angry': 'angry|angrily|furious|shouts|shouting|yells|yelling|scolds|annoyed|irritated|strict',
-    'worried': 'sad|sadly|cries|crying|sobbing|worried|scared|afraid|frightened|nervous|nervously|trembling|softly|pleading|tears',
+    'worried': 'eyes wet|whisper|whispers|whispering|small voice|shaking|barely|steps back|sad|sadly|cries|crying|sobbing|worried|scared|afraid|frightened|nervous|nervously|trembling|softly|pleading|tears',
     'confused': 'confused|puzzled|unsure',
     'smug': 'sarcastic|sarcastically|smug|proud|proudly|teasing|deadpan|sly|winks',
-    'smile': 'happy|happily|smiles|smiling|laughs|laughing|cheerful|joyful|kindly|gently|warmly|relieved',
+    'smile': 'happy|happily|smiles|smiling|laughs|laughing|sweet|cheerful|joyful|kindly|gently|warmly|relieved',
     'blank': 'blank|blankly|coldly|flat',
-    'dazed': 'dizzy|dazed|sleepy|half asleep|weakly',
+    'dazed': 'stiff lips|asleep|eyes closed|mumbling|mumbles|tired|dizzy|dazed|sleepy|half asleep|weakly',
   };
   for (final e in faces.entries) {
     if (RegExp('\\b(${e.value})\\b', caseSensitive: false).hasMatch(how)) return e.key;

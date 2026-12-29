@@ -255,6 +255,25 @@ void cuExtras(Cx c, Planned s, double t, CharLook lk) {
     c.lineTo(x, y - r * 0.1);
     c.stroke();
   }
+  if (s.ex['veins'] is num) {
+    // the tree's golden veins climbing from the collar over the neck to the cheek
+    final g = (s.ex['veins'] as num).toDouble().clamp(0.0, 1.0), beat = 0.75 + 0.25 * math.sin(t * 4);
+    for (var i = 0; i < 7; i++) {
+      final f = i.isEven ? 1.0 : -1.0, x0 = hx + f * r * (0.3 + 0.13 * (i ~/ 2)), y0 = shy + 2 * u, up = (0.55 + 0.75 * g) * r * (1 - 0.1 * (i ~/ 2));
+      for (final (w, k, a) in const [(7.0, C3(1, 0.7, 0.15), 0.3), (2.6, C3(1, 0.85, 0.4), 0.95)]) {
+        rgb(c, k, a * beat);
+        c.setLineWidth(w);
+        c.moveTo(x0, y0);
+        c.curveTo(x0 + f * r * 0.12, y0 - up * 0.3, x0 - f * r * 0.02, y0 - up * 0.6, x0 + f * r * (0.1 + 0.05 * (i % 3)), y0 - up);
+        c.stroke();
+        c.moveTo(x0 + f * r * 0.05, y0 - up * 0.45);
+        c.curveTo(x0 + f * r * 0.1, y0 - up * 0.5, x0 + f * r * 0.14, y0 - up * 0.52, x0 + f * r * 0.17, y0 - up * 0.62);
+        c.moveTo(x0 + f * r * 0.04, y0 - up * 0.66);
+        c.curveTo(x0, y0 - up * 0.72, x0 - f * r * 0.05, y0 - up * 0.75, x0 - f * r * 0.07, y0 - up * 0.85);
+        c.stroke();
+      }
+    }
+  }
   if (s.flag('eyeglow')) {
     final a = ease((t - 0.3) / 1.6);
     for (final sx in const [-1, 1]) {
@@ -501,7 +520,9 @@ bool paintMoreScenes(ui.Canvas cv, Planned s, double t, PlaceImages pl, CastBook
       final wob = math.sin(t * 2.4) * 0.03;
       final py = 470 + 260 * (1 - up);
       taper(c, 640, 900, 640, py + 120, 300, 260, lk.skin, out: 10);
-      hand(c, 640, py, 240, math.pi + wob, lk.skin, -1);
+      if (s.flag('veins') || s.flag('ribbon')) c.painted = true;
+      hand(c, 640, py, 240, math.pi + wob, lk.skin, -1, s.flag('ribbon') ? 1 - ease((t - 0.3) / 0.9) : 0);
+      c.painted = false;
       // palm lines
       c.save();
       c.translate(640, py);
@@ -518,8 +539,59 @@ bool paintMoreScenes(ui.Canvas cv, Planned s, double t, PlaceImages pl, CastBook
       c.curveTo(20, 50, 10, 0, 30, -60);
       c.stroke();
       if (text != null) _scrawl(c, text, 0, 10, 58, -0.12);
+      if (s.flag('veins')) {
+        // golden leaf veins grow from the wrist to the fingertips
+        final g = ease((t - 0.5) / 2.4), beat = 0.8 + 0.2 * math.sin(t * 5);
+        for (var i = 0; i < 6; i++) {
+          final q = (g * 1.5 - i * 0.09).clamp(0.0, 1.0);
+          if (q <= 0) continue;
+          final f = i - 2.5, ex_ = f * 54, ey = -150.0 - 40 * (1 - (f.abs() - 1).abs() / 2);
+          for (final (w, k, a) in const [(15.0, C3(1, 0.62, 0.1), 0.25), (5.5, C3(1, 0.84, 0.36), 1.0)]) {
+            rgb(c, k, a * beat);
+            c.setLineWidth(w);
+            final x1 = f * 12 + (ex_ - f * 12) * q, y1 = 150 + (ey - 150) * q;
+            c.moveTo(f * 12, 150);
+            c.curveTo(f * 8, 90, f * 40 * q, 20, x1, y1);
+            c.stroke();
+            for (var j = 1; j < 5; j++) {
+              // short curved side veins, left and right in turn
+              final u = (j + (i.isEven ? 0.3 : 0.0)) / 5.4;
+              if (q < u) break;
+              final v = 1 - u, sd = (i + j).isEven ? 1.0 : -1.0;
+              final bx = v * v * v * f * 12 + 3 * v * v * u * f * 8 + 3 * v * u * u * f * 40 * q + u * u * u * x1, by = v * v * v * 150 + 3 * v * v * u * 90 + 3 * v * u * u * 20 + u * u * u * y1;
+              c.setLineWidth(w * 0.6);
+              c.moveTo(bx, by);
+              c.curveTo(bx + sd * 5, by - 9, bx + sd * 13, by - 13, bx + sd * 16, by - 24);
+              c.stroke();
+            }
+          }
+        }
+      }
+      if (s.flag('ribbon')) {
+        // a girl's yellow ribbon, a little crushed
+        final a = ease((t - 0.7) / 0.6), k = C3(0.98 * (0.6 + 0.4 * a), 0.78 * (0.6 + 0.4 * a), 0.16);
+        c.scale(0.5 + 0.5 * a, 0.5 + 0.5 * a);
+        for (final f in const [-1.0, 1.0]) {
+          c.newPath();
+          c.moveTo(0, 0);
+          c.curveTo(f * 30, -70, f * 120, -66, f * 104, -8);
+          c.curveTo(f * 96, 34, f * 34, 26, 0, 0);
+          c.closePath();
+          fillStroke(c, k, lw: 4);
+          c.newPath();
+          c.moveTo(f * 6, 4);
+          c.curveTo(f * 26, 50, f * 48, 70, f * 70 + 5 * math.sin(t * 2), 122);
+          c.lineTo(f * 34, 116);
+          c.curveTo(f * 22, 72, f * 8, 50, -f * 4, 6);
+          c.closePath();
+          fillStroke(c, k * 0.9, lw: 4);
+          fold(c, f * 12, -4, f * 50, -26, f * 86, -20, 5, a: 0.35);
+        }
+        ell(c, 0, 0, 15, 17);
+        fillStroke(c, k * 1.02, lw: 4);
+      }
       c.restore();
-      if (text == null && up > 0.3) _sparkles(c, t, 7, 40, 500, py - 120, 280, 200, size: 7);
+      if (text == null && !s.flag('veins') && !s.flag('ribbon') && up > 0.3) _sparkles(c, t, 7, 40, 500, py - 120, 280, 200, size: 7);
       return true;
     case 'trunk_open':
       // Grandma's old painted tin trunk: the latch, then the lid creaks open,

@@ -772,3 +772,13 @@ On the phone (install over the old app; never uninstall it, that deletes films):
 2. Is every voice still easy to hear over it?
 3. Put [Chase music], [Sad music] and [Music stops] on their own lines: the music changes there, and the lines are not shown or spoken.
 Checked in the cloud only by measurement (levels, timing, phone range); nobody has judged it by ear yet.
+
+## Whole stories, stolen shadows and the Director (2026-12-29 night, golden-seed-app)
+On the phone (install over the old app; never uninstall it, that deletes films):
+1. Paste storyforge/scripts/samples/shadow_story.txt, tap "Watch first": every line has its picture; Copy is never asked for as a new character.
+2. Paste samples/well_story.txt: only Meena is asked for. After approving her, Watch first.
+3. With the Gemini key and internet: "The Director checks every line…" appears once. Look at the card "The Director corrected N lines":
+   are its corrections right? Undo one: the app's own reading comes back. (Real Gemini answers were never seen in the cloud.)
+4. Flight mode: the film can still be made, with a note that the Director did not check it.
+5. Are the night shots at the tree bright enough on the phone?
+Checked in the cloud only: planning, pictures, mocked Gemini answers, one film without voices.

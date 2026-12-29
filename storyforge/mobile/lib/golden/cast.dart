@@ -79,6 +79,8 @@ Map<String, Object> lookToJson(CharLook l) => {
       'flower': l.flower,
       'earrings': l.earrings,
       'dimples': l.dimples,
+      if (l.noShadow) 'no_shadow': true,
+      if (l.stare) 'stare': true,
       if (l.creature != null) 'creature': l.creature!.toJson(),
     };
 
@@ -111,6 +113,8 @@ CharLook lookFromJson(Map j) {
     flower: j['flower'] == true,
     earrings: j['earrings'] == true,
     dimples: j['dimples'] == true,
+    noShadow: j['no_shadow'] == true,
+    stare: j['stare'] == true,
   );
 }
 

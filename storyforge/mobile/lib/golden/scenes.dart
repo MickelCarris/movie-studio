@@ -12,6 +12,7 @@ import 'places4.dart' show shopCounter, softShadow;
 import 'real.dart';
 import 'props.dart';
 import 'pyrandom.dart';
+import 'seen_in.dart';
 import 'scenes_more.dart';
 import 'scenes4.dart' show bentArm;
 import 'scenes6.dart' show scenes6Kinds, applyCamera;
@@ -202,11 +203,16 @@ void _photo(Cx c) {
   c.restore();
 }
 
+/// Places with a roof over them.
+const indoors = {'kitchen', 'kitchen_day', 'bedroom', 'bedroom_day', 'shop', 'murugan_room', 'malli_night', 'tree_world'};
+
 /// Paints frame [t] (seconds into the shot) of shot [s] on [cv] (1280x720).
 void paintScene(ui.Canvas cv, Planned s, double t, PlaceImages pl, [CastBook? cast]) {
   final place = (s.ex['place'] ?? s.ex['bg']) as String?;
   figureLight = place == null ? null : lightFor(place);
   figureShadow = !const {'cheer', 'faint_any', 'memory_bubble'}.contains(s.kind);
+  final gone = s.ex['noShadow'];
+  shadowGone = gone is! List ? const {} : {for (final n in gone) if (cast?.byName('$n') case final ch?) ch.look};
   airTime = s.t0 + t; // the clouds go on moving from shot to shot
   final cam = s.ex['cam'] as String?;
   cv.save();
@@ -214,7 +220,10 @@ void paintScene(ui.Canvas cv, Planned s, double t, PlaceImages pl, [CastBook? ca
   try {
     _paintScene(cv, s, t, pl, cast);
     // the weather of the scene goes on over every shot of it
-    if (s.ex['weather'] == 'rain') paintRain(cv, s.t0 + t, 1);
+    if (s.ex['weather'] == 'rain') {
+      // it rains outside, not in the kitchen: there only the light turns grey
+      indoors.contains(place) ? cv.drawRect(const ui.Rect.fromLTWH(-200, -200, 1680, 1120), ui.Paint()..color = const ui.Color(0x2A1A2A44)) : paintRain(cv, s.t0 + t, 1);
+    }
     if (s.ex['weather'] == 'dark') paintDark(cv, 0.8);
     if (s.ex['weather'] == 'fog') paintFog(cv, s.t0 + t, 1);
     // a moment with its own gloom is dark enough
@@ -223,6 +232,7 @@ void paintScene(ui.Canvas cv, Planned s, double t, PlaceImages pl, [CastBook? ca
   } finally {
     figureLight = null;
     figureShadow = true;
+    shadowGone = const {};
     cv.restore();
   }
 }
@@ -278,11 +288,13 @@ void _paintScene(ui.Canvas cv, Planned s, double t, PlaceImages pl, [CastBook? c
             ? ((lookEx[0] as num).toDouble(), (lookEx[1] as num).toDouble())
             : (sp == 'Malli' ? (0.35, 0) : (-0.35, 0));
         final lk = ch?.look ?? CharLook.preset(_who[sp] ?? 'malli');
+        final seenIn = ex['in'] as String?; // window | leaf | crack
+        if (seenIn != null) beginSeenIn(c, seenIn, t);
         person(c, lk.body, 640, 1185, 1110,
             charLook: lk,
             t: t,
             mouth: m,
-            blink: blinkAt(t, sp.length),
+            blink: s.flag('shut') ? 1 : blinkAt(t, sp.length),
             expr: expr,
             look: look,
             seedr: s.flag('seed') ? 3.4 : 0,
@@ -318,6 +330,7 @@ void _paintScene(ui.Canvas cv, Planned s, double t, PlaceImages pl, [CastBook? c
         }
         if (bg == 'kitchen' && s.flag('seed')) glow(c, 700, 640, 300, const C3(1, 0.8, 0.3), 0.25);
         cuExtras(c, s, t, lk);
+        if (seenIn != null) endSeenIn(c, seenIn, t);
         final to = cast?.byName('${ex['to'] ?? ''}');
         if (to != null && to.kind == 'person' && to.look.creature == null) {
           // whoever they are talking to: the back of a head and a shoulder, close and out of focus
