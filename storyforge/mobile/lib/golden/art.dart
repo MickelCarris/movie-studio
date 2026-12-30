@@ -6,7 +6,9 @@ import 'dart:ui' as ui;
 
 import 'creature.dart';
 import 'arms.dart';
+import 'birds.dart';
 import 'cx.dart';
+import 'faces.dart';
 import 'motion.dart';
 import 'wardrobe.dart';
 import 'real.dart' show SceneLight;
@@ -664,7 +666,7 @@ void _own(CharLook? k, void Function() draw) {
 C3 inAir(C3 k) {
   final l = figureLight;
   if (l == null || l.tint == 0) return k;
-  final t = l.tint * 0.62, a = l.ambient;
+  final t = l.tint * 0.46, a = l.ambient;
   return C3(k.r + (a.r - k.r) * t, k.g + (a.g - k.g) * t, k.b + (a.b - k.b) * t);
 }
 
@@ -754,7 +756,7 @@ void _shadeLayer(Cx c, double x, double y, double h, double flip, void Function(
     if (light.tint > 0) {
       c.cv.drawRect(r, ui.Paint()
         ..blendMode = ui.BlendMode.srcATop
-        ..color = col(light.ambient.r, light.ambient.g, light.ambient.b, light.tint * 0.62));
+        ..color = col(light.ambient.r, light.ambient.g, light.ambient.b, light.tint * 0.46));
     }
     final a = 0.1 + light.tint * 0.5, k = light.color;
     c.cv.drawRect(r, ui.Paint()
@@ -853,8 +855,8 @@ void _personRaw(Cx c, String who, double x, double y, double h,
   final shift = back || pose == 'kneel' ? 0.0 : _tanh(1.9 * _sin(t * 0.62 + lk.top.r * 9 + lk.hair.r * 5)) * 0.75 * u * mo.awake;
   final chestX = x + shift + mo.lag * 0.55 * u * up, headX = x + shift * 0.55 + mo.lag * u * up;
   final dip = pose == 'kneel' ? 0.0 : (mo.dip + crouch * 6) * u;
-  var hx = headX, hy = y - 77 * u + dip * 1.15;
-  final r = 14 * u * (body == 'bala' ? 1.06 : 1.0);
+  var hx = headX, hy = y - (c.painted ? headUp : 77) * u + dip * 1.15;
+  final r = c.painted ? headSize(body) * u : 14 * u * (body == 'bala' ? 1.06 : 1.0);
   markFocus(c, hx, hy, r);
   final breathe = _sin(t * 2.2) * 0.6 * u;
   final kneel = pose == 'kneel';
@@ -987,6 +989,7 @@ void _personRaw(Cx c, String who, double x, double y, double h,
   double tw = 10 * u;
   if (c.painted) {
     tw = (body == 'bala' ? 12 : body == 'murugan' ? 11 : 10) * u;
+    neck(c, lk, (hx + headX) / 2, hy, shy, r, u);
     frontDress(c, lk, mo, u, hx: hx, shy: shy, x: x, y: y, hips: x + shift * 0.8, liftL: liftL, liftR: liftR, back: back, kneel: kneel, knees: knees);
   } else if (body == 'malli') {
     final hem = shy + 31 * u + (!kneel ? 0 : -6 * u);
@@ -1167,16 +1170,22 @@ void _personRaw(Cx c, String who, double x, double y, double h,
     final ang = a[s] ?? (walk == 0 ? 0.15 : 0.15 + _sin(ph + (s == 1 ? pi : 0)) * 0.5);
     shoulderPos[s] = (x + flip * (sx - x), sy);
     if (ang.isNaN && hands?[s] == null) continue; // the caller draws this arm itself (hugs)
-    final told = hands?[s];
+    final told = lk.stick && s == 1 && stick ? null : hands?[s]; // that hand has the stick
     // hanging: a little in front of the body, the elbow never quite straight
     final raised = ang.abs() > 0.62;
     final to = told != null
         ? (sx + s * told.$1 * u, sy + told.$2 * u)
         : (sx + s * (_sin(ang) * (raised ? 21.2 : 20.4) + (raised ? 0 : 0.9)) * u, sy + _cos(ang) * (raised ? 21.2 : 21.8) * u);
     final (ex, ey) = drawArm(c, lk, s, (sx, sy), to, u,
-        chub: chub, pose: told?.$3 ?? (raised ? 'open' : 'rest'), wrist: told != null ? 0 : raised ? s * 0.12 * _sin(t * 2 + s) : s * 0.16, hint: raised || told != null ? null : (sx + s * 6 * u, sy + 13 * u));
+        chub: chub, pose: told?.$3 ?? (lk.stick && s == 1 && stick ? 'hold' : raised ? 'open' : 'rest'), wrist: told != null ? 0 : raised ? s * 0.12 * _sin(t * 2 + s) : s * 0.16, hint: raised || told != null ? null : (sx + s * 6 * u, sy + 13 * u));
     handPos[s] = (x + flip * (ex - x), ey);
     if (lk.stick && s == 1 && stick) {
+      if (c.painted) {
+        // a worn wooden stick with a rounded handle, in her fist
+        limb(c, [(ex - 0.6 * u, ey - 8 * u, 3.1 * u), (ex - 0.2 * u, ey - 6.5 * u, 2.4 * u), (ex + 0.8 * u, (ey + y) / 2, 2.0 * u), (ex + 2 * u, y, 1.7 * u)], const C3(0.42, 0.27, 0.15), u, edge: 0.4);
+        poseHand(c, ex, ey, 3.15 * u, s * 0.16, 'hold', lk.skin, lk.skinD, -1);
+        continue;
+      }
       c.setLineWidth(2.4 * u);
       rgb(c, const C3(0.45, 0.28, 0.12));
       c.moveTo(ex, ey - 6 * u);
@@ -1187,6 +1196,24 @@ void _personRaw(Cx c, String who, double x, double y, double h,
   if (seedr != 0) seed(c, hx + 3 * u, shy + 11 * u, seedr * u, t);
   // ---- head
   hx = headX;
+  if (c.painted && !back) {
+    // a living head: it is never quite still, nods with the words, and the eyes
+    // rest on one thing after another
+    final live = lk.stare ? 0.0 : mo.awake, me = lk.top.g * 11 + lk.hair.r * 7 + lk.skin.b * 5;
+    final beat = (t + me) / 1.7, k0 = beat.floor(), jump = math.min(1.0, (beat - k0) * 1.7 / 0.07);
+    double at(int k) => (_sin(k * 78.233 + me) * 43758.5453) % 1.0 - 0.5;
+    look = (look.$1 + live * 0.34 * (at(k0 - 1) + (at(k0) - at(k0 - 1)) * jump), look.$2 + live * 0.16 * (at(k0 + 90) + (at(k0 + 91) - at(k0 + 90)) * jump));
+    c.save();
+    c.translate(hx, hy + r * 1.05);
+    c.rotate(live * (0.02 * _sin(t * 0.63 + me) + 0.013 * _sin(t * 1.47 + me * 2) + 0.045 * mouth * _sin(t * 2.6 + me)) + mo.lag * 0.012 * up);
+    c.translate(-hx, -(hy + r * 1.05) + live * mouth * 0.5 * u);
+    headFront(c, lk, hx, hy, r, turn: faceTurn, mouth: mouth, blink: blink, expr: expr, t: t, look: look, swing: (mo.lag * -0.12 * up).clamp(-0.5, 0.5));
+    hairFront(c, lk, hx, hy, r, hs, faceTurn);
+    if (lk.glasses) glassesFront(c, lk, hx, hy, r, faceTurn);
+    c.restore();
+    c.restore();
+    return;
+  }
   c.setSource(shadeGrad(hx - r, hy - r, hx + r, hy + r, lk.skin, 0.82));
   ell(c, hx, hy, r * fw, r * 1.05 * fh);
   c.fillPreserve();
@@ -1250,7 +1277,7 @@ void _personRaw(Cx c, String who, double x, double y, double h,
       c.fill();
       hairSheet(c, curveOf(hx, hy, r, const [(-1.0, -0.22), (-0.5, 0.12), (0.5, 0.12), (1.0, -0.22)]), curveOf(hx, hy, r, const [(-0.97, 0.36), (-0.7, 1.14), (0.7, 1.14), (0.97, 0.36)]), lk.hair, r, parted: false, strands: 0.4);
     } else {
-      body == 'bala' && hs == 'spiky' ? spikesBack(c, hx, hy, r, lk.hair) : hairBack(c, hx, hy, r, lk.hair, body == 'grandma' ? 1 : body == 'malli' && hs != 'bob' ? 2 : 0);
+      body == 'bala' && hs == 'spiky' ? tousledBack(c, hx, hy, r, lk.hair) : hairBack(c, hx, hy, r, lk.hair, body == 'grandma' ? 1 : body == 'malli' && hs != 'bob' ? 2 : 0);
       if (body == 'grandma') bun(c, hx, hy + r * 0.3, r * 0.46, lk.hair);
       if (body == 'malli') {
         if (hs == 'buns') {
@@ -1522,6 +1549,17 @@ void crow(Cx c, double x, double y, double s, double t,
     {double mouth = 0, double flap = 0, double blink = 0, double look = 1, bool silver = true}) {
   final u = s / 100;
   markFocus(c, x, y, 30 * u);
+  if (paintedFigures) {
+    // in the light of the place, with its shadow when it stands
+    final was = figureShadow;
+    figureShadow = false;
+    if (flap == 0 && was && figureLight != null) {
+      _dab(c, x + 6 * u, y + 11 * u, 27 * u, 3 * u, const C3(0.05, 0.02, 0.05), 0.42, 2.4 * u);
+    }
+    _shadeLayer(c, x, y + 26 * u, s * 1.6, 1, () => naturalCrow(c, x, y, s, t, mouth: mouth, flap: flap, blink: blink, look: look, silver: silver));
+    figureShadow = was;
+    return;
+  }
   c.save();
   c.translate(x, y);
   c.scale(look, 1);
@@ -2032,6 +2070,25 @@ void _personSideRaw(Cx c, String who, double x, double y, double h,
   }
   if (seedr != 0) seed(c, tx + 11 * u, ty - 18 * u, seedr * u, t);
   armF(ph, true);
+  if (c.painted) {
+    final r = headSize(body) * u * 0.99, hx = tx + 2.4 * u + lean * 10 * u + mo.lag * mo.mirror * 0.35 * u, hy = ty - 42.2 * u;
+    markFocus(c, hx, hy, 14 * u);
+    final nw = body == 'murugan' ? 8.4 : body == 'bala' ? 7.4 : 6.6;
+    limb(c, [(hx - 1.6 * u, hy + r * 0.45, (nw + 1) * u), (hx - 1.2 * u, hy + r * 1.0, nw * u), (tx + 0.5 * u, ty - 27 * u, (nw + 0.4) * u), (tx + 0.8 * u, ty - 25.2 * u, (nw + 0.6) * u)], lk.skin, u, edge: 0.3);
+    _dab(c, hx + 1.4 * u, hy + r * 1.12, nw * 0.5 * u, r * 0.14, lk.skin * 0.2, 0.42, r * 0.07);
+    sideNeck(c, lk, tx + 0.8 * u, ty - 26 * u, u);
+    headSide(c, lk, hx, hy, r, mouth: mouth, blink: blink, expr: expr);
+    hairSide(c, lk, hx, hy, r);
+    if (body == 'malli' && const {'', 'braids', 'ponytail'}.contains(lk.hairStyle)) {
+      rgb(c, lk.accent2);
+      ell(c, hx - r * 0.94, hy + r * 0.3, r * 0.12, r * 0.1);
+      c.fill();
+    }
+    if (lk.earrings || body == 'malli' || body == 'grandma') earring(c, hx - r * 0.1, hy + r * 0.36, r * 0.86, lk.jewel, swing: (mo.lag * mo.mirror * -0.12).clamp(-0.5, 0.5));
+    if (lk.glasses) glassesSide(c, lk, hx, hy, r);
+    c.restore();
+    return;
+  }
   // head (profile)
   final hx = tx + 3 * u + lean * 10 * u + mo.lag * mo.mirror * 0.35 * u, hy = ty - 40 * u;
   markFocus(c, hx, hy, 14 * u);

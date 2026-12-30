@@ -661,7 +661,7 @@ bool paint4(ui.Canvas cv, Planned s, double t, PlaceImages pl, CastBook? cast) {
       final (mhx, mhy) = handPos[1] ?? (640.0, 540.0);
       final mx = bhx + (mhx - bhx) * take, my = bhy + (mhy - bhy) * take;
       murukku(c, mx, my - 6, 11, hold ? t * 1.5 : 0); // turned over in her fingers
-      if (s.flag('gold')) goldEyes(c, 690, 660 - 77 * 2.2, 14 * 2.2, _e((t - 0.5) / 0.6));
+      if (s.flag('gold')) goldEyes(c, 690, 660 - 78 * 2.2, 11.8 * 2.2, _e((t - 0.5) / 0.6));
       return true;
     case 'no_shadow':
       // Low view of the floor under the lamp: Bala casts a long shadow, Malli casts none.

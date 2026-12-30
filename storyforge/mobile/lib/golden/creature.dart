@@ -8,6 +8,8 @@ import 'dart:ui' as ui;
 
 import 'art.dart';
 import 'cx.dart';
+import 'nature.dart' show fbm, noise;
+import 'wardrobe.dart' show limb, lit, sheet;
 
 const creaturePlans = {'biped', 'bird', 'quad', 'blob', 'snake', 'fish'};
 const creatureHeads = {'round', 'egg', 'wide'};
@@ -128,7 +130,44 @@ C3 _dark(C3 k, [double m = 0.6]) => k * m;
 /// The outline: dark ink, but lighter than the body on near-black creatures.
 C3 _line(C3 k) => k.r + k.g + k.b < 0.55 ? const C3(0.02, 0.02, 0.04) : ink;
 
+/// What the creature being drawn is covered with: 'fur', 'feathers', or '' (smooth).
+String _coat = '';
+
+/// Light on a coat: strands or small feathers, lighter and darker, lying one way.
+C3 _coated(Cx c, C3 k, double f, double v, double nx, double ny, double size) {
+  if (_coat == '') return lit(c, k, nx, ny, shine: 0.22, dark: 0.4);
+  if (_coat == 'feathers') {
+    final n = (size / 3.2).clamp(5.0, 14.0), row = v * n, i = row.floor(), q = row - i, a = f * n * 0.9 + (i.isOdd ? 0.5 : 0.0), g = (a - a.floor()) * 2 - 1, d = q + 0.4 * g * g;
+    final rim = math.exp(-math.pow((d - 0.92) / 0.13, 2)), dark = math.exp(-math.pow((d - 1.12) / 0.1, 2));
+    return lit(c, k, nx, ny, shine: 0.12, dark: 0.36) * (0.9 + 0.17 * rim - 0.2 * dark);
+  }
+  final strand = noise(f * size * 1.9 + 3 * v, v * size * 0.32), tuft = fbm(f * size * 0.34, v * size * 0.12 + 7, 3);
+  return lit(c, k, nx + (strand - 0.5) * 0.34, ny + (tuft - 0.5) * 0.4, dark: 0.34) * (0.8 + 0.24 * strand + 0.16 * tuft);
+}
+
 void _ball(Cx c, double x, double y, double rx, double ry, C3 k, {double lw = 0.9}) {
+  if (paintedFigures && lw > 0) {
+    // a rounded, covered shape instead of a shiny ball
+    sheet(c, (f, v) {
+      final a = (v * 2 - 1).clamp(-1.0, 1.0), w = math.sqrt(math.max(0, 1 - a * a));
+      return (x + (f * 2 - 1) * w * rx, y + a * ry);
+    }, (f, v) {
+      final a = v * 2 - 1, b = (f * 2 - 1) * math.sqrt(math.max(0, 1 - a * a));
+      return _coated(c, k, (b + 1) / 2, v, b * 0.92, a * 0.85, math.max(rx, ry) * 2);
+    }, cols: 40, rows: 40, edge: 0.6, line: _line(k));
+    return;
+  }
+  if (paintedFigures) {
+    // a lighter patch melts into the coat
+    c.setSource(RadialGradient(x, y, math.max(rx, ry) * 0.2, x, y, math.max(rx, ry) * 1.02)
+      ..stopRgba(0, k.r, k.g, k.b, 0.9)
+      ..stopRgba(0.6, k.r, k.g, k.b, 0.7)
+      ..stopRgba(1, k.r, k.g, k.b, 0));
+    c.newPath();
+    ell(c, x, y, rx, ry);
+    c.fill();
+    return;
+  }
   final r = math.max(rx, ry);
   c.setSource(RadialGradient(x - rx * 0.35, y - ry * 0.45, r * 0.08, x, y, r * 1.1)
     ..stopRgb(0, _light(k).r, _light(k).g, _light(k).b)
@@ -147,6 +186,12 @@ void _ball(Cx c, double x, double y, double rx, double ry, C3 k, {double lw = 0.
 }
 
 void _limb(Cx c, double x0, double y0, double x1, double y1, double w0, double w1, C3 k) {
+  if (paintedFigures) {
+    final l = math.sqrt(math.pow(x1 - x0, 2) + math.pow(y1 - y0, 2));
+    final ux = (x1 - x0) / math.max(0.01, l), uy = (y1 - y0) / math.max(0.01, l);
+    limb(c, [(x0 - ux * w0 * 0.48, y0 - uy * w0 * 0.48, w0 * 0.12), (x0 - ux * w0 * 0.3, y0 - uy * w0 * 0.3, w0 * 0.78), (x0, y0, w0), ((x0 + x1) / 2, (y0 + y1) / 2, (w0 + w1) / 2), (x1, y1, w1), (x1 + ux * w1 * 0.4, y1 + uy * w1 * 0.4, w1 * 0.4)], k, 1, edge: 0.6, cols: 12, rows: 16, tint: (f, v, nx, ny) => _coated(c, k, f, v, nx, ny, math.max(l, w0)));
+    return;
+  }
   taper(c, x0, y0, x1, y1, w0 + 1.5, w1 + 1.5, _line(k), out: 0);
   taper(c, x0, y0, x1, y1, w0, w1, k, out: 0);
 }
@@ -180,6 +225,7 @@ void drawCreature(Cx c, CreatureLook k, double x, double y, double h,
     bool run = false,
     double flap = 0,
     bool bust = false}) {
+  _coat = k.plan == 'quad' ? 'fur' : k.plan == 'bird' ? 'feathers' : '';
   final (hx, hy, hr) = _headOf(k);
   var s = h * k.size / 100, ox = x, oy = y;
   final close = bust || h >= 500;
@@ -426,6 +472,21 @@ void _quad(Cx c, CreatureLook k, double t, double up, double? phase, bool run) {
   void leg(double x, double off, C3 col) {
     final sw = phase == null ? 0.0 : math.sin(ph + off) * (run ? 13 : 8);
     final lift = phase == null ? 0.0 : math.max(0.0, math.cos(ph + off)) * (run ? 7 : 4);
+    if (paintedFigures) {
+      // shoulder or thigh, a joint that bends, a thin shank and a paw
+      final hind = x < 0, kx = x + sw * 0.45 + (hind ? 3.4 + lift * 0.6 : 0.8 + lift), ky = -15.5 - up * 0.5 - lift * 0.5, hx = x + sw * 0.9 + (hind ? -2.6 : 0), hy = -8.5 - lift * 0.9;
+      C3 coat(double f, double v, double nx, double ny) => _coated(c, col, f, v, nx, ny, 26);
+      limb(c, [(x + (hind ? -1 : 1), -39 - up, 2), (x + (hind ? -0.5 : 1), -35.5 - up, hind ? 10.5 : 8), (x + (hind ? 1.5 : 1), -25 - up, hind ? 14 : 9.5), (kx, ky, 7.4), (hx, hy, 4.6), (x + sw, -3.4 - lift, 4.6)], col, 1, edge: 0.5, cols: 12, rows: 22, tint: coat);
+      _ball(c, x + sw + 1.6, -2.4 - lift, 4.6, 2.7, col, lw: 0.8);
+      c.setLineWidth(0.45);
+      rgb(c, _dark(col, 0.4), 0.8);
+      for (final q in const [2.4, 4.4]) {
+        c.moveTo(x + sw + q, -2.9 - lift);
+        c.lineTo(x + sw + q + 0.4, -0.9 - lift);
+        c.stroke();
+      }
+      return;
+    }
     _limb(c, x, -26 - up, x + sw, -3.5 - lift, 8.5, 5.5, col);
     _ball(c, x + sw + 1.5, -2.6 - lift, 5.2, 3, col, lw: 0.8);
   }
@@ -433,12 +494,21 @@ void _quad(Cx c, CreatureLook k, double t, double up, double? phase, bool run) {
   final far = _dark(k.body, 0.74);
   leg(-18, pi, far);
   leg(18, 0, far);
-  _ball(c, -3, -34 - up, 31, 15.5, k.body);
-  _ball(c, -2, -27 - up, 23, 7.5, k.belly, lw: 0);
-  _pattern(c, k, -3, -34 - up, 31, 15.5);
-  leg(-23, 0, k.body);
-  leg(14, pi, k.body);
-  _limb(c, 16, -40 - up, 23, -52 - up, 15, 12, k.body);
+  if (paintedFigures) {
+    // back and belly: a deep chest, a drawn-in waist, strong haunches, and the neck
+    limb(c, [(-35.5, -35.5 - up, 3), (-33.5, -36 - up, 13), (-26, -36.5 - up, 25), (-12, -36 - up, 24), (4, -34.5 - up, 27), (15, -36.5 - up, 27), (21, -44 - up, 20), (24, -53 - up, 15)], k.body, 1,
+        edge: 0.6, cols: 34, rows: 60, tint: (f, v, nx, ny) => _coated(c, _mix(k.body, k.belly, ((ny - 0.25) / 0.5).clamp(0.0, 1.0) * 0.8 * (v < 0.8 ? 1 : 0.4)), f, v, nx, ny, 60));
+    _pattern(c, k, -5, -35 - up, 27, 11.5);
+    leg(-23, 0, k.body);
+    leg(14, pi, k.body);
+  } else {
+    _ball(c, -3, -34 - up, 31, 15.5, k.body);
+    _ball(c, -2, -27 - up, 23, 7.5, k.belly, lw: 0);
+    _pattern(c, k, -3, -34 - up, 31, 15.5);
+    leg(-23, 0, k.body);
+    leg(14, pi, k.body);
+    _limb(c, 16, -40 - up, 23, -52 - up, 15, 12, k.body);
+  }
   _scarf(c, k, 20, -46 - up, 10, t);
 }
 
@@ -691,6 +761,18 @@ void _oneEye(Cx c, CreatureLook k, CreatureEye e, double x, double y, double r, 
       ..stopRgb(1, e.color.r, e.color.g, e.color.b));
     ell(c, x, y, r, r);
     c.fill();
+  } else if (paintedFigures && e.kind != 'star' && e.kind != 'spiral' && const {'quad', 'bird', 'snake', 'fish'}.contains(k.plan)) {
+    // an animal's eye: nearly all iris, dark rims, a deep pupil and a wet shine
+    final q = r * 0.86, cv = c.cv, o = ui.Offset(x, y), pu = ui.Offset(x + look.$1 * q * 0.22, y + look.$2 * q * 0.2);
+    cv.save();
+    cv.transform(c.ctm.m4());
+    cv.drawOval(ui.Rect.fromCenter(center: o, width: q * 2.35, height: q * 2.2), ui.Paint()..color = const ui.Color(0xFF120C0A));
+    final a = _light(e.color, 0.35), b = _dark(e.color, 0.45);
+    cv.drawCircle(o, q, ui.Paint()..shader = ui.Gradient.radial(o.translate(0, q * 0.35), q * 1.25, [col(a.r, a.g, a.b), col(e.color.r, e.color.g, e.color.b), col(b.r, b.g, b.b)], const [0, 0.55, 1]));
+    cv.drawOval(ui.Rect.fromCenter(center: pu, width: e.kind == 'cat' ? q * 0.42 : q * 1.0, height: e.kind == 'cat' ? q * 1.6 : q * 1.0), ui.Paint()..color = const ui.Color(0xFF060404));
+    cv.drawOval(ui.Rect.fromCenter(center: o.translate(-q * 0.32, -q * 0.38), width: q * 0.46, height: q * 0.4), ui.Paint()..color = const ui.Color(0xF2FFFFFF));
+    cv.drawOval(ui.Rect.fromCenter(center: o.translate(q * 0.3, q * 0.42), width: q * 0.3, height: q * 0.16), ui.Paint()..color = const ui.Color(0x66FFFFFF));
+    cv.restore();
   } else {
     c.setSource(RadialGradient(x - r * 0.2, y - r * 0.2, r * 0.2, x, y, r * 1.05)
       ..stopRgb(0, 1, 1, 0.98)

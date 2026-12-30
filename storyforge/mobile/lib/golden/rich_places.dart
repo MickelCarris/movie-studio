@@ -8,6 +8,7 @@ import 'dart:ui' as ui;
 
 import 'art.dart' show leaf;
 import 'cx.dart';
+import 'nature.dart';
 import 'places4.dart' show brassLamp, paintChart;
 import 'pyrandom.dart';
 
@@ -36,10 +37,10 @@ class _Hour {
   C3 far(C3 k, double d) => _mix(k, sky[2], (haze * d).clamp(0.0, 0.95));
 }
 
-const _morning = _Hour([C3(0.36, 0.58, 0.82), C3(0.68, 0.8, 0.88), C3(0.99, 0.88, 0.7)], C3(1.1, 1.02, 0.88), C3(0.56, 0.56, 0.68), 300, 250, 0.75);
-const _dusk = _Hour([C3(0.13, 0.12, 0.33), C3(0.5, 0.27, 0.45), C3(0.97, 0.55, 0.32)], C3(0.95, 0.62, 0.5), C3(0.3, 0.24, 0.42), 760, 470, 0.6,
+const _morning = _Hour([C3(0.33, 0.52, 0.74), C3(0.62, 0.75, 0.84), C3(0.95, 0.89, 0.78)], C3(1.1, 1.02, 0.88), C3(0.56, 0.56, 0.68), 300, 250, 0.75);
+const _dusk = _Hour([C3(0.14, 0.16, 0.31), C3(0.44, 0.32, 0.42), C3(0.95, 0.6, 0.38)], C3(0.95, 0.62, 0.5), C3(0.3, 0.24, 0.42), 760, 470, 0.6,
     lamps: true, stars: true);
-const _lane = _Hour([C3(0.2, 0.17, 0.42), C3(0.55, 0.32, 0.47), C3(0.95, 0.58, 0.4)], C3(1.0, 0.72, 0.56), C3(0.4, 0.32, 0.47), 1000, 430, 0.5, lamps: true);
+const _lane = _Hour([C3(0.2, 0.22, 0.38), C3(0.5, 0.38, 0.45), C3(0.95, 0.66, 0.46)], C3(1.0, 0.72, 0.56), C3(0.4, 0.32, 0.47), 1000, 430, 0.5, lamps: true);
 const _night = _Hour([C3(0.02, 0.04, 0.13), C3(0.06, 0.11, 0.27), C3(0.15, 0.22, 0.38)], C3(0.42, 0.52, 0.78), C3(0.13, 0.16, 0.32), 980, 140, 0.6,
     lamps: true, stars: true);
 const _wood = _Hour([C3(0.42, 0.5, 0.45), C3(0.9, 0.75, 0.42), C3(1, 0.86, 0.5)], C3(1.15, 0.98, 0.62), C3(0.38, 0.42, 0.4), 880, 430, 0.8);
@@ -109,6 +110,17 @@ void paintAir(ui.Canvas cv, String name, double t, double z, double cx, double c
               ..quadraticBezierTo(x - s * 0.4, y - s * 0.5 * f - s * 0.25, x, y)
               ..quadraticBezierTo(x + s * 0.4, y - s * 0.5 * f - s * 0.25, x + s, y - s * f),
             _pen(name == 'square' ? const C3(0.22, 0.24, 0.32) : const C3(0.12, 0.08, 0.16), 1.6, 0.75));
+      }
+      // the grass nearest to us moves in the wind
+      for (var i = 0; i < 26; i++) {
+        final x = rnd(i, 21) * 1320 - 20, y = 712 + 16 * rnd(i, 22), s = 15 + 17 * rnd(i, 23);
+        for (var k = 0; k < 9; k++) {
+          final a = (rnd(i * 9 + k, 24) - 0.5) * 1.5, l = s * (0.6 + 0.8 * rnd(i * 9 + k, 25)), wind = (math.sin(t * 1.5 + x * 0.012) + 0.5 * math.sin(t * 3.7 + k + x * 0.03)) * l * 0.1, bx = x + a * s * 0.4;
+          final tip = ui.Offset(bx + a * l * 0.7 + wind, y - l), mid = ui.Offset(bx + a * l * 0.15 + wind * 0.3, y - l * 0.6);
+          final g = _mix(const C3(0.27, 0.35, 0.13), const C3(0.56, 0.56, 0.27), rnd(i * 9 + k, 26));
+          cv.drawPath(ui.Path()..moveTo(bx - 1.1, y)..quadraticBezierTo(mid.dx - 0.9, mid.dy, tip.dx, tip.dy)..quadraticBezierTo(mid.dx + 0.9, mid.dy, bx + 1.1, y)..close(),
+              _fill((name == 'square' ? _morning : _dusk).lit(g, 0.35 + 0.6 * rnd(k, i))));
+        }
       }
       if (name == 'square') {
         for (var i = 0; i < 26; i++) {
@@ -234,46 +246,69 @@ void _sky(ui.Canvas cv, _Hour h, PyRandom r) {
   } else if (!h.stars) {
     cv.drawCircle(ui.Offset(h.sx, h.sy), 30, _fill(const C3(1, 0.98, 0.86), 0.95, 6));
   }
-  // clouds: heaps of soft puffs, bright towards the light and dark below
-  for (var i = 0; i < 9; i++) {
-    final x = r.uniform(-60, 1300), y = r.uniform(50, 330), w = r.uniform(70, 190) * (0.55 + y / 420);
-    final a = moon ? 0.16 : 0.5;
-    for (var k = 0; k < 16; k++) {
-      final u = r.uniform(-1, 1), px = x + u * w, q = w * r.uniform(0.1, 0.24) * (1.15 - u.abs() * 0.7);
-      final py = y - r.uniform(0, 0.16) * w * (1 - u * u);
-      cv.drawOval(ui.Rect.fromCenter(center: ui.Offset(px, py + q * 0.5), width: q * 3, height: q * 1.1),
-          _fill(_mix(h.sky[1], h.shade, 0.3), a * 0.32, q * 0.4));
-      cv.drawOval(ui.Rect.fromCenter(center: ui.Offset(px, py), width: q * 2.5, height: q),
-          _fill(_mix(h.sky[2], const C3(1, 0.98, 0.95), moon ? 0.1 : 0.45), a * 0.5, q * 0.34));
-    }
+  // clouds grow from noise: thin veils and heaps, thinner and flatter far away,
+  // with the light on the side of the sun and a grey belly
+  final lx = (h.sx - 640) / 640, dark = moon ? 0.35 : h.stars ? 0.7 : 1.0;
+  double heap(double x, double y) {
+    final far = 0.35 + (y / 520).clamp(0.0, 1.0) * 1.5, u = (x - 640) * far / 330 + 3.7, v = y * far / 92;
+    return fbm(u, v, 6) - 0.1 * fbm(u * 0.4 + 5, v * 0.4, 3);
   }
+
+  field(cv, _r(0, 0, 1280, 500), 4, (x, y) {
+    final d = heap(x, y), cover = smooth(0.47, 0.68, d) * smooth(500, 330, y) * smooth(-40, 60, y);
+    if (cover <= 0.004) return (const C3(1, 1, 1), 0);
+    final toSun = heap(x + 16 * lx, y - 13), edge = ((d - toSun) * 5 + 0.62).clamp(0.0, 1.0);
+    final white = _mix(h.sky[2], const C3(1, 0.985, 0.96), moon ? 0.05 : 0.62), belly = _mix(h.sky[0], h.sky[1], 0.75) * (moon ? 1.3 : 0.95);
+    return (_mix(belly, white, edge) * (moon ? 0.9 : 1), cover * (0.35 + 0.6 * smooth(0.5, 0.75, d)) * dark);
+  });
 }
 
 void _hills(ui.Canvas cv, _Hour h, PyRandom r) {
   if (!_on(1)) return;
-  for (final (y, amp, d, s) in const [(452.0, 46.0, 1.2, 1.7), (484.0, 30.0, 0.95, 4.2), (512.0, 16.0, 0.7, 9.1)]) {
+  for (final (y, amp, d, s) in const [(446.0, 74.0, 1.12, 1.7), (478.0, 46.0, 0.86, 4.2), (506.0, 26.0, 0.6, 9.1)]) {
+    double ridge(double x) => y - amp * (1.5 * fbm(x / 300 + s * 3, s, 5) - 0.42) - 2.5 * noise(x / 5, s) - 2 * noise(x / 2.2, s + 3);
     final p = ui.Path()..moveTo(0, 720);
-    for (var x = 0; x <= 1280; x += 10) {
-      p.lineTo(x.toDouble(), y - amp * (0.6 * math.sin(x * 0.0052 + s) + 0.3 * math.sin(x * 0.013 + s * 2) + 0.1 * math.sin(x * 0.05 + s)));
+    for (var x = 0.0; x <= 1280; x += 2) {
+      p.lineTo(x, ridge(x));
     }
     p.lineTo(1280, 720);
-    cv.drawPath(p..close(), _fill(h.far(h.lit(const C3(0.25, 0.4, 0.3), 0.5), d)));
+    cv.save();
+    cv.clipPath(p..close());
+    // slopes in light and shade, covered with trees, sinking into the haze
+    field(cv, _r(0, y - amp * 1.3, 1280, 540 - y + amp * 1.3), 3, (x, yy) {
+      final slope = (ridge(x + 9) - ridge(x - 9)) / 18 * (h.sx < x ? -1 : 1), wood = fbm(x / 7, yy / 5 + s, 4), glade = smooth(0.5, 0.66, fbm(x / 60, yy / 26 + s, 3));
+      final k = _mix(const C3(0.16, 0.27, 0.15), const C3(0.36, 0.42, 0.22), glade) * (0.55 + 0.9 * wood);
+      final low = ((yy - ridge(x)) / (amp * 1.5)).clamp(0.0, 1.0);
+      return (h.far(h.lit(k, (0.45 + slope * 0.8 + 0.3 * (wood - 0.5)).clamp(0.05, 1.0)), d + 0.24 * low), 1);
+    });
+    cv.restore();
   }
-  // paddy fields, thinner the further they are
-  for (var i = 0; i < 9; i++) {
-    final y = 518 + i * i * 0.55 + i * 1.6;
-    cv.drawRect(_r(0, y, 1280, 14), _fill(h.far(h.lit(i.isEven ? const C3(0.45, 0.62, 0.25) : const C3(0.62, 0.68, 0.3), 0.75), 0.6 - i * 0.05)));
-    for (var k = 0; k < 60; k++) {
-      final x = r.uniform(0, 1280);
-      cv.drawLine(ui.Offset(x, y + 6), ui.Offset(x + r.uniform(-1, 1), y - r.uniform(1, 4)),
-          _pen(h.far(h.lit(const C3(0.3, 0.45, 0.16), 0.7), 0.45), 0.9, 0.6));
+  // paddy fields and dry plots, flat to the horizon
+  field(cv, _r(0, 516, 1280, 50), 2.5, (x, y) {
+    final q = 1 / (y - 511), u = (x - 640) * q * 0.6, plot = noise(u * 1.1 + 40, q * 11), fine = fbm(u * 22, y * 0.8, 3);
+    final k = plot > 0.52 ? _mix(const C3(0.4, 0.5, 0.2), const C3(0.52, 0.58, 0.26), fine) : _mix(const C3(0.6, 0.55, 0.32), const C3(0.44, 0.42, 0.22), fine);
+    return (h.far(h.lit(k, 0.55 + 0.5 * fine), math.max(0.2, 0.62 - (y - 516) * 0.01)), 1);
+  });
+  // groves of far trees with their own light, and thin palms over them
+  final grove = ui.Path();
+  for (var i = 0; i < 120; i++) {
+    final x = r.uniform(-20, 1300), g = fbm(x / 150 + 9, 2, 3), q = (3 + 24 * smooth(0.36, 0.7, g)) * r.uniform(0.6, 1.15);
+    grove.addOval(ui.Rect.fromCenter(center: ui.Offset(x, 523 - q * 0.55), width: q * r.uniform(1.3, 2.1), height: q * 1.4));
+  }
+  cv.save();
+  cv.clipPath(grove);
+  field(cv, _r(0, 478, 1280, 50), 2, (x, y) {
+    final leaf = fbm(x / 5, y / 4.2, 4), up = ((523 - y) / 34).clamp(0.0, 1.0);
+    return (h.far(h.lit(_mix(const C3(0.14, 0.24, 0.11), const C3(0.34, 0.45, 0.2), leaf), (0.1 + 0.75 * up + 0.7 * (leaf - 0.5)).clamp(0.0, 1.0)), 0.55), 1);
+  });
+  cv.restore();
+  for (var i = 0; i < 16; i++) {
+    final x = r.uniform(0, 1280), q = r.uniform(26, 44), k = h.far(h.lit(const C3(0.2, 0.28, 0.14), 0.35), 0.62), top = ui.Offset(x + r.uniform(-6, 6), 522 - q);
+    cv.drawPath(ui.Path()..moveTo(x, 523)..quadraticBezierTo(x + 2, 522 - q * 0.6, top.dx, top.dy), _pen(k, 1.3));
+    for (var j = 0; j < 9; j++) {
+      final a = -0.5 + j * 0.52, l = q * 0.28;
+      cv.drawPath(ui.Path()..moveTo(top.dx, top.dy)..quadraticBezierTo(top.dx + math.cos(a) * l * 0.6, top.dy - math.sin(a) * l * 0.6 - 2, top.dx + math.cos(a) * l, top.dy - math.sin(a) * l * 0.5 + 3.5), _pen(k, 1.2));
     }
-  }
-  // a line of far trees, and the temple tower
-  for (var i = 0; i < 74; i++) {
-    final x = r.uniform(-20, 1300), q = r.uniform(8, 24);
-    cv.drawOval(ui.Rect.fromCenter(center: ui.Offset(x, 522 - q * 0.4), width: q * 2.3, height: q * 1.5),
-        _fill(h.far(h.lit(const C3(0.2, 0.34, 0.17), r.uniform(0.1, 0.8)), 0.62), 0.95, 1.4));
   }
   final t = h.far(h.lit(const C3(0.72, 0.56, 0.42), 0.55), 0.72);
   for (var i = 0; i < 7; i++) {
@@ -292,43 +327,57 @@ void _hills(ui.Canvas cv, _Hour h, PyRandom r) {
 
 /// Fallen dust, pebbles and light: ground that is not one flat colour.
 void _ground(ui.Canvas cv, _Hour h, PyRandom r, double top, C3 k, {bool grass = true}) {
-  final box = _r(0, top, 1280, 720 - top);
-  cv.drawRect(box, _down(box, [h.far(h.lit(k, 0.85), 0.25), h.lit(k, 0.75), h.lit(k * 0.72, 0.5)], [0, 0.35, 1]));
   double depth(double y) => (y - top) / (720 - top);
-  for (var i = 0; i < 260; i++) {
-    final y = top + (720 - top) * math.pow(r.random(), 0.8), q = 4 + 34 * depth(y.toDouble());
-    cv.drawOval(ui.Rect.fromCenter(center: ui.Offset(r.uniform(-20, 1300), y.toDouble()), width: q * r.uniform(2, 6), height: q * 0.34),
-        _fill(h.lit(i.isEven ? k * 1.16 : k * 0.78, i.isEven ? 1 : 0.4), 0.13, q * 0.12 + 0.6));
+  // bare soil: trodden pale in the middle, damp and mossy patches, grain that
+  // gets finer towards the horizon, two worn cart tracks
+  double track(double y, double off) {
+    final t = depth(y);
+    return 520 + off * (0.35 + 1.3 * t) - 370 * math.pow(t, 1.25) + 26 * math.sin(t * 5);
   }
-  // two cart tracks curving through
-  for (final off in const [0.0, 74.0]) {
-    final p = ui.Path()..moveTo(520 + off * 0.35, top);
-    p.cubicTo(500 + off * 0.5, top + 60, 330 + off, top + 90, 150 + off * 1.7, 724);
-    cv.drawPath(p, _pen(h.lit(k * 0.7, 0.4), 9, 0.26, 3));
-    cv.drawPath(p.shift(const ui.Offset(3, -2)), _pen(h.lit(k * 1.25, 1), 3, 0.25, 1.5));
-  }
-  for (var i = 0; i < 900; i++) {
-    final y = top + (720 - top) * r.random(), q = 0.5 + 2.2 * depth(y) * r.random(), x = r.uniform(0, 1280);
-    cv.drawOval(ui.Rect.fromCenter(center: ui.Offset(x, y), width: q * 2.4, height: q * 1.3), _fill(h.lit(k * r.uniform(0.5, 1.3), r.uniform(0.3, 1)), 0.7));
-    if (q > 1.9) {
-      cv.drawOval(ui.Rect.fromCenter(center: ui.Offset(x + q, y + q * 0.7), width: q * 3, height: q * 0.8), _fill(h.lit(k * 0.45, 0), 0.3, 0.6));
+
+  field(cv, _r(0, top, 1280, 720 - top), 2.6, (x, y) {
+    final z = 46 / (y - top + 22), u = (x - 640) * z / 60, v = z * 9;
+    final big = fbm(u * 0.9 + 11, v * 0.9, 4), mid = fbm(u * 5, v * 5 + 3, 4), fine = noise(u * 46, v * 46) * 0.6 + noise(u * 110, v * 110) * 0.4;
+    var q = _mix(k * 0.8, k * 1.12, big);
+    q = _mix(q, k * 0.62, smooth(0.55, 0.78, fbm(u * 1.7 + 31, v * 1.7, 4)) * 0.6);
+    var light = 0.62 + 0.42 * (mid - 0.5) + 0.34 * (fine - 0.5) - 0.12 * depth(y);
+    if (grass) {
+      // thin grass where nobody walks
+      final green = smooth(0.52, 0.72, fbm(u * 2.4 + 71, v * 2.4, 4) + 0.2 * smooth(330, 560, (x - 640).abs()) - 0.05);
+      q = _mix(q, _mix(const C3(0.42, 0.46, 0.2), const C3(0.3, 0.37, 0.15), fine), green * 0.62);
     }
+    for (final off in const [0.0, 74.0]) {
+      final w = 4 + 13 * depth(y), d = (x - track(y, off)) / w;
+      if (d.abs() < 2.4) light -= 0.26 * math.exp(-d * d) - 0.16 * math.exp(-(d - 1.5) * (d - 1.5) * 2);
+    }
+    return (h.far(h.lit(q, light.clamp(0.0, 1.0)), 0.3 * (1 - depth(y))), 1);
+  });
+  for (var i = 0; i < 520; i++) {
+    final y = top + (720 - top) * math.pow(r.random(), 0.7).toDouble(), q = (0.5 + 2.6 * depth(y)) * math.pow(r.random(), 2.2) + 0.4, x = r.uniform(0, 1280);
+    cv.drawOval(ui.Rect.fromCenter(center: ui.Offset(x + q, y + q * 0.6), width: q * 3, height: q * 0.9), _fill(h.lit(k * 0.4, 0), 0.32, 0.5));
+    cv.drawOval(ui.Rect.fromCenter(center: ui.Offset(x, y), width: q * 2.4, height: q * 1.4), _fill(h.lit(_mix(k, const C3(0.62, 0.58, 0.54), r.random()) * r.uniform(0.7, 1.2), 0.9), 0.85));
   }
   if (grass) {
-    for (var i = 0; i < 46; i++) {
-      final x = r.random() < 0.5 ? r.uniform(-10, 330) : r.uniform(950, 1290), y = r.uniform(top + 8, 716);
-      _tuft(cv, h, r, x, y, 6 + 20 * depth(y));
+    for (var i = 0; i < 210; i++) {
+      final y = top + 6 + (712 - top) * r.random(), wide = 640 - 330 * math.pow(r.random(), 1.6), x = r.random() < 0.5 ? 640 - wide : 640 + wide;
+      if (fbm(x / 90, y / 40, 3) < 0.47) continue;
+      _tuft(cv, h, r, x.toDouble(), y, (3 + 13 * depth(y)) * r.uniform(0.5, 1.15));
     }
   }
 }
 
 void _tuft(ui.Canvas cv, _Hour h, PyRandom r, double x, double y, double s) {
   cv.drawOval(ui.Rect.fromCenter(center: ui.Offset(x + s * 0.2, y + 1), width: s * 2, height: s * 0.4), _fill(h.lit(const C3(0.2, 0.15, 0.1), 0), 0.3, 2));
-  for (var i = 0; i < 13; i++) {
-    final a = r.uniform(-1.1, 1.1), l = s * r.uniform(0.6, 1.2);
-    final p = ui.Path()..moveTo(x + a * s * 0.25, y);
-    p.quadraticBezierTo(x + a * s * 0.4, y - l * 0.7, x + a * l * 0.9, y - l * (1 - a.abs() * 0.35));
-    cv.drawPath(p, _pen(h.lit(i % 3 == 0 ? const C3(0.62, 0.66, 0.26) : const C3(0.3, 0.46, 0.16), r.uniform(0.3, 1)), math.max(0.8, s * 0.075)));
+  for (var i = 0; i < 22; i++) {
+    final a = r.uniform(-1.0, 1.0), l = s * r.uniform(0.45, 1.3), bx = x + a * s * 0.45 + r.uniform(-1, 1), w = math.max(0.35, s * 0.03);
+    final tip = ui.Offset(bx + a * l * 0.75, y - l * (1 - a.abs() * 0.4)), mid = ui.Offset(bx + a * s * 0.12, y - l * 0.62);
+    final p = ui.Path()
+      ..moveTo(bx - w, y)
+      ..quadraticBezierTo(mid.dx - w, mid.dy, tip.dx, tip.dy)
+      ..quadraticBezierTo(mid.dx + w, mid.dy, bx + w, y)
+      ..close();
+    final k = r.random() < 0.3 ? const C3(0.62, 0.58, 0.32) : _mix(const C3(0.25, 0.35, 0.12), const C3(0.44, 0.52, 0.2), r.random());
+    cv.drawPath(p, _fill(h.lit(k, r.uniform(0.25, 1)), 0.95));
   }
 }
 
@@ -346,19 +395,24 @@ void _coconut(ui.Canvas cv, _Hour h, PyRandom r, double x, double y, double tall
     cv.drawRect(box, ui.Paint()..shader = ui.Gradient.linear(box.centerLeft, box.centerRight, [_c(a), _c(_mix(a, b, 0.6)), _c(b)], [0, 0.5, 1]));
     if (i % 2 == 0) cv.drawLine(ui.Offset(o.dx - w, o.dy), ui.Offset(o.dx + w, o.dy + 1.5), _pen(b * 0.6, 1.1, 0.6));
   }
-  void frond(double a, double len, double f) {
-    final cs = math.cos(a), sn = math.sin(a);
-    ui.Offset rib(double t) => ui.Offset(tx + cs * len * t, ty - sn * len * t * (1 - t * 0.45) + len * 0.5 * t * t * (0.25 + cs.abs()));
-    final green = h.far(h.lit(const C3(0.32, 0.5, 0.17), f), d), dry = h.far(h.lit(const C3(0.6, 0.62, 0.24), f), d);
-    for (var i = 3; i < 46; i++) {
-      final t = i / 46, o = rib(t), q = rib(t + 0.03) - o, l = len * 0.21 * math.sin(math.pi * (0.12 + 0.86 * t));
-      final dirn = math.atan2(q.dy, q.dx);
-      for (final s in const [-1, 1]) {
-        final b = dirn + s * (0.95 - 0.45 * t), e = o + ui.Offset(math.cos(b) * l, math.sin(b) * l + l * 0.3);
+  void frond(double a, double len, double f, {bool dead = false}) {
+    // the rib rises, bends over by its own weight; the leaflets hang from it
+    final cs = math.cos(a), sn = math.sin(a), heavy = 0.5 + 0.35 * r.random();
+    ui.Offset rib(double t) => ui.Offset(tx + cs * len * (t - 0.16 * t * t * t), ty - sn * len * t * (1 - 0.35 * t) + len * heavy * t * t * (0.35 + 0.55 * cs.abs()));
+    final green = h.far(h.lit(dead ? const C3(0.5, 0.36, 0.2) : const C3(0.24, 0.36, 0.13), f), d), sunny = h.far(h.lit(dead ? const C3(0.64, 0.48, 0.28) : const C3(0.5, 0.56, 0.24), math.min(1, f + 0.25)), d);
+    final n = dead ? 30 : 58;
+    for (final s in const [1, -1]) {
+      for (var i = 4; i < n; i++) {
+        if (r.random() < (dead ? 0.35 : 0.06)) continue; // torn by the wind
+        final t = i / n, o = rib(t), q = rib(t + 0.02) - o, l = len * 0.27 * math.pow(math.sin(math.pi * (0.1 + 0.86 * t)), 0.7) * r.uniform(0.75, 1.1);
+        final b = math.atan2(q.dy, q.dx) + s * (1.0 - 0.55 * t) + r.uniform(-0.12, 0.12);
+        final e = o + ui.Offset(math.cos(b) * l * 0.85, math.sin(b) * l * 0.7 + l * (dead ? 0.8 : 0.48)), m = o + ui.Offset(math.cos(b) * l * 0.55, math.sin(b) * l * 0.5 + l * 0.06), w = math.max(0.45, tall * 0.0034);
         final p = ui.Path()
-          ..moveTo(o.dx, o.dy)
-          ..quadraticBezierTo((o.dx + e.dx) / 2 + 1, (o.dy + e.dy) / 2 - l * 0.12, e.dx, e.dy);
-        cv.drawPath(p, _pen(_mix(green, dry, r.random() * (s < 0 ? 0.55 : 0.15)) * (s < 0 ? 1.12 : 0.78), math.max(0.8, tall * 0.0056)));
+          ..moveTo(o.dx, o.dy - w * 0.5)
+          ..quadraticBezierTo(m.dx, m.dy - w, e.dx, e.dy)
+          ..quadraticBezierTo(m.dx, m.dy + w, o.dx, o.dy + w * 0.5)
+          ..close();
+        cv.drawPath(p, _fill(_mix(green, sunny, (s < 0 ? 0.75 : 0.2) * r.uniform(0.4, 1.2)) * (s < 0 ? 1.05 : 0.8)));
       }
     }
     final p = ui.Path()..moveTo(tx, ty);
@@ -366,13 +420,17 @@ void _coconut(ui.Canvas cv, _Hour h, PyRandom r, double x, double y, double tall
       final o = rib(i / 20);
       p.lineTo(o.dx, o.dy);
     }
-    cv.drawPath(p, _pen(h.far(h.lit(const C3(0.68, 0.66, 0.32), f), d), math.max(1, tall * 0.01)));
+    cv.drawPath(p, _pen(h.far(h.lit(dead ? const C3(0.5, 0.38, 0.24) : const C3(0.56, 0.55, 0.28), f), d), math.max(0.8, tall * 0.0065)));
   }
 
-  final l = [for (var i = 0; i < 17; i++) (-0.65 + i * (math.pi + 1.3) / 16 + r.uniform(-0.1, 0.1), tall * r.uniform(0.42, 0.56))]
+  // old brown fronds hang along the trunk, then the green ones from back to front
+  for (final a in [-1.15 + r.uniform(-0.2, 0.2), math.pi + 1.1 + r.uniform(-0.2, 0.2)]) {
+    frond(a, tall * r.uniform(0.3, 0.4), 0.4, dead: true);
+  }
+  final l = [for (var i = 0; i < 19; i++) (-0.5 + i * (math.pi + 1.0) / 18 + r.uniform(-0.16, 0.16), tall * r.uniform(0.4, 0.58))]
     ..sort((a, b) => math.sin(b.$1).compareTo(math.sin(a.$1)));
   for (final (a, q) in l) {
-    frond(a, q, 0.35 + 0.6 * math.max(0, math.cos(a) * (h.sx < x ? -1 : 1) * 0.6 + math.sin(a) * 0.5));
+    frond(a, q, 0.3 + 0.6 * math.max(0, math.cos(a) * (h.sx < x ? -1 : 1) * 0.6 + math.sin(a) * 0.5));
   }
   for (var i = 0; i < 7; i++) {
     final o = ui.Offset(tx + r.uniform(-0.06, 0.06) * tall, ty + r.uniform(0.01, 0.07) * tall), q = tall * 0.028;
@@ -381,7 +439,7 @@ void _coconut(ui.Canvas cv, _Hour h, PyRandom r, double x, double y, double tall
 }
 
 /// A leafy tree (neem, mango): branches, then hundreds of leaves in lit clumps.
-void _leafy(ui.Canvas cv, _Hour h, PyRandom r, double x, double y, double tall, {double d = 0, C3 leaf = const C3(0.27, 0.45, 0.16)}) {
+void _leafy(ui.Canvas cv, _Hour h, PyRandom r, double x, double y, double tall, {double d = 0, C3 leaf = const C3(0.25, 0.35, 0.15)}) {
   final bark = h.far(h.lit(const C3(0.36, 0.26, 0.18), 0.4), d);
   cv.drawOval(ui.Rect.fromCenter(center: ui.Offset(x + 20, y + 3), width: tall * 0.95, height: tall * 0.09), _fill(h.lit(const C3(0.16, 0.1, 0.08), 0), 0.42, 8));
   cv.drawPath(
@@ -451,21 +509,24 @@ void _tiles(ui.Canvas cv, _Hour h, PyRandom r, (double, double) tl, (double, dou
   final shape = _poly([tl, tr, br, bl]);
   cv.save();
   cv.clipPath(shape);
-  const clay = C3(0.68, 0.32, 0.2);
+  const clay = C3(0.56, 0.33, 0.24); // burnt clay after many monsoons
   cv.drawPath(shape, _fill(h.lit(clay * 0.62, f)));
   final rows = ((bl.$2 - tl.$2) / (size * 0.95)).ceil();
   for (var i = 0; i <= rows; i++) {
     final t = i / rows, y = tl.$2 + (bl.$2 - tl.$2) * t, x0 = tl.$1 + (bl.$1 - tl.$1) * t, x1 = tr.$1 + (br.$1 - tr.$1) * t;
     final n = ((x1 - x0) / size).ceil();
     for (var k = 0; k < n; k++) {
-      final x = x0 + (k + (i.isOdd ? 0.5 : 0)) * size, v = r.uniform(0.78, 1.2);
-      final kk = r.random() < 0.07 ? const C3(0.42, 0.38, 0.28) : clay * v; // some are mossy
-      final box = _r(x, y - size * 0.35, size * 0.96, size * 1.45);
+      final x = x0 + (k + (i.isOdd ? 0.5 : 0)) * size, v = r.uniform(0.7, 1.25), p = r.random();
+      final kk = p < 0.09 ? const C3(0.36, 0.33, 0.27) * v : p < 0.2 ? const C3(0.62, 0.42, 0.32) * v : clay * v; // black, new and old ones
+      final box = _r(x + r.uniform(-0.4, 0.4), y - size * 0.35 + r.uniform(-0.6, 0.6), size * 0.96, size * 1.45);
       cv.drawRRect(ui.RRect.fromRectAndCorners(box, bottomLeft: ui.Radius.circular(size * 0.5), bottomRight: ui.Radius.circular(size * 0.5)),
-          ui.Paint()..shader = ui.Gradient.linear(box.centerLeft, box.centerRight, [_c(h.lit(kk * 0.72, f)), _c(h.lit(kk * 1.22, math.min(1, f + 0.15))), _c(h.lit(kk * 0.6, f * 0.7))], [0, 0.4, 1]));
+          ui.Paint()..shader = ui.Gradient.linear(box.centerLeft, box.centerRight, [_c(h.lit(kk * 0.72, f)), _c(h.lit(kk * 1.12, math.min(1, f + 0.1))), _c(h.lit(kk * 0.6, f * 0.7))], [0, 0.4, 1]));
     }
     cv.drawLine(ui.Offset(x0, y + size * 0.62), ui.Offset(x1, y + size * 0.62), _pen(h.lit(clay * 0.3, f * 0.4), 1.1, 0.45));
   }
+  // rain has blackened it from the ridge down, moss sits in the wet corners
+  final b = shape.getBounds();
+  weather(cv, b, size: 46, deep: 0.5, step: 3, tint: const C3(0.42, 0.4, 0.34), seed: tl.$1.round(), streak: 0.3);
   cv.restore();
   cv.drawLine(ui.Offset(tl.$1, tl.$2), ui.Offset(tr.$1, tr.$2), _pen(h.lit(clay * 0.85, f), size * 0.85));
   cv.drawLine(ui.Offset(tl.$1, tl.$2 - size * 0.25), ui.Offset(tr.$1, tr.$2 - size * 0.25), _pen(h.lit(clay * 1.3, 1), size * 0.25, 0.8));
@@ -481,7 +542,7 @@ void _house(ui.Canvas cv, _Hour h, PyRandom r, double x, double y, double w, dou
   _wallSkin(cv, h, r, box, wall, f);
   // bands of red ochre and lime
   for (var i = 0; i < (w / (9 * u)).ceil(); i++) {
-    cv.drawRect(_r(x + i * 9 * u, y - 24 * u, math.min(9 * u, w - i * 9 * u), 15 * u), _fill(h.lit(i.isEven ? const C3(0.62, 0.18, 0.12) : const C3(0.95, 0.92, 0.85), f), 0.86));
+    cv.drawRect(_r(x + i * 9 * u, y - 24 * u, math.min(9 * u, w - i * 9 * u), 15 * u), _fill(h.lit(i.isEven ? const C3(0.55, 0.24, 0.17) : const C3(0.88, 0.85, 0.77), f), 0.8));
   }
   // door
   final dx = x + w * 0.4, dw = w * 0.2, dh = hh * 0.62;
@@ -514,6 +575,7 @@ void _house(ui.Canvas cv, _Hour h, PyRandom r, double x, double y, double w, dou
     cv.drawRect(_r(b.left - 4 * u, b.bottom, b.width + 8 * u, 4 * u), _fill(h.lit(teak * 1.4, f)));
     if (on) _shine(cv, b.center.dx, y + 4, w * 0.3, const C3(1, 0.6, 0.25), 0.16);
   }
+  weather(cv, box, size: 40, deep: 0.3, step: 3, tint: const C3(0.55, 0.47, 0.38), seed: x.round(), foot: 0.7, streak: 0.22);
   // roof: a tiled gable end over a long tiled eave
   final e = 0.13 * w, rise = hh * 0.62;
   _tiles(cv, h, r, (x + w * 0.2, top - rise), (x + w * 0.8, top - rise), (x + w + e, top + 6 * u), (x - e, top + 6 * u), f + 0.1, size: 7.5 * u);
@@ -596,6 +658,7 @@ void _kolam(ui.Canvas cv, _Hour h, double x, double y, double s) {
 void _finish(ui.Canvas cv, _Hour h, {double edge = 0.42}) {
   if (_only != null) return; // laid over everything afterwards
   _shine(cv, h.sx, h.sy, 760, h.light, 0.08);
+  cv.drawRect(_r(0, 0, 1280, 720), ui.Paint()..blendMode = ui.BlendMode.saturation..color = const ui.Color(0x24808080));
   cv.drawRect(
       _r(0, 0, 1280, 720),
       ui.Paint()
@@ -755,8 +818,23 @@ void _forest(ui.Canvas cv, _Hour h, {bool night = false}) {
     }
     if (layer < 2) cv.drawRect(_r(0, 380, 1280, 200), ui.Paint()..shader = ui.Gradient.linear(const ui.Offset(0, 380), const ui.Offset(0, 580), [_c(h.sky[2], 0), _c(h.sky[2], 0.3)]));
   }
+  if (_on(1)) {
+    // bushes and saplings in the mist hide where the wood begins
+    for (final (y0, d, high) in const [(550.0, 0.7, 84.0), (566.0, 0.34, 50.0)]) {
+      field(cv, _r(0, y0 - high * 1.4, 1280, high * 1.4 + 20), 2.6, (x, y) {
+        final edge = y0 - high * (0.25 + 1.25 * fbm(x / 95 + y0, 4, 5) * (0.75 + 0.35 * noise(x / 7, y0))), leaf = fbm(x / 8, y / 6.5 + y0, 4);
+        final a = smooth(edge - 5, edge + 5, y + 12 * (leaf - 0.5));
+        return (h.far(h.lit(_mix(const C3(0.12, 0.2, 0.09), const C3(0.4, 0.48, 0.18), leaf), (0.75 - (y - edge) / high * 0.6 + 0.5 * (leaf - 0.5)).clamp(0.05, 1.0)), d), a);
+      });
+    }
+  }
   if (!_on(2)) return;
-  _ground(cv, h, r, 545, const C3(0.36, 0.42, 0.2), grass: false);
+  _ground(cv, h, r, 545, const C3(0.34, 0.33, 0.18));
+  field(cv, _r(0, 540, 1280, 60), 3, (x, y) {
+    // the near edge of the clearing: ferns and grass, no straight line
+    final edge = 566 - 30 * fbm(x / 60, 7, 4) * (0.35 + 0.65 * smooth(120, 330, (x - 690).abs())), leaf = fbm(x / 6, y / 7, 4);
+    return (h.lit(_mix(const C3(0.14, 0.2, 0.08), const C3(0.42, 0.46, 0.18), leaf), (0.2 + leaf * 0.9).clamp(0.0, 1.0)), smooth(edge - 26, edge - 14, y + 14 * (leaf - 0.5)) * smooth(edge + 34, edge + 8, y));
+  });
   final path = ui.Path()
     ..moveTo(250, 720)
     ..cubicTo(450, 640, 520, 590, 640, 556)
@@ -779,19 +857,20 @@ void _forest(ui.Canvas cv, _Hour h, {bool night = false}) {
     cv.translate(r.uniform(0, 1280), y);
     cv.scale(1, 0.5);
     cv.rotate(r.uniform(0, 6));
-    cv.drawOval(ui.Rect.fromCenter(center: ui.Offset.zero, width: q * 2, height: q), _fill(h.lit(const [C3(0.72, 0.42, 0.16), C3(0.62, 0.55, 0.2), C3(0.45, 0.28, 0.14)][i % 3], r.uniform(0.4, 1)), 0.85));
+    cv.drawOval(ui.Rect.fromCenter(center: ui.Offset.zero, width: q * 2, height: q), _fill(h.lit(const [C3(0.55, 0.36, 0.2), C3(0.5, 0.45, 0.22), C3(0.38, 0.25, 0.15)][i % 3], r.uniform(0.3, 1)), 0.85));
     cv.restore();
   }
-  for (var i = 0; i < 70; i++) {
+  weather(cv, _r(240, 556, 860, 164), size: 40, deep: 0.5, step: 3, seed: 5);
+  for (var i = 0; i < 120; i++) {
     final x = r.random() < 0.5 ? r.uniform(-20, 420) : r.uniform(880, 1300), y = r.uniform(575, 722);
     if (x > 300 && x < 1000 && y > 640) continue;
     _tuft(cv, h, r, x, y, 12 + 34 * (y - 556) / 164);
   }
   // the canopy, dark against the light with a bright rim
-  for (var i = 0; i < 1900; i++) {
+  for (var i = 0; i < 5200; i++) {
     final x = r.uniform(-20, 1300), depth = math.pow(r.random(), 1.7).toDouble();
     final edge = 120 + 70 * math.sin(x * 0.011) + 45 * math.sin(x * 0.027 + 2) + (x - 700).abs() * 0.12;
-    final y = depth * edge, s = r.uniform(5, 12), f = depth * r.uniform(0.3, 1.1);
+    final y = depth * edge, s = r.uniform(3, 7.5), f = depth * r.uniform(0.3, 1.1);
     cv.save();
     cv.translate(x, y);
     cv.rotate(r.uniform(-1.5, 1.5) + 0.7);
@@ -820,6 +899,7 @@ const _moonRoom = _Hour([C3(0.02, 0.04, 0.13), C3(0.06, 0.1, 0.26), C3(0.13, 0.1
 /// A plastered room: beams above, a polished red floor with the light lying on it.
 void _room(ui.Canvas cv, _Hour h, PyRandom r, C3 wall, double floor, double lx) {
   _wallSkin(cv, h, r, _r(0, 0, 1280, floor), wall, 0.62);
+  weather(cv, _r(0, 0, 1280, floor), size: 170, deep: 0.34, step: 5, seed: floor.round() + wall.r.hashCode % 9, foot: 0.35, streak: 0.12);
   _shine(cv, lx, h.sy + 60, 620, h.light, 0.14, ui.BlendMode.plus);
   for (var i = 0; i < 4; i++) {
     final b = _r(0, -10.0 + i * 20 - 14, 1280, 11);
@@ -837,6 +917,12 @@ void _room(ui.Canvas cv, _Hour h, PyRandom r, C3 wall, double floor, double lx) 
   for (final y in const [0.12, 0.34, 0.66]) {
     cv.drawLine(ui.Offset(0, floor + (720 - floor) * y), ui.Offset(1280, floor + (720 - floor) * y), _pen(h.lit(const C3(0.22, 0.08, 0.06), 0.3), 1.4, 0.6));
   }
+  field(cv, f, 3.5, (x, y) {
+    // red oxide floor, worn dull where people walk, polished elsewhere
+    final t = (y - floor) / (720 - floor), u = (x - 640) / (90 + 100 * t), v = 4 / (0.25 + t);
+    final d = 0.42 * smooth(0.4, 0.8, fbm(u * 0.8 + 4, v, 4)) + 0.25 * (fbm(u * 6, v * 6, 3) - 0.4);
+    return (_mix(const C3(1, 1, 1), const C3(0.6, 0.55, 0.52), d.clamp(0.0, 1.0)), 1);
+  }, mode: ui.BlendMode.multiply);
   cv.save();
   cv.clipRect(f);
   cv.translate(lx, floor + 60);

@@ -808,3 +808,11 @@ On the phone (install over the old app; never uninstall it, that deletes films):
    The four kept their colours; Malli's dress is longer (below the knee) by the user's wish for a better dress.
 3. A new character in the script gets the same kind of clothes in its own colours.
 4. Minutes of making per minute of film, and heat.
+
+## Natural faces, places and animals (2026-12-30, golden-seed-app)
+On the phone (install over the old app; never uninstall it, that deletes films):
+1. Look closely at a talking close-up of each of the four: eyes, brows, lips, hair, neck. Do they still feel like the same four people?
+2. Places: square, lane, forest, kitchen, well at night: natural colours, moving grass, no hard lines.
+3. Kaakai standing and flying. Animals have fur and feathers, but their body shapes are still simple.
+4. The first film after installing paints the places again: how long is that wait?
+5. Minutes of making per minute of film, and heat (about 7% slower in the cloud).

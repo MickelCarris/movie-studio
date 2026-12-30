@@ -12,6 +12,7 @@ import 'episode.dart' show mouthShapes;
 import 'places4.dart' show shopCounter, softShadow;
 import 'real.dart';
 import 'motion.dart';
+import 'nature.dart' show stoneWall;
 import 'props.dart';
 import 'pyrandom.dart';
 import 'seen_in.dart';
@@ -61,8 +62,23 @@ const _exprDefault = {'Malli': 'surprised', 'Bala': 'surprised', 'Grandma': 'wor
 const _who = {'Malli': 'malli', 'Bala': 'bala', 'Grandma': 'grandma', 'Murugan': 'murugan'};
 
 double blinkAt(double t, [int seed = 0]) {
-  final p = (t + seed * 0.77) % 3.3;
-  return p < 0.12 ? 1.0 : 0.0;
+  // nobody blinks by the clock: every pause is different, some blinks come twice,
+  // the lids fall fast and open more slowly
+  double rnd(int k) {
+    final v = math.sin(k * 91.7 + seed * 37.3) * 43758.5453;
+    return v - v.floorToDouble();
+  }
+
+  const slot = 3.4;
+  final k = (t / slot).floor();
+  double one(double at) {
+    final q = t - at;
+    if (q < 0 || q > 0.26) return 0;
+    return q < 0.08 ? q / 0.08 : q < 0.12 ? 1 : 1 - (q - 0.12) / 0.14;
+  }
+
+  final at = (k + 0.12 + 0.6 * rnd(k)) * slot;
+  return math.max(one(at), rnd(k + 500) < 0.22 ? one(at + 0.36) : 0);
 }
 
 double mouthAt(Planned s, double t) {
@@ -273,19 +289,7 @@ void _paintScene(ui.Canvas cv, Planned s, double t, PlaceImages pl, [CastBook? c
       final ch = cast?.byName(sp);
       if (sp == 'Kaakai' || ch?.kind == 'crow') {
         if (s.flag('wall')) {
-          rgb(c, const C3(0.45, 0.42, 0.4));
-          c.rectangle(0, 630, 1280, 90);
-          c.fill();
-          rgb(c, const C3(0.35, 0.32, 0.3));
-          c.setLineWidth(3);
-          for (var xx = 0; xx < 1280; xx += 110) {
-            c.moveTo(xx.toDouble(), 630);
-            c.lineTo(xx.toDouble(), 720);
-            c.stroke();
-          }
-          c.moveTo(0, 675);
-          c.lineTo(1280, 675);
-          c.stroke();
+          stoneWall(c, -20, 630, 1320, 100, 46);
         } else if (bg == 'bedroom' || bg == 'kitchen' || bg == 'kitchen_day') {
           rgb(c, const C3(0.35, 0.24, 0.15));
           c.rectangle(0, 620, 1280, 100);
@@ -849,16 +853,7 @@ void _paintScene(ui.Canvas cv, Planned s, double t, PlaceImages pl, [CastBook? c
     case 'crow_wall':
       drawPlace(cv, pl.get('square', false), 1.15, 640, 420);
       final c = Cx(cv, _view(1.15, 640, 420));
-      rgb(c, const C3(0.55, 0.5, 0.46));
-      c.rectangle(300, 500, 700, 70);
-      c.fill();
-      rgb(c, const C3(0.42, 0.38, 0.35));
-      c.setLineWidth(3);
-      for (var xx = 300; xx < 1000; xx += 70) {
-        c.moveTo(xx.toDouble(), 500);
-        c.lineTo(xx.toDouble(), 570);
-        c.stroke();
-      }
+      stoneWall(c, 300, 500, 700, 74, 26);
       final q = ease(p / 0.55);
       final x = 1150 - 450 * q, y = 100 + 400 * q - 50 * math.sin(q * pi);
       crow(c, x, y - 2, 170, t, flap: q < 1 ? math.sin(t * 22) * 0.8 : 0, look: -1, blink: blinkAt(t, 3));

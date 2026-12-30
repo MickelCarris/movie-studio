@@ -78,6 +78,11 @@ ui.Path _rim(Place at, int cols, int rows) {
 /// [on] draws on the cloth (it is cut off at the edge of the sheet).
 void sheet(Cx c, Place at, C3 Function(double f, double v) tint,
     {int cols = 26, int rows = 8, double edge = 0, C3? line, double a = 1, void Function(ui.Canvas cv)? on}) {
+  // small on the picture: no more points than there is to see
+  final p0 = at(0, 0.5), p1 = at(1, 0.5), p2 = at(0.5, 0), p3 = at(0.5, 1), px = math.sqrt(c.ctm.det().abs());
+  double far(Pt a, Pt b) => math.sqrt(math.pow(a.$1 - b.$1, 2) + math.pow(a.$2 - b.$2, 2)) * px;
+  cols = math.min(cols, math.max(6, (far(p0, p1) / 1.7).ceil()));
+  rows = math.min(rows, math.max(4, (far(p2, p3) / 2.2).ceil()));
   final rim = _rim(at, cols, math.max(rows, 6));
   final n = (cols + 1) * (rows + 1), pos = Float32List(n * 2), ink_ = Int32List(n), idx = Uint16List(cols * rows * 6);
   var i = 0;
@@ -112,9 +117,9 @@ void sheet(Cx c, Place at, C3 Function(double f, double v) tint,
           rim,
           ui.Paint()
             ..style = ui.PaintingStyle.stroke
-            ..strokeWidth = edge
+            ..strokeWidth = edge * 0.62 // a soft edge, not an ink line
             ..strokeJoin = ui.StrokeJoin.round
-            ..color = _col(line ?? const C3(0.12, 0.07, 0.05), 0.85 * a));
+            ..color = _col(line ?? const C3(0.12, 0.07, 0.05), 0.72 * a));
     }
   });
 }
@@ -303,7 +308,7 @@ void earring(Cx c, double x, double y, double r, C3 gold, {double swing = 0}) {
 // ------------------------------------------------------------------ limbs
 
 /// A leg or an arm as one rounded shape through [line] (x, y, width).
-void limb(Cx c, List<(double, double, double)> line, C3 k, double u, {double edge = 0.55}) {
+void limb(Cx c, List<(double, double, double)> line, C3 k, double u, {double edge = 0.55, C3 Function(double f, double v, double nx, double ny)? tint, int cols = 8, int rows = 14}) {
   (Pt, Pt, double) cut(double v) {
     final q = v.clamp(0.0, 1.0) * (line.length - 1), i = math.min(q.floor(), line.length - 2), s = q - i;
     final a = line[i], b = line[i + 1], p = line[math.max(0, i - 1)], n = line[math.min(line.length - 1, i + 2)];
@@ -326,8 +331,8 @@ void limb(Cx c, List<(double, double, double)> line, C3 k, double u, {double edg
   sheet(c, at, (f, v) {
     final (_, d, _) = cut(v);
     final s = (0.5 - f) * 1.7;
-    return lit(c, k, -d.$2 * s, d.$1 * s, shine: 0.1, dark: 0.42);
-  }, cols: 8, rows: 14, edge: edge * u, line: k * 0.42);
+    return tint != null ? tint(f, v, -d.$2 * s, d.$1 * s) : lit(c, k, -d.$2 * s, d.$1 * s, shine: 0.1, dark: 0.42);
+  }, cols: cols, rows: rows, edge: edge * u, line: k * 0.42);
 }
 
 /// A bare foot seen from the front, toes and all. [s]: the side it points to.
@@ -358,10 +363,10 @@ void footFront(Cx c, double x, double y, double s, double u, C3 k, {double turn 
 /// The neck and chest that a neckline leaves free.
 void _neckline(ui.Canvas cv, Cx c, double x, double y, double w, double deep, double u, C3 skin, C3 band, C3? gold, {double thick = 1.1}) {
   final p = ui.Path()
-    ..moveTo(x - w, y - 1.6 * u)
-    ..cubicTo(x - w * 1.02, y + deep * 0.75, x - w * 0.55, y + deep, x, y + deep)
-    ..cubicTo(x + w * 0.55, y + deep, x + w * 1.02, y + deep * 0.75, x + w, y - 1.6 * u);
-  cv.drawPath(ui.Path.from(p)..close(), ui.Paint()..shader = ui.Gradient.linear(ui.Offset(x, y - 1.5 * u), ui.Offset(x, y + deep), [_col(skin * 0.5), _col(skin * 0.92)]));
+    ..moveTo(x - w * 0.8, y - 2.3 * u)
+    ..cubicTo(x - w * 1.12, y + deep * 0.1, x - w * 0.8, y + deep, x, y + deep)
+    ..cubicTo(x + w * 0.8, y + deep, x + w * 1.12, y + deep * 0.1, x + w * 0.8, y - 2.3 * u);
+  cv.drawPath(ui.Path.from(p)..close(), ui.Paint()..shader = ui.Gradient.linear(ui.Offset(x, y - 1.8 * u), ui.Offset(x, y + deep), [_col(skin * 0.7), _col(skin * 0.86), _col(skin * 1.02)], const [0, 0.35, 1]));
   cv.drawPath(p, _pen(band * 0.4, (thick + 0.5) * u));
   cv.drawPath(p, _pen(band, thick * u));
   if (gold != null) cv.drawPath(p, _pen(gold, 0.32 * u));
@@ -635,7 +640,7 @@ void frontDress(Cx c, CharLook lk, Figure mo, double u,
         if (!back) {
           // the open neck and a collar with two points
           final neck = ui.Path()..moveTo(hx - 4.6 * u, shy - 1.8 * u)..lineTo(hx, shy + 4.6 * u)..lineTo(hx + 4.6 * u, shy - 1.8 * u)..close();
-          cv.drawPath(neck, ui.Paint()..shader = ui.Gradient.linear(ui.Offset(hx, shy - 1.5 * u), ui.Offset(hx, shy + 4.6 * u), [_col(lk.skin * 0.5), _col(lk.skin * 0.95)]));
+          cv.drawPath(neck, ui.Paint()..shader = ui.Gradient.linear(ui.Offset(hx, shy - 1.5 * u), ui.Offset(hx, shy + 4.6 * u), [_col(lk.skin * 0.7), _col(lk.skin * 1.0)]));
         }
         for (final s in const [-1.0, 1.0]) {
           final col_ = back

@@ -12,6 +12,7 @@ import 'art.dart';
 import 'bgs.dart';
 import 'cast.dart';
 import 'cx.dart';
+import 'faces.dart' show winkLeft;
 import 'pyrandom.dart';
 import 'scenes.dart';
 import 'scenes7.dart';
@@ -1324,24 +1325,13 @@ bool paintMoreScenes(ui.Canvas cv, Planned s, double t, PlaceImages pl, CastBook
       ell(c, 640, 380, 285, 315);
       c.clip();
       final smile = t > d * 0.45;
+      winkLeft = s.flag('wink') && t > d * 0.75 ? 1 : 0;
       person(c, lk.body, 640, 1150, 1000,
           t: t, expr: smile ? 'smile' : 'worried', look: (0, 0), blink: blinkAt(t, 5), charLook: lk);
+      winkLeft = 0;
       // the reflection is golden
       c.setRgba(1, 0.75, 0.2, 0.35);
       c.paint();
-      if (s.flag('wink') && t > d * 0.75) {
-        // one eye closes
-        const u = 10.0, r = 14 * u, hy = 1150 - 77 * u;
-        rgb(c, lk.skin);
-        ell(c, 640 - 0.42 * r, hy + 0.02 * r, r * 0.24, r * 0.28);
-        c.fill();
-        c.setLineWidth(r * 0.06);
-        rgb(c, const C3(0.1, 0.06, 0.05));
-        c.moveTo(640 - 0.42 * r - r * 0.2, hy + 0.04 * r);
-        c.curveTo(640 - 0.42 * r - r * 0.08, hy + r * 0.13, 640 - 0.42 * r + r * 0.08, hy + r * 0.13,
-            640 - 0.42 * r + r * 0.2, hy + 0.04 * r);
-        c.stroke();
-      }
       c.restore();
       c.setRgba(1, 1, 1, 0.25);
       ell(c, 520, 220, 70, 40);
