@@ -2089,7 +2089,7 @@ void _personSideRaw(Cx c, String who, double x, double y, double h,
       ell(c, hx - r * 0.94, hy + r * 0.3, r * 0.12, r * 0.1);
       c.fill();
     }
-    if (lk.earrings || body == 'malli' || body == 'grandma') earring(c, hx - r * 0.1, hy + r * 0.36, r * 0.86, lk.jewel, swing: (mo.lag * mo.mirror * -0.12).clamp(-0.5, 0.5));
+    if (lk.earrings || body == 'malli' || body == 'grandma') earring(c, hx - r * 0.12, hy + r * 0.6, r * 0.8, lk.jewel, swing: (mo.lag * mo.mirror * -0.12).clamp(-0.5, 0.5));
     if (lk.glasses) glassesSide(c, lk, hx, hy, r);
     c.restore();
     return;

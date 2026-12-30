@@ -831,3 +831,11 @@ On the phone (install over the old app; never uninstall it, that deletes films):
 2. Moods follow the words: warm lines smile, ordinary lines are calm, trouble looks worried or angry. Note any line with the wrong face.
 3. Covering the mouth, hugging, running from the side: heads are a little bigger now.
 Checked in the cloud only: pictures, tests and a test film without real voices.
+
+## Faces like the user's Gemini pictures (2026-12-30, 22:30, golden-seed-app)
+Measured from the Gemini thumbnail (Malli and Bala only; Grandma and Murugan follow the same style, no picture of them was here).
+On the phone (install over the old app; never uninstall it, that deletes films):
+1. Compare Malli and Bala with the Gemini picture: face shape, eyes, brows, nose, smile, hair. What is still different?
+2. Do Grandma and Murugan look like their own Gemini pictures?
+3. Side view, turned heads, covering the mouth, hugging. 4. Minutes of making per minute of film.
+Checked in the cloud only: pictures, tests and a test film without real voices.

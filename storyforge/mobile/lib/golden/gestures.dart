@@ -145,7 +145,7 @@ class GestureDef {
     (double, double) place((double, String?, double) e) => switch (e.$2) {
           'head' => (-1.5, -26.0),
           'brow' => (-4.5, -22.0),
-          'mouth' => (-8.5, -11.0),
+          'mouth' => (-8.5, -10.1),
           'ear' => (1.5, -18.0),
           'chest' => name == 'prays' ? (-10.35, 9.5) : name == 'claps' ? (-10.3, 10.0) : (-9.8, 8.0),
           'apart' => (-5.0, 11.8), // before the chest, a little away from the other hand

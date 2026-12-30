@@ -128,7 +128,7 @@ void _one(Cx c, GoldenCharacter ch, double x, double gy, double dirn, double t,
     return;
   }
   person(c, ch.look.body, x, gy, _h(ch.look) * k,
-      charLook: ch.look, t: t + seed * 0.7, mouth: mouth, blink: blinkAt(t, seed), expr: expr ?? ch.expr,
+      charLook: ch.look, t: t + seed * 0.7, mouth: mouth, blink: blinkAt(t, seed), expr: expr ?? (const {'worried', 'angry'}.contains(ch.expr) ? 'blank' : ch.expr), // whoever only listens is calm
       turn: turn * dirn, look: (0.62 * dirn, lookY), arm: arm, hands: hands, stick: false);
 }
 

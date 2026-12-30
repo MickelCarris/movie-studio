@@ -969,8 +969,9 @@ C3 strandLight(Cx c, C3 k, double across, double along, {double band = 0.5, doub
   final day = 0.72 + 0.4 * (nx * m * c.lightX).clamp(-1.0, 1.0);
   final s = math.exp(-math.pow((along - band) / 0.16, 2)) * (0.35 + 0.65 * fine) * (0.55 + 0.45 * broad);
   if (light) return C3(k.r, k.g, k.b) * (0.5 + 0.42 * day + 0.1 * (fine - 0.6) + 0.1 * (broad - 0.6) + 0.1 * s);
-  final a = day * (0.62 + 0.5 * fine * broad + 0.2 * broad);
-  return C3(k.r * a + 0.31 * s + 0.045 * broad, k.g * a + 0.27 * s + 0.03 * broad, k.b * a + 0.25 * s + 0.028 * broad);
+  // black and glossy: deep between the strands, a cool shine across the bend
+  final a = day * (0.36 + 0.42 * fine * broad + 0.16 * broad), g = math.exp(-math.pow((along - band) / 0.07, 2)) * fine * broad * 0.2;
+  return C3(k.r * a + 0.25 * s + g + 0.018 * broad, k.g * a + 0.245 * s + g + 0.018 * broad, k.b * a + 0.28 * s + g * 1.1 + 0.026 * broad);
 }
 
 /// Hair lying on the head between its outline and the hairline: both from one
