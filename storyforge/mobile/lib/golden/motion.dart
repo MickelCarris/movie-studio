@@ -92,6 +92,19 @@ class Figure {
 
   final Map<String, List<_Node>> _cloth = {};
 
+  final Map<(Object, int, int), _HandNow> _hands = {};
+  final Map<(Object, int), int> _drawn = {};
+
+  /// The hand of one arm on its way to [shape], at ([x], [y]) in % of the height,
+  /// the forearm pointing to [ang]. Each finger follows a little after the one
+  /// before it; the wrist is loose, so the hand trails the arm and swings on.
+  (List<double>, double) hand((Object, int) arm, List<double> shape, double x, double y, double ang, double relaxed) {
+    if (still) return (shape, relaxed);
+    final k = _drawn[arm] = (_drawn[arm] ?? 0) + 1;
+    final h = _hands.putIfAbsent((arm.$1, arm.$2, k), () => _HandNow(List.of(shape), relaxed));
+    return (h.now, h.step(shape, x, y, ang, relaxed, dt));
+  }
+
   /// Grows softly from the start of a shot.
   double get awake => still ? 0 : (age / 0.8).clamp(0.0, 1.0);
 
@@ -103,6 +116,7 @@ class Figure {
   void _step(Aff m, double x, double y, double u, double d, double time) {
     dt = d;
     t = time;
+    _drawn.clear();
     _m = m;
     _u = u;
     _k = math.max(1e-6, math.sqrt(m.det().abs()) * u);
@@ -284,4 +298,39 @@ class Cloth {
 
   /// How strongly the hem is swinging out, for deeper folds (0..1).
   double get swing => (_d.fold(0.0, (double m, p) => math.max(m, p.$1.abs())) / math.max(1.0, (y1 - y0).abs()) * 3).clamp(0.0, 1.0);
+}
+
+class _HandNow {
+  final List<double> now, _v;
+  double? _x, _y;
+  double wrist, _wv = 0, _drag = 0;
+  _HandNow(this.now, this.wrist) : _v = List.filled(now.length, 0);
+
+  double step(List<double> to, double x, double y, double ang, double relaxed, double dt) {
+    final ox = _x, oy = _y;
+    _x = x;
+    _y = y;
+    if (dt <= 0 || ox == null || oy == null) return wrist;
+    final far = (x - ox).abs() + (y - oy).abs() > 6 + 180 * dt;
+    if (far) {
+      // another moment, not a movement
+      now.setAll(0, to);
+      _v.fillRange(0, _v.length, 0);
+      _wv = _drag = 0;
+      return wrist = relaxed;
+    }
+    final across = (-math.sin(ang) * (x - ox) + math.cos(ang) * (y - oy)) / dt, n = math.max(1, (dt * 120).ceil()), h = dt / n;
+    for (var i = 0; i < n; i++) {
+      _drag += ((-across * 0.0115).clamp(-0.62, 0.62) - _drag) * (1 - math.exp(-26 * h));
+      _wv += (210 * (_drag + relaxed - wrist) - 13.5 * _wv) * h;
+      wrist += _wv * h;
+      for (var j = 0; j < now.length; j++) {
+        // forefinger first, little finger last; the thumb and the palm in between
+        final w = j < 12 ? 24.0 - 3.0 * (j ~/ 3) : j < 15 ? 21.0 : 15.0;
+        _v[j] += (w * w * (to[j] - now[j]) - 1.75 * w * _v[j]) * h;
+        now[j] += _v[j] * h;
+      }
+    }
+    return wrist;
+  }
 }

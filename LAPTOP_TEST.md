@@ -816,3 +816,11 @@ On the phone (install over the old app; never uninstall it, that deletes films):
 3. Kaakai standing and flying. Animals have fur and feathers, but their body shapes are still simple.
 4. The first film after installing paints the places again: how long is that wait?
 5. Minutes of making per minute of film, and heat (about 7% slower in the cloud).
+
+## Natural hands (2026-12-30 night, golden-seed-app)
+On the phone (install over the old app; never uninstall it, that deletes films):
+1. Watch talking close-ups of all four: fingers move one after the other, the palm turns, the elbow hangs at the side, "I" goes to the own chest.
+2. [Bala claps], [Grandma prays], [Malli waves], [Malli covers her mouth], [Malli hugs Grandma]: palms meet, thumbs on the proper side.
+3. Does an elbow or a hand ever jump, tear or show a ball? Note the line and the shot.
+4. Minutes of making per minute of film: about as before?
+Checked in the cloud only: pictures, measurements and test films without real voices.

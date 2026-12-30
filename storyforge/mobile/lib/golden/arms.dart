@@ -5,16 +5,18 @@ import 'dart:math' as math;
 
 import 'art.dart';
 import 'cx.dart';
+import 'hands.dart';
 import 'motion.dart' show lastFigure;
-import 'wardrobe.dart' as wear show bangles, sleeve;
+import 'wardrobe.dart' as wear show bangles, limb, sleeve, lit;
 
 /// Length of the upper arm and the forearm, in % of the body height.
 const upperArm = 12.0, foreArm = 11.2;
 const armReach = upperArm + foreArm;
 
 /// What a hand does. rest: hanging, fingers a little bent; open: palm and spread
-/// fingers; flat: fingers together; point; hold: closed round something; fist.
-const handPoses = {'rest', 'open', 'flat', 'point', 'hold', 'fist'};
+/// fingers; flat: fingers together; offer: palm up, held out; pinch: thumb and
+/// finger together, as when explaining; point; hold: closed round something; fist.
+const handPoses = {'rest', 'open', 'flat', 'press', 'offer', 'pinch', 'point', 'hold', 'fist'};
 
 typedef Pt = (double, double);
 double _len(double x, double y) => math.sqrt(x * x + y * y);
@@ -50,7 +52,16 @@ double _len(double x, double y) => math.sqrt(x * x + y * y);
   // a folded arm keeps its elbow at the side: it points at us, not out like a wing
   final wing = hint != null ? 0.0 : (nx * way * side).clamp(0.0, 1.0) * ((1 - d / (armReach * u)) * 2.4).clamp(0.0, 1.0) * (1 - high);
   final o = out * way * (1 - 0.75 * wing), sink = out * 0.35 * wing;
-  return ((s.$1 + dx * along / d + nx * o, s.$2 + dy * along / d + ny * o + sink), hand);
+  final ex = s.$1 + dx * along / d + nx * o, ey = s.$2 + dy * along / d + ny * o + sink;
+  if (hint != null) return ((ex, ey), hand);
+  // a hand held before the body or beside it, below the shoulder: the upper arm
+  // hangs, a little towards the hand, and the forearm comes forward to us
+  final low = _soft(dy / u / 5), folded = _soft((1 - d / (armReach * u)) / 0.32), w = low * folded;
+  final hx = s.$1 + side * 1.2 * u + (dx * 0.13).clamp(-1.6 * u, 2.2 * u), hy = s.$2 + upperArm * u * 0.97;
+  final qx = ex + (hx - ex) * w, qy = ey + (hy - ey) * w, l = _len(qx - hand.$1, qy - hand.$2), most = foreArm * 1.28 * u * k;
+  // but no longer than the forearm is
+  if (w <= 0 || l <= most) return ((qx, qy), hand);
+  return ((hand.$1 + (qx - hand.$1) * most / l, hand.$2 + (qy - hand.$2) * most / l), hand);
 }
 
 /// The hand on its way from [a] to [b] ([q] = 0..1): it swings round the shoulder
@@ -137,6 +148,33 @@ Pt drawArm(Cx c, CharLook lk, int side, Pt s, Pt h, double u,
 
   final was = c.painted;
   if (paintedFigures && figureLight != null) c.painted = true;
+  if (paintedFigures) {
+    var fold = (fa - ua).abs() % (2 * math.pi);
+    if (fold > math.pi) fold = 2 * math.pi - fold;
+    if (fold > 1.85 || math.min(l1, l2) < 3.4 * u) {
+      // folded right up, or pointing at us: the forearm lies before the upper arm,
+      // with a round elbow (one skin over both would crumple)
+      final w = 5.3 * u * chub, ed = edge ? 0.45 : 0.0;
+      List<(double, double, double)> bone(Pt q0, Pt q1, double w0, double w1) => [for (final q in const [0.0, 0.33, 0.67, 1.0]) (q0.$1 + (q1.$1 - q0.$1) * q, q0.$2 + (q1.$2 - q0.$2) * q, w0 + (w1 - w0) * q)];
+      void elbow(double grow, C3 k) {
+        rgb(c, k);
+        c.newPath();
+        c.arc(e.$1, e.$2, w / 2 + grow, 0, 2 * math.pi);
+        c.fill();
+      }
+
+      if (edge) elbow(0.4 * u, dark * 0.5);
+      if (l1 > 0.8 * u) wear.limb(c, bone(sh, e, 6.3 * u * chub, w), skin, u, edge: ed, cols: 10, rows: 10);
+      if (l2 > 0.8 * u) wear.limb(c, bone(e, wr, w, 3.6 * u), skin, u, edge: ed, cols: 10, rows: 10);
+      // no ball at the elbow: the plain colour of the skin, nothing more
+      final lighted = c.painted;
+      c.painted = false;
+      elbow(-0.05 * u, wear.lit(c, skin, 0, 0));
+      c.painted = lighted;
+    } else {
+      wear.limb(c, line, skin, u, edge: edge ? 0.45 : 0, cols: 10, rows: 26);
+    }
+  } else {
   if (edge) {
     final flat = c.painted;
     c.painted = false;
@@ -148,9 +186,20 @@ Pt drawArm(Cx c, CharLook lk, int side, Pt s, Pt h, double u,
   rgb(c, skin);
   tube(0);
   c.fill();
+  }
   // the hand follows the forearm; the wrist gives a little
   final turn = palm ?? (fa - math.pi / 2 + wrist.clamp(-1.0, 1.0));
-  poseHand(c, p.$1, p.$2, 3.15 * u, turn, pose, skin, dark, -side.toDouble());
+  if (paintedFigures) {
+    // a hand at rest hangs down from its wrist
+    final relaxed = pose == 'rest' && palm == null ? -turn * 0.62 * (1.5 - turn.abs()).clamp(0.0, 1.0) : 0.0;
+    // fingers move one after the other, the palm turns over, the loose wrist trails
+    final (shape, give) = lastFigure?.hand((lk, side), handShape(pose), p.$1 / u, p.$2 / u, fa, relaxed) ?? (handShape(pose), relaxed);
+    final at = turn + (palm == null ? give : give * 0.25), r = 3.6 * u;
+    // it hinges at the wrist, not in the middle of the palm
+    drawHand(c, wr.$1 - math.sin(at) * r * 0.62, wr.$2 + math.cos(at) * r * 0.62, r, at, shape, skin, -side.toDouble());
+  } else {
+    poseHand(c, p.$1, p.$2, 3.15 * u, turn, pose, skin, dark, -side.toDouble());
+  }
   if (paintedFigures && (lk.body == 'malli' || lk.body == 'grandma')) {
     final gold = air ? inAir(lk.jewel) : lk.jewel, glass = air ? inAir(lk.accent) : lk.accent;
     wear.bangles(c, wr.$1 - math.cos(fa) * 1.2 * u, wr.$2 - math.sin(fa) * 1.2 * u, fa, 3.7 * u, u, lk.body == 'malli' ? [gold, glass, gold] : [gold, gold]);
@@ -176,10 +225,11 @@ Pt drawArm(Cx c, CharLook lk, int side, Pt s, Pt h, double u,
 /// A hand with a palm, four jointed fingers and a thumb. ([x], [y]) is the middle
 /// of the palm; at [ang] 0 the fingers point down. [thumb] = side of the thumb.
 void poseHand(Cx c, double x, double y, double r, double ang, String pose, C3 k, C3 dark, double thumb) {
+  if (paintedFigures) return drawHand(c, x, y, r * 1.1, ang, handShape(pose), k, thumb);
   // for each finger: turn at the knuckle, how much it bends, how long it looks
   final (List<double> turn, List<double> bend, List<double> long, double tTurn, double tLong) = switch (pose) {
-    'open' => (const [-0.34, -0.1, 0.12, 0.36], const [0.05, 0.03, 0.04, 0.08], const [0.94, 1.06, 1.0, 0.82], 0.95, 0.9),
-    'flat' => (const [-0.05, -0.01, 0.02, 0.07], const [0.05, 0.03, 0.04, 0.06], const [0.92, 1.04, 0.98, 0.8], 0.3, 0.75),
+    'open' || 'offer' => (const [-0.34, -0.1, 0.12, 0.36], const [0.05, 0.03, 0.04, 0.08], const [0.94, 1.06, 1.0, 0.82], 0.95, 0.9),
+    'flat' || 'press' => (const [-0.05, -0.01, 0.02, 0.07], const [0.05, 0.03, 0.04, 0.06], const [0.92, 1.04, 0.98, 0.8], 0.3, 0.75),
     'point' => (const [-0.04, 0.0, 0.02, 0.05], const [0.02, 2.5, 2.5, 2.5], const [1.12, 0.62, 0.6, 0.54], -0.35, 0.62),
     'hold' => (const [-0.02, 0.0, 0.02, 0.04], const [1.9, 1.9, 1.9, 1.9], const [0.74, 0.78, 0.74, 0.64], 0.2, 0.8),
     'fist' => (const [0.0, 0.0, 0.0, 0.0], const [2.6, 2.6, 2.6, 2.6], const [0.6, 0.62, 0.6, 0.54], -0.5, 0.66),
@@ -246,38 +296,75 @@ void poseHand(Cx c, double x, double y, double r, double ang, String pose, C3 k,
 }
 
 /// Where the hands of somebody talking are, in % of the height from the shoulder
-/// (outwards, down), and what they do. People talk with their hands: a beat with
-/// each phrase, the palm open for a question, both hands when it matters.
-/// [m] is the voice (0..1), [d] the length of the line. Null: the arm hangs.
+/// (outwards, down), and what they do. A gesture is made as people make it: the
+/// hand gets ready a little above, strikes with the word that matters, rebounds,
+/// rests in the air, sometimes beats once more, and goes on or sinks down.
+/// [d] is the length of the line. Null: the arm hangs.
 (double, double, String)? talkingHand(int side, double t, double d, String line, int seed) {
   if (d < 1.0) return null;
   final n = seed * 7 + line.length, main = n.isEven ? 1 : -1; // the hand that speaks first
   final q = line.trimRight().endsWith('?'), strong = line.contains('!'), you = RegExp(r'\b(you|your|there|that|look)\b', caseSensitive: false).hasMatch(line);
-  final both = strong && n % 3 != 0 || q && n % 4 == 0;
+  final me = RegExp(r"\b(i|my|me|mine)\b", caseSensitive: false).hasMatch(line);
+  final both = strong && n % 3 != 0 || q && n % 4 == 0 || n % 7 == 0;
   if (side != main && !both) return null;
-  // one phrase of the line after the other, each with its own small gesture
-  final start = 0.1 + (side == main ? 0 : 0.13), stop = math.max(start + 0.7, d - 0.45), phrase = strong ? 1.15 : 1.5;
-  if (t < start || t > stop + 0.55) return null;
+  double rnd(int k) => (math.sin((n * 13 + k) * 78.233) * 43758.5453) % 1.0;
+  // the second hand is never exactly together with the first
+  final start = 0.08 + (side == main ? 0 : 0.17), stop = math.max(start + 0.75, d - 0.72);
+  if (t < start || t > stop + 0.75) return null;
   const hang = (3.6, 21.5, 'rest');
   (double, double, String) shape(int i) {
     if (i < 0) return hang;
-    final h = (n * 31 + i * 17) % 5;
-    if (side != main) return (7.5 + h * 0.5, 9.0 + h * 0.6, strong ? 'open' : 'rest'); // the other one helps, lower
-    if (i == 0 && you) return (12.5, 5.0, 'flat');
-    if (q) return const [(11.5, 6.5, 'open'), (8.5, 8.5, 'open'), (10.5, 4.5, 'open'), (6.0, 11.0, 'rest'), (12.0, 8.0, 'open')][h];
-    if (strong) return const [(9.0, 1.5, 'open'), (10.5, 5.0, 'flat'), (7.0, 4.0, 'fist'), (11.5, 3.0, 'open'), (6.0, -1.0, 'point')][h];
-    return const [(6.5, 10.0, 'rest'), (9.5, 7.0, 'open'), (-3.0, 9.0, 'flat'), (8.0, 11.5, 'rest'), (10.0, 5.5, 'flat')][h];
+    final h = (rnd(i) * 6).floor(), dx = (rnd(i + 40) - 0.5) * 2.2, dy = (rnd(i + 80) - 0.5) * 2.2;
+    final (double x, double y, String p) = i == 0 && you
+        ? (12.0, 6.5, 'offer')
+        : i == 0 && me && !q
+            ? (-5.5, 7.5, 'flat') // to the own chest
+            : q
+                ? const [(11.5, 7.5, 'offer'), (9.0, 9.0, 'offer'), (10.5, 4.5, 'open'), (-8.0, 12.5, 'rest'), (12.0, 8.5, 'offer'), (7.5, 8.0, 'pinch')][h]
+                : strong
+                    ? const [(9.5, 2.5, 'open'), (10.5, 6.0, 'flat'), (7.0, 5.0, 'fist'), (11.0, 4.0, 'open'), (6.5, 1.0, 'point'), (8.5, 6.5, 'offer')][h]
+                    : const [(-7.8, 13.0, 'rest'), (9.5, 8.0, 'offer'), (7.6, 4.5, 'pinch'), (-7.0, 11.0, 'offer'), (10.0, 6.5, 'open'), (-6.5, 8.0, 'pinch')][h];
+    if (side != main) return (x < 0 ? x + dx * 0.4 : x * 0.8 + 1.5 + dx * 0.5, y + 2.2 + dy * 0.5, p == 'point' || p == 'fist' ? 'rest' : p);
+    return (x + dx, y + dy, p);
   }
 
-  final since = t - start, i = (since / phrase).floor(), into = since - i * phrase;
-  final a = shape(i - 1), b = shape(i), e = _soft(into / (i == 0 ? 0.45 : 0.36));
-  // on the word that matters the hand gives a short beat, then it rests in the air
-  final beat = math.sin(math.min(1.0, math.max(0.0, into - 0.5) / 0.42) * math.pi) * (strong ? 2.6 : 1.5);
-  var x = a.$1 + (b.$1 - a.$1) * e + 0.4 * math.sin(t * 1.7 + seed), y = a.$2 + (b.$2 - a.$2) * e + beat - 1.4 * math.sin(e * math.pi);
-  final down = _soft((t - stop) / 0.5);
-  x += (hang.$1 - x) * down;
+  // phrases of different length
+  var i = 0, from = start, long = 0.0;
+  while (true) {
+    long = (strong ? 1.05 : 1.3) + 0.85 * rnd(i + 200);
+    if (t < from + long || from + long > stop - 0.4) break;
+    from += long;
+    i++;
+  }
+  final into = t - from, a = shape(i - 1), b = shape(i);
+  final far = _len(b.$1 - a.$1, b.$2 - a.$2), ready = 0.26 + 0.016 * far, high = (strong ? 3.0 : 1.9) * (0.7 + 0.5 * rnd(i + 300));
+  // getting ready: over to the place, a little above it, in a curve
+  final e = _soft(into / ready);
+  var x = a.$1 + (b.$1 - a.$1) * e, y = a.$2 + (b.$2 - high - a.$2) * e;
+  x += math.sin(e * math.pi) * (0.12 * far + 0.4) * (a.$2 > b.$2 ? 1 : -0.6);
+  // from one side to the other the forearm goes over the elbow, not through it
+  if (a.$1 * b.$1 < 0 && a.$2 < 18) y -= math.sin(e * math.pi) * 5.5;
+  // the stroke, and the small rebound after it
+  final hit = into - ready * 0.86;
+  double stroke(double q, double deep) {
+    if (q <= 0) return 0;
+    const fall = 0.17;
+    if (q < fall) return deep * (q / fall) * (q / fall) * (3 - 2 * q / fall);
+    final z = q - fall;
+    return deep * (1 + 0.42 * math.exp(-7.5 * z) * math.sin(13 * z));
+  }
+
+  y += stroke(hit, high);
+  // a second, smaller beat
+  final again = hit - (0.55 + 0.35 * rnd(i + 400));
+  if (rnd(i + 500) < 0.6 && again > 0 && again < 0.62) y -= math.sin(again / 0.62 * math.pi * 2) * (again < 0.31 ? 1.1 : 0.8) * (strong ? 1.5 : 1);
+  // a hand in the air is never dead still
+  x += 0.3 * math.sin(t * 1.3 + n) + 0.14 * math.sin(t * 3.1 + n * 2);
+  y += 0.28 * math.sin(t * 1.7 + n * 3) + 0.12 * math.sin(t * 4.1 + n);
+  final down = _soft((t - stop) / 0.7);
+  x += (hang.$1 + 1.2 * math.sin(down * math.pi) - x) * down;
   y += (hang.$2 - y) * down;
-  return (x, y, down > 0.45 ? 'rest' : e > 0.5 ? b.$3 : a.$3);
+  return (x, y, down > 0.25 ? 'rest' : into > ready * 0.3 ? b.$3 : a.$3);
 }
 
 double _soft(double q) {

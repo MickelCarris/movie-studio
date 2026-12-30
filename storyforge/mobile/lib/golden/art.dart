@@ -9,6 +9,7 @@ import 'arms.dart';
 import 'birds.dart';
 import 'cx.dart';
 import 'faces.dart';
+import 'hands.dart';
 import 'motion.dart';
 import 'wardrobe.dart';
 import 'real.dart' show SceneLight;
@@ -468,6 +469,10 @@ void markFocus(Cx c, double x, double y, double r) {
 
 void hand(Cx c, double x, double y, double r, double ang, [C3 k = skin, double thumb = 1, double curl = 0]) {
   if (_alone(c, () => hand(c, x, y, r, ang, k, thumb, curl))) return;
+  if (paintedFigures) {
+    final open = handShape('flat'), shut = handShape('hold'), q = curl.clamp(0.0, 1.0);
+    return drawHand(c, x, y, r * 1.08, ang, [for (var i = 0; i < 16; i++) open[i] + (shut[i] - open[i]) * q], k, thumb);
+  }
   // A hand with a palm, four fingers and a thumb. (x, y) = palm centre;
   // at ang 0 the fingers point down. thumb = +1/-1 picks the side of the
   // thumb, curl 0..1 bends the fingers in (a holding hand).

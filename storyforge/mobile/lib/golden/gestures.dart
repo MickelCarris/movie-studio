@@ -147,8 +147,8 @@ class GestureDef {
           'brow' => (-4.5, -22.0),
           'mouth' => (-8.5, -11.0),
           'ear' => (1.5, -18.0),
-          'chest' => (-9.8, 8.0),
-          'apart' => (-2.0, 4.5), // before the chest, a little away from the other hand
+          'chest' => name == 'prays' ? (-10.35, 9.5) : name == 'claps' ? (-10.3, 10.0) : (-9.8, 8.0),
+          'apart' => (-5.0, 11.8), // before the chest, a little away from the other hand
           'eye' => (-6.0, -18.5),
           'hip' => (1.0, 20.5),
           _ => (e.$3 <= 35 ? math.sin(e.$3 * math.pi / 180) * 20.4 + 0.9 : math.sin(e.$3 * math.pi / 180) * 21.2, math.cos(e.$3 * math.pi / 180) * (e.$3 <= 35 ? 21.8 : 21.2)),
@@ -239,8 +239,8 @@ void paintGesture(Cx c, CharLook lk, GestureDef g, double x, double gy, double h
         'hip' => 'fist',
         'mouth' || 'head' || 'brow' => 'flat',
         'eye' => 'flat',
-        'apart' => 'flat',
-        'chest' => const {'claps', 'prays'}.contains(g.name) ? 'flat' : 'rest',
+        'apart' => front ? 'press' : 'flat',
+        'chest' => front ? 'press' : 'rest',
         'ear' => 'open',
         _ => RegExp(r'^(?:holds|picks|takes|grabs|drinks|throws|pulls|digs|sweeps|reads|unfolds|lifts|shows)').hasMatch(g.name)
             ? 'hold'
@@ -277,7 +277,7 @@ void paintGesture(Cx c, CharLook lk, GestureDef g, double x, double gy, double h
     if (!front && oy > -8 && !face) continue;
     final s = shoulderPos[side] ?? (x + side * 11.2 * u, gy - lift - 59 * u);
     handPos[side] = drawArm(c, lk, side, s, (s.$1 + side * ox * u, s.$2 + oy * u), u,
-        pose: pose(side), palm: g.name == 'prays' && g.spotAt(t, side) == 'chest' ? math.pi - side * 0.12 : g.name == 'claps' ? math.pi - side * 0.35 : null, wrist: side * lag, air: true, stretch: 1.16, chub: lk.body == 'bala' ? 1.12 : 1, hint: g.spotAt(t, side) == 'hip' ? (s.$1 + side * 13 * u, s.$2 + 10 * u) : null);
+        pose: pose(side), palm: g.name == 'prays' && g.spotAt(t, side) == 'chest' ? math.pi + side * 0.06 : g.name == 'claps' ? math.pi - side * 0.32 : null, wrist: side * lag, air: true, stretch: 1.16, chub: lk.body == 'bala' ? 1.12 : 1, hint: g.spotAt(t, side) == 'hip' ? (s.$1 + side * 13 * u, s.$2 + 10 * u) : null);
   }
   c.restore();
 }
