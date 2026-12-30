@@ -1,0 +1,138 @@
+"""Malli from the picture, alive: bones, face, plaits and skirt. Metres, looks to -Y."""
+import numpy as np, bpy
+from PIL import Image
+from scipy import ndimage as nd
+import os
+D=os.path.join(os.path.dirname(os.path.abspath(__file__)),'models','malli_')
+K=1.25/650
+def st(a,b,u):
+    t=np.clip((u-a)/(b-a),0,1);return t*t*(3-2*t)
+def R(ax,a):
+    c,s=np.cos(a),np.sin(a);return np.array({'x':[[1,0,0],[0,c,-s],[0,s,c]],'y':[[c,0,s],[0,1,0],[-s,0,c]],'z':[[c,-s,0],[s,c,0],[0,0,1]]}[ax])
+def m(p): p=np.asarray(p,float);return np.stack([(p[...,0]-672)*K,-p[...,2]*K,(710-p[...,1])*K],-1)
+class Act:
+    """All that can move, at one moment."""
+    def __init__(s,**k):
+        s.x=s.y=s.turn=0.;s.lift=0.;s.lean=s.sway=s.twist=0.;s.nod=s.shake=s.tilt=0.
+        s.arm={1:(0.,0.,.12,0.),-1:(0.,0.,.12,0.)}   # forward, outwards, elbow, turn of the upper arm
+        s.wrist={1:0.,-1:0.};s.roll={1:0.,-1:0.};s.open={1:0.,-1:0.}   # roll: palm turns outwards, open: fingers stretch
+        s.foot={1:(0.,0.,0.),-1:(0.,0.,0.)}          # forward, up, toe up
+        s.blink=0.;s.brow=0.;s.mouth={}              # mouth: smile / open / wide 0..1
+        s.flow=(0.,0.);s.hair=(0.,0.);s.t=0.;s.__dict__.update(k)
+class Malli:
+    HIP,KNEE,ANK=415,535,683
+    def __init__(s,mat=None):
+        d=np.load(D+'rig.npz');s.d={k:d[k] for k in d.files};d=s.d
+        s.V=m(d['P']);s.y=d['P'][:,1];F=d['F'];me=bpy.data.meshes.new('malli')
+        me.vertices.add(len(s.V));me.loops.add(F.size);me.polygons.add(len(F));me.loops.foreach_set('vertex_index',F.ravel());me.polygons.foreach_set('loop_start',np.arange(0,F.size,3,dtype=np.int32));me.polygons.foreach_set('use_smooth',np.ones(len(F),bool))
+        me.vertices.foreach_set('co',s.V.astype(np.float32).ravel());me.update(calc_edges=True)
+        b=d['base']/255.;lin=np.where(b<=.04045,b/12.92,((b+.055)/1.055)**2.4)
+        me.color_attributes.new('Col','FLOAT_COLOR','POINT').data.foreach_set('color',np.c_[lin,np.ones(len(b))].astype(np.float32).ravel())
+        me.attributes.new('wf','FLOAT','POINT').data.foreach_set('value',d['wf'])
+        dark=np.clip((75-d['base'].mean(1))/30,0,1);me.attributes.new('hair','FLOAT','POINT').data.foreach_set('value',dark.astype(np.float32))
+        u=d['U'];uv=np.stack([(u[:,0]-480)/380,1-(u[:,1]-40)/696],1)[F.ravel()];me.uv_layers.new(name='UVMap').data.foreach_set('uv',uv.astype(np.float32).ravel())
+        s.me=me;s.ob=bpy.data.objects.new('malli',me);bpy.context.scene.collection.objects.link(s.ob)
+        s.face_setup();s.material();me.materials.append(s.mat)
+        s.hp=m([672,s.HIP,float(d['legz'])*0+0]);s.neck=m([672,238,float(np.median(d['P'][(d['part']==0)&(abs(d['P'][:,0]-672)<20)&(abs(s.y-238)<5),2]))])
+    # ---- face: her own pictures, mixed
+    def face_setup(s):
+        g=lambda n:np.array(Image.open(D+n+'.png')).astype(np.float32)/255
+        s.front=g('noarm');s.box=(slice(4*60,4*196),slice(4*112,4*272));alt={}
+        for k,(img,ov) in dict(smile=('happy','SMILE'),open=('frightened','SLIGHT_OPEN'),wide=('surprised','WIDE_OPEN')).items():
+            a=np.array(Image.open(D+f'mouth_{ov.lower()}.png'));a=np.array(Image.fromarray(a).resize((1520,2784),Image.BICUBIC)).astype(np.float32)/255
+            yy,xx=np.mgrid[0:2784,0:1520];e=np.clip(1.25-np.hypot((xx-(672-480)*4)/(31*4),(yy-(200.5-40)*4)/(21.5*4)),0,.35)/.35
+            i=g(img);w=(e*(a>.02))[...,None]
+            # same light on both: match the skin round the mouth
+            ring=(e>.02)&(e<.5);off=(s.front[ring][:,:3]-i[ring][:,:3]).mean(0);alt[k]=(np.clip(i[...,:3]+off,0,1)[s.box],w[s.box])
+        s.alt=alt
+        im=s.img=bpy.data.images.new('face',1520,2784,alpha=False);im.colorspace_settings.name='sRGB'
+    def face(s,a):
+        f=s.front[...,:3].copy();fb=f[s.box]
+        tot=sum(a.mouth.values());
+        for k,v in a.mouth.items():
+            if v>0: c,w=s.alt[k];fb[:]=fb+(c-fb)*(w*min(1,v/max(1,tot)))
+        # brows and lids: the picture itself is pulled, nothing is painted over
+        yy,xx=np.mgrid[0:fb.shape[0],0:fb.shape[1]].astype(np.float32);Y=yy/4+100;X=xx/4+592;src=Y.copy();dk=[]
+        if abs(a.brow)>.01:
+            w=np.exp(-((abs(X-672)-28)/15)**2)*np.exp(-((Y-137)/8.5)**2);src=src+w*a.brow*3.2
+        bl=float(np.clip(a.blink,0,1))
+        if bl>.01:
+            for ex in(644.6,701.2):
+                q=(X-ex)/16.5;on=abs(q)<1;e=np.sqrt(np.clip(1-q**2,0,1));top=159.5-12.2*e;bot=159.5+8.2*e;crease=top-4.5*e-.5
+                lid=top+(bot-top)*bl;lash=2.6*e
+                inlid=on&(Y>crease)&(Y<=lid);t=(Y-crease)/np.maximum(lid-crease,.1);rest=top-lash
+                s1=np.where(Y>lid-lash,top-(lid-Y),crease+(rest-crease)*np.clip((Y-crease)/np.maximum(lid-lash-crease,.1),0,1))
+                src=np.where(inlid,s1,src);dk.append((on,lid,e,bl))
+        if bl>.01 or abs(a.brow)>.01:
+            sy=(src-100)*4
+            for c in range(3): fb[...,c]=nd.map_coordinates(fb[...,c].copy(),[sy,xx],order=1,mode='nearest')
+        for on,lid,e,b_ in dk:      # lashes on the edge of the lid, and a soft fold above
+            k=np.where(on,np.exp(-((Y-lid)/(.55+.75*e))**4),0)*min(1,b_*3);fb[:]=fb*(1-.92*k[...,None])+np.array([.07,.035,.025])*(.92*k[...,None])
+        o=np.ones((2784,1520,4),np.float32);o[...,:3]=f;
+        im=bpy.data.images.new('face',1520,2784,alpha=False);im.pixels.foreach_set(o[::-1].ravel());im.update();old=s.tex.image;s.tex.image=im
+        if old: bpy.data.images.remove(old)
+    def material(s):
+        ma=s.mat=bpy.data.materials.new('malli');ma.use_nodes=True;t=ma.node_tree;b=t.nodes['Principled BSDF'];N=t.nodes.new;k=t.links.new
+        vc=N('ShaderNodeVertexColor');vc.layer_name='Col';im=s.tex=N('ShaderNodeTexImage');im.image=s.img;im.interpolation='Cubic';at=N('ShaderNodeAttribute');at.attribute_name='wf';mx=N('ShaderNodeMixRGB')
+        k(at.outputs['Fac'],mx.inputs[0]);k(vc.outputs[0],mx.inputs[1]);k(im.outputs[0],mx.inputs[2]);k(mx.outputs[0],b.inputs['Base Color']);k(mx.outputs[0],b.inputs['Emission Color']);b.inputs['Emission Strength'].default_value=.12
+        h=N('ShaderNodeAttribute');h.attribute_name='hair';r=N('ShaderNodeMath');r.operation='MULTIPLY_ADD';k(h.outputs['Fac'],r.inputs[0]);r.inputs[1].default_value=-.2;r.inputs[2].default_value=.6;k(r.outputs[0],b.inputs['Roughness'])
+        b.inputs['Specular IOR Level'].default_value=.3;b.inputs['Subsurface Weight'].default_value=.10;b.inputs['Subsurface Scale'].default_value=.006;b.inputs['Subsurface Radius'].default_value=(1,.45,.3)
+    # ---- body
+    def pose(s,a):
+        d=s.d;V=s.V;y=s.y;s.face(a);O=V.copy()
+        hip=np.array([0,0,(710-s.HIP)*K]);B=R('z',a.twist)@R('y',a.sway)@R('x',a.lean)
+        up=st(418,385,y)[:,None]              # the back bends above the belt
+        bod=lambda v:(v-hip)@B.T+hip+[0,0,a.lift]
+        # arms, before the body moves
+        for i,sd in enumerate((1,-1)):
+            S,E,W=(m(d[k][i]) for k in'SEW');fw,out,el,tw=a.arm[sd]
+            u=(E-S)/np.linalg.norm(E-S);Ru=R('y',-sd*out)@R('x',fw)
+            w=d['armw']*(sd*(d['P'][:,0]-672)>0);on=w>.001;v=V[on]
+            e=st(358,386,y[on])[:,None];h=st(438,456,y[on])[:,None]
+            Re=R('x',el);hinge=E+[0,.0,0]
+            if a.open[sd]:
+                f_=d['fw'][on];th=-sd*a.open[sd]*d['fa'][on]*f_;j_=m(d['fj'][on]);q=v-j_;c_,s_=np.cos(th),np.sin(th);v=np.where(f_[:,None]>0,j_+np.stack([c_*q[:,0]+s_*q[:,2],q[:,1],-s_*q[:,0]+c_*q[:,2]],1),v)
+                g=(st(466,486,y[on])*st(26,20,d['P'][on,2]-(d['W'][i][2]))*(d['part'][on]==2))[:,None];kn=W+np.array([0,0,-29*K]);v=v*(1-g)+g*((v-kn)@R('y',-sd*a.open[sd]*.25).T+kn)
+            if a.roll[sd]:
+                g=a.roll[sd]*sd*st(380,440,y[on]);c_,s_=np.cos(g),np.sin(g);ce=E+(W-E)*np.clip((y[on]-372)/74,0,1)[:,None];q=v-ce;v=ce+np.stack([c_*q[:,0]-s_*q[:,1],s_*q[:,0]+c_*q[:,1],q[:,2]],1)
+            v1=v*(1-h)+h*((v-W)@R('y',-sd*a.wrist[sd]).T+W)
+            v1=(v1-hinge)@Re.T*e+(v1-hinge)*(1-e)+hinge
+            if tw:   # the upper arm turns more and more towards the elbow
+                g=tw*sd*st(300,372,y[on]);c_,s_=np.cos(g)[:,None],np.sin(g)[:,None];q=v1-S;v1=S+q*c_+np.cross(u,q)*s_+u*(q@u)[:,None]*(1-c_)
+            v1=(v1-S)@Ru.T+S;w=w[on][:,None];O[on]=O[on]*(1-w)+v1*w
+        # head and plaits
+        H=R('z',a.shake)@R('y',a.tilt)@R('x',a.nod);w=d['headw'][:,None];O=O*(1-w)+w*((O-s.neck)@H.T+s.neck)
+        p=(d['plait']*st(232,345,y))[:,None];O=O+p*np.array([a.hair[0],a.hair[1],0])
+        O=(bod(O))*up+(O+[0,0,a.lift])*(1-up)
+        # legs and what the skirt does about them
+        lz=-float(d['legz'])*K;fl=st(425,640,y)
+        for i,sd in enumerate((1,-1)):
+            f,z,toe=a.foot[sd];hp=np.array([lz,(710-s.HIP)*K+a.lift]);k0=np.array([lz,(710-s.KNEE)*K]);a0=np.array([lz,(710-s.ANK)*K]);an=a0+[-f,z]
+            l1,l2=(s.KNEE-s.HIP)*K,(s.ANK-s.KNEE)*K;v=an-hp;Ln=min(np.linalg.norm(v),(l1+l2)*.9995);v=v/np.linalg.norm(v);q=(l1*l1-l2*l2+Ln*Ln)/(2*Ln);hh=np.sqrt(max(0,l1*l1-q*q));kn=hp+v*q+hh*np.array([v[1],-v[0]])*(1 if v[1]<0 else -1)
+            if kn[0]>(hp+v*q)[0]: kn=2*(hp+v*q)-kn
+            shin=(an-kn)/np.linalg.norm(an-kn);an2=kn+shin*l2;ang=np.arctan2(-shin[0],-shin[1])
+            on=d['leg']&(sd*(d['P'][:,0]-672)>0);v0=V[on];L=np.array([sd*float(d['legx'])*K,a0[0],a0[1]])
+            Rs=R('x',-ang);v1=(v0-L)@Rs.T;v2=(v0-L)@R('x',-toe).T;w=st(676,690,y[on])[:,None]
+            O[on]=v1*(1-w)+v2*w+[L[0],an2[0],an2[1]]
+            side=st(-.05,.05,sd*V[:,0]);frt=V[:,1]<lz-.005;zz=V[:,2]
+            depth=np.clip((hp[1]-zz)/max(.05,hp[1]-kn[1]),0,1);below=np.clip((kn[1]-zz)/max(.05,kn[1]-an2[1]),0,1)
+            reach=(kn[0]-lz)*depth+(an2[0]-kn[0])*below*.75
+            push=np.where(frt,np.minimum(0,reach),np.maximum(0,reach))*side
+            O[:,1]+=np.where(d['skirt'],push,0)
+        sk=d['skirt'];O[sk]+=np.stack([a.flow[0]*fl[sk],a.flow[1]*fl[sk],0*fl[sk]],1)
+        O=O@R('z',a.turn).T+[a.x,a.y,0];s.me.vertices.foreach_set('co',O.astype(np.float32).ravel());s.me.update()
+def walk(a,dist,amount=1.,stride=.56):
+    ph=dist/stride;c=2*np.pi*ph
+    for sd,off in((1,0.),(-1,.5)):
+        q=(ph+off)%1;h=stride*.30*amount
+        if q<.6:
+            u=q/.6;f=h-2*h*u;toe=.25*(1-u/.15) if u<.15 else -.7*float(st(.72,1,u));z=.040*float(st(.72,1,u))
+        else:
+            u=(q-.6)/.4;f=-h+2*h*(u*u*(3-2*u));z=.040*(1-u)+.045*np.sin(np.pi*u);toe=-.7*(1-float(st(0,.6,u)))+.25*float(st(.5,1,u))
+        a.foot[sd]=(f,z*amount,toe*amount)
+    a.lift=(-.012-.010*np.cos(2*c-.9))*amount;a.sway=.028*np.sin(c+.5)*amount;a.twist=.08*np.cos(c-.4)*amount;a.lean=.035*amount
+    for sd in(1,-1):
+        w=-sd*np.cos(c-.4);a.arm[sd]=(-(.36*w+.02)*amount,.05*amount,-(.22+.16*max(0,w))*amount-.1*(1-amount),0.)
+    a.flow=(.014*np.sin(c)*amount,(.012+.010*np.sin(2*c))*amount);a.hair=(.010*np.sin(c-.5)*amount,-.008*(1+np.sin(2*c-.6))*amount)
+    a.tilt=-.025*np.sin(c+.5)*amount;a.nod=(-.01+.014*np.sin(2*c))*amount;a.shake=-a.twist*.7
+    return a
