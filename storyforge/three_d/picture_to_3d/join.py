@@ -27,8 +27,15 @@ hc=np.array([cx,140,H[:,2].mean()]); hc[2]=nose(H)-75
 zn=nose(H); f=H[:,2]<zn-105; H[f,2]=zn-105+(H[f,2]-zn+105)*.55
 bz=B[:,2]
 br=np.clip((abs(B[:,0]-cx)-30)/5,0,1)*np.clip((B[:,1]-192)/5,0,1)*(bz<zn-45)
-q=np.clip((232-B[:,1])/14,0,1)*(1-br); B=B+(q*np.where(B[:,1]<205,.45,.30))[:,None]*(hc-B)
+q=np.clip((232-B[:,1])/14,0,1)*(1-br); B=B+(q*np.where(B[:,1]<205,.55,.42))[:,None]*(hc-B)
 A=L(len(B),BF)
+# a stray lump on the blouse
+k=np.exp(-(((B[:,0]-cx)/13)**2+((B[:,1]-330)/11)**2)**2)*(B[:,2]>B[:,2].mean())
+for _ in range(500): B=B+k[:,None]*.9*(A@B-B)
+A=L(len(H),HF)
+for s_ in(-1,1):
+    k=np.exp(-(((H[:,0]-cx-s_*20)/6)**2+((H[:,1]-196)/6)**2)**2)*(H[:,2]>zn-45)
+    for _ in range(60): H=H+k[:,None]*.6*(A@H-H)
 P=np.concatenate([B,H]); F=np.concatenate([BF,HF+len(B)]); part=np.r_[np.zeros(len(B)),np.ones(len(H))]
 N=normals(P,F)
 if N[part==1][:,2][H[:,2]>nose(H)-20].mean()<0: F=F[:,::-1]; N=-N; print('flip')
@@ -36,7 +43,7 @@ if N[part==1][:,2][H[:,2]>nose(H)-20].mean()<0: F=F[:,::-1]; N=-N; print('flip')
 S=2; W_=300*S;Ht=700*S; ix=lambda P:(np.clip(((P[:,0]-525)*S).astype(int),0,W_-1),np.clip(((P[:,1]-40)*S).astype(int),0,Ht-1))
 def seen(depth,a,b):
     D=np.full((Ht,W_),-1e9); np.maximum.at(D,(b,a),depth); D=nd.grey_closing(D,3); return depth>nd.maximum_filter(D,3)[b,a]-3.0
-xi,yi=ix(P); vis=seen(P[:,2],xi,yi); wf=np.clip((N[:,2]-.18)/.30,0,1)*vis
+xi,yi=ix(P); vis=seen(P[:,2],xi,yi); wf=np.clip((N[:,2]-.04)/.16,0,1)*vis
 fr=np.array(Image.open('x4_front.png')).astype(float)
 def samp(im,x,y):
     a=np.clip(((x-480)*4).astype(int),0,im.shape[1]-1);b=np.clip(((y-40)*4).astype(int),0,im.shape[0]-1);return im[b,a]

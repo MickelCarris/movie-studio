@@ -16,6 +16,7 @@ for n,s in(('side_left',1),('side_right',-1)):
     S=2;W_,Ht=800,1500; a=np.clip(((x-480)*S).astype(int),0,W_-1);b=np.clip(((P[:,1]-30)*S).astype(int),0,Ht-1);dep=s*P[:,0]
     D=np.full((Ht,W_),-1e9);np.maximum.at(D,(b,a),dep);D=nd.grey_closing(D,3);vis=dep>nd.maximum_filter(D,3)[b,a]-3
     c=samp(im,x,P[:,1]); w=np.clip((s*N[:,0]-.25)/.35,0,1)*vis*np.clip((c[:,3]-150)/80,0,1)
+    lm=c[:,:3].mean(1); c[:,:3]*=np.where((part==1)&(lm>150),150/np.maximum(lm,1),1)[:,None]
     # hair of the picture's side view may only colour hair, never a cheek
     w=w*(1-wf)*.9; C+=c[:,:3]*w[:,None];T+=w; print(n,xn,(w>.4).mean())
 # the back: her blouse and skirt as the asset sheets have them, without plaits and arms
