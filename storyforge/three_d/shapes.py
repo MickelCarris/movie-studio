@@ -41,6 +41,8 @@ class Part:
         uv.data.foreach_set('uv', np.stack([jj / (m if wrap else m - 1), ii / (n - 1)], -1).astype(np.float32).ravel())
         if col:
             me.color_attributes.new('Col', 'FLOAT_COLOR', 'POINT')
+        me.attributes.new('rest', 'FLOAT_VECTOR', 'POINT')
+        self.first = True
         me.materials.append(mat)
         self.ob = bpy.data.objects.new(name, me)
         bpy.context.scene.collection.objects.link(self.ob)
@@ -48,10 +50,30 @@ class Part:
 
     def set(self, p, col=None):
         self.me.vertices.foreach_set('co', np.asarray(p, np.float32).reshape(-1))
+        if self.first:  # pores and threads belong to the place on the body, they do not swim
+            self.me.attributes['rest'].data.foreach_set('vector', np.asarray(p, np.float32).reshape(-1))
+            self.first = False
         if col is not None:
             c = np.concatenate([np.asarray(col, np.float32).reshape(-1, 3), np.ones((self.n * self.m, 1), np.float32)], 1)
             self.me.color_attributes['Col'].data.foreach_set('color', c.ravel())
         self.me.update()
+
+
+class Strands:
+    """Real hairs: count curves of n points each."""
+
+    def __init__(self, name, count, n, mat):
+        self.count, self.n = count, n
+        d = self.d = bpy.data.hair_curves.new(name)
+        d.add_curves([n] * count)
+        d.materials.append(mat)
+        self.ob = bpy.data.objects.new(name, d)
+        bpy.context.scene.collection.objects.link(self.ob)
+
+    def set(self, p, rad):
+        self.d.points.foreach_set('position', np.asarray(p, np.float32).reshape(-1))
+        self.d.points.foreach_set('radius', np.broadcast_to(np.asarray(rad, np.float32), (self.count, self.n)).ravel().copy())
+        self.d.update_tag()
 
 
 def curve(pts, n):

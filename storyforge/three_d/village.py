@@ -51,12 +51,12 @@ def house(x, y, wall, width=4.4, seed=0):
     bpy.context.scene.collection.objects.link(e)
     e.location = (x, y, 0)
     W = width / 2
-    plaster = M.plain('plaster', wall, 0.85, bump=(7, 0.35, 0.02), vary=0.13, vscale=1.6)
-    wood = M.plain('wood', '#5b3219', 0.45, bump=(24, 0.3, 0.004), vary=0.25, vscale=9)
-    floor = M.plain('redoxide', '#8f2f22', 0.35, vary=0.12)
-    white = M.plain('chunam', '#efe6d6', 0.8)
+    plaster = M.plain('plaster', wall, 0.95, vary=0.10, vscale=1.6, old=0.9)
+    wood = M.plain('wood', '#4f2f1c', 0.70, bump=(16, 0.8, 0.010), vary=0.45, vscale=16, grain=(1.6, 1.6, 0.09))
+    floor = M.plain('redoxide', '#7f2c20', 0.72, vary=0.15, old=0.9)
+    white = M.plain('chunam', '#e4dac8', 0.95, old=1.0)
     dark = M.plain('dark', '#120b08', 0.9)
-    tile = M.plain('tile', '#b4532c', 0.75, bump=(30, 0.4, 0.004), vary=0.35, vscale=2.7)
+    tile = M.plain('tile', '#b4532c', 0.75, vary=0.45, vscale=2.7, old=0.7)
     _box('base', -W - 0.15, W + 0.15, -1.3, 3.2, 0, 0.42, floor, 0.03, e)
     _box('step', -0.55, 0.55, -1.65, -1.25, 0, 0.21, floor, 0.02, e)
     for i in range(int((width + 0.3) / 0.3)):
@@ -116,7 +116,7 @@ def house(x, y, wall, width=4.4, seed=0):
 
 def palm(x, y, h=6.0, lean=(0.8, 0.1), seed=1, sway=None):
     rnd = random.Random(seed)
-    bark = looks.plain('bark', '#80664c', 0.9, bump=(14, 0.8, 0.03), vary=0.3, vscale=5)
+    bark = looks.plain('bark', '#7a6450', 0.95, bump=(9, 1.0, 0.05), vary=0.5, vscale=7, grain=(1, 1, 3.0))
     lf = looks.leaf('frond', '#4d8427')
     n = 90
     t = np.linspace(0, 1, n)
@@ -218,7 +218,7 @@ def ground(seed=3):
 
 
 def pot(x, y, s=1.0):
-    clay = looks.plain('clay', '#b5562d', 0.6, vary=0.18, bump=(40, 0.2, 0.002))
+    clay = looks.plain('clay', '#a04c2a', 0.92, vary=0.25, vscale=5, old=0.75)
     z = np.array([0, 0.01, 0.05, 0.14, 0.22, 0.28, 0.31, 0.335, 0.35, 0.34, 0.30])
     r = np.array([0.001, 0.09, 0.15, 0.185, 0.165, 0.11, 0.085, 0.10, 0.115, 0.095, 0.08])
     a = np.linspace(0, 2 * np.pi, 40, endpoint=False)
@@ -286,7 +286,7 @@ def light(sun=(0.95, 0.0, -0.55), strength=4.4):
     t.links.new(mx.outputs[0], bg.inputs[0])
     bg.inputs[1].default_value = 0.95
     l = bpy.data.lights.new('sun', 'SUN')
-    l.energy, l.angle, l.color = strength, 0.03, (1.0, 0.80, 0.56)
+    l.energy, l.angle, l.color = strength, 0.05, (1.0, 0.80, 0.56)
     o = bpy.data.objects.new('sun', l)
     o.rotation_euler = sun
     sc.collection.objects.link(o)
