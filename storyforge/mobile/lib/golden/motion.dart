@@ -162,11 +162,11 @@ class Figure {
   /// A piece of cloth or hair hanging from the line ([x0]..[x1], [y0]) down to
   /// ([X0]..[X1], [y1]) (as drawn at rest). Gives back where each of its points
   /// is now. [stiff]: how tight it sits; [drag]: how much air it catches; [g]:
-  /// how straight it hangs down when the body leans. [push]: how far legs press
+  /// how straight it hangs down when the body leans; [calm]: how heavy and slow it is. [push]: how far legs press
   /// the edge out at a depth 0..1 (left edge, right edge), in drawn units. [legs]: how
   /// far left and right the legs are there: the cloth never lets them through.
   Cloth cloth(String part, double x0, double x1, double y0, double nx0, double nx1, double y1,
-      {int cols = 4, double stiff = 95, double drag = 4.2, double g = 0.6, double most = 12, (double, double) Function(double v)? push, (double, double) Function(double v)? legs}) {
+      {int cols = 4, double stiff = 95, double drag = 4.2, double g = 0.6, double most = 12, double calm = 2.2, (double, double) Function(double v)? push, (double, double) Function(double v)? legs}) {
     final out = Cloth._(x0, x1, y0, nx0, nx1, y1, cols);
     if (still) {
       if (push != null) {
@@ -201,7 +201,7 @@ class Figure {
           need = (l * (1 - f) + rr * f) * mirror / _u;
           tx += need;
         }
-        node.step(tx, ty, pdx, pdy, tight * (1 - 0.18 * i), drag, air + _gust(j * 0.7 + part.length), dt, most * v);
+        node.step(tx, ty, pdx, pdy, tight * (1 - 0.18 * i), drag, air + _gust(j * 0.7 + part.length), dt, most * v, calm);
         pdx = node.dx;
         pdy = node.dy;
         // swung out, it does not reach as far down
@@ -224,7 +224,7 @@ class Figure {
 class _Node {
   double dx = 0, dy = 0, wx = 0, wy = 0;
   double? tx, ty;
-  void step(double x, double y, double pdx, double pdy, double stiff, double drag, double air, double dt, double most) {
+  void step(double x, double y, double pdx, double pdy, double stiff, double drag, double air, double dt, double most, double calm) {
     final ox = tx, oy = ty;
     tx = x;
     ty = y;
@@ -236,8 +236,8 @@ class _Node {
     }
     final n = math.max(1, (dt * 120).ceil()), h = dt / n;
     for (var i = 0; i < n; i++) {
-      wx += (-stiff * (dx - 0.85 * pdx) - drag * (wx - air) - 2.2 * (wx - vx)) * h;
-      wy += (-stiff * 1.6 * (dy - 0.85 * pdy) - drag * wy - 5 * (wy - vy)) * h;
+      wx += (-stiff * (dx - 0.85 * pdx) - drag * (wx - air) - calm * (wx - vx)) * h;
+      wy += (-stiff * 1.6 * (dy - 0.85 * pdy) - drag * wy - (5 + calm * 0.6) * (wy - vy)) * h;
       dx += (wx - vx) * h;
       dy += (wy - vy) * h;
     }

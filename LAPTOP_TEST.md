@@ -800,3 +800,11 @@ On the phone (install over the old app; never uninstall it, that deletes films):
 3. Winding back and forth in the preview: the clothes should not jump about.
 4. Minutes of making per minute of film: about as before? (In the cloud it was the same.)
 Checked in the cloud only: pictures, measurements and test films without real voices.
+
+## New clothes, hair and jewellery (2026-12-30, golden-seed-app)
+On the phone (install over the old app; never uninstall it, that deletes films):
+1. Watch first with Malli dancing, running and sitting: is the dress slow and heavy enough now?
+2. Look at all four, front, side and back: silk with borders, saree pleats and pallu, shirt with collar and pocket, shorts, plaits.
+   The four kept their colours; Malli's dress is longer (below the knee) by the user's wish for a better dress.
+3. A new character in the script gets the same kind of clothes in its own colours.
+4. Minutes of making per minute of film, and heat.

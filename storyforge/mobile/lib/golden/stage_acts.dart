@@ -933,12 +933,12 @@ StageCue? stageFor(String text, {required List<String> people, required String? 
   if (has('danc(?:es?|ing)')) {
     final p = who.take(4).toList();
     return StageCue(
-        _s(4.0, [
+        _s(5.4, [
           for (var i = 0; i < p.length; i++)
             _a('ABCD'[i], [
               for (var q = 0; q < 10; q++)
                 {
-                  't': q * 0.42,
+                  't': q * 0.6,
                   'x': (i - (p.length - 1) / 2) * 125 + (q % 4 < 2 ? -12 : 12),
                   // down into the knees on the beat, one foot up after it
                   'y': q.isOdd ? 4.0 : 0,
@@ -953,10 +953,10 @@ StageCue? stageFor(String text, {required List<String> people, required String? 
                 },
             ])
         ], fx: [
-          _f('notes', 0.2, 4.0, at: 'A.head')
+          _f('notes', 0.2, 5.4, at: 'A.head')
         ]),
         p,
-        sounds: [for (var q = 0; q < 9; q++) (q * 0.42, 'jingle', 0.5)]);
+        sounds: [for (var q = 0; q < 9; q++) (q * 0.6, 'jingle', 0.5)]);
   }
   if (has('laughs?|laughing|giggles?') && (n > 1 || people.isEmpty) && !has('helps?')) {
     final p = who.take(4).toList();

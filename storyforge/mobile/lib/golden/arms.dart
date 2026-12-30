@@ -6,6 +6,7 @@ import 'dart:math' as math;
 import 'art.dart';
 import 'cx.dart';
 import 'motion.dart' show lastFigure;
+import 'wardrobe.dart' as wear show bangles, sleeve;
 
 /// Length of the upper arm and the forearm, in % of the body height.
 const upperArm = 12.0, foreArm = 11.2;
@@ -150,6 +151,15 @@ Pt drawArm(Cx c, CharLook lk, int side, Pt s, Pt h, double u,
   // the hand follows the forearm; the wrist gives a little
   final turn = palm ?? (fa - math.pi / 2 + wrist.clamp(-1.0, 1.0));
   poseHand(c, p.$1, p.$2, 3.15 * u, turn, pose, skin, dark, -side.toDouble());
+  if (paintedFigures && (lk.body == 'malli' || lk.body == 'grandma')) {
+    final gold = air ? inAir(lk.jewel) : lk.jewel, glass = air ? inAir(lk.accent) : lk.accent;
+    wear.bangles(c, wr.$1 - math.cos(fa) * 1.2 * u, wr.$2 - math.sin(fa) * 1.2 * u, fa, 3.7 * u, u, lk.body == 'malli' ? [gold, glass, gold] : [gold, gold]);
+  }
+  if (paintedFigures) {
+    c.painted = was;
+    wear.sleeve(c, lk, sh, e, u, chub, air ? inAir : (k) => k);
+    return p;
+  }
   // the sleeve sits on the upper arm and opens a little at its hem
   final q1 = 0.5, mx = sh.$1 + (e.$1 - sh.$1) * q1, my = sh.$2 + (e.$2 - sh.$2) * q1;
   if (edge) {
