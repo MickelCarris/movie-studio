@@ -238,19 +238,21 @@ class PlanResult {
   PlanResult(this.episode, this.notes, {this.newPlaces = const [], this.newActions = const [], this.lines = const {}, this.lineShots = const {}});
 }
 
+/// Words of trouble: only then do people look worried or angry of themselves.
+final _trouble = RegExp(r"\b(?:afraid|scared|sorry|fear|help|dark|darkness|night|shadows?|ghosts?|alone|gone|lost|missing|dies?|died|dead|death|danger(?:ous)?|careful|run|hide|behind|strangers?|nobody|curse[ds]?|cry|crying|cried|blood|kill(?:ed)?|screams?|warn(?:ed|ing)?|wrong|trouble|sick|hurts?|pain|sad|stolen?|stole|thief|never|don't|no|not|must|remember|leave|taken|broken?|lie|lied|liar|enemy)\b");
+final _warm = RegExp(r"\b(?:wow|yay|haha|hello|hi|good morning|lovely|beautiful|pretty|nice|great|yummy|tasty|sweet|happy|love|dear|darling|little ones?|my child|come here|thank|thanks|welcome|well done|done|finally|brilliant|best|handsome|smart|shin(?:e|es|ing)|fun|play|gift|laugh|wonderful|super|congratulations)\b");
+
 String _exprFor(String line, GoldenCharacter ch) {
-  final l = line.toLowerCase();
-  if (_has(l, ['afraid', 'scared', 'sorry', 'please', "don't", 'never', 'fear', 'help', 'no!', 'remember'])) {
-    return 'worried';
-  }
+  final l = line.toLowerCase().replaceAll('’', "'"), trouble = _trouble.hasMatch(l);
+  if (_has(l, ['afraid', 'scared', 'sorry', "don't", 'never', 'fear', 'help', 'no!', 'remember'])) return 'worried';
   if (_has(l, ['who took', 'who wrote', 'how dare', 'thief', 'stop it', 'get out', 'stole'])) return 'angry';
-  if (_has(l, ['good morning', 'hello', 'lovely', 'great', 'done', 'thank', 'yay', 'haha', 'handsome', 'smart',
-    'wow', 'finally', 'brilliant', 'yummy', 'best', 'love'])) {
-    return 'smile';
-  }
+  if (_warm.hasMatch(l) && !trouble) return 'smile';
+  if (_has(l, ['please'])) return trouble ? 'worried' : 'smile';
   if (line.contains('!') || RegExp(r'^\W*\w+\?').hasMatch(line) || line.trim().startsWith('...')) return 'surprised';
-  if (line.contains('?')) return ch.expr == 'angry' ? 'surprised' : ch.expr;
-  return ch.expr;
+  // an ordinary line is said with an ordinary face, whoever says it
+  final own = !trouble && const {'worried', 'angry'}.contains(ch.expr) ? 'blank' : ch.expr;
+  if (line.contains('?')) return own == 'angry' ? 'surprised' : own;
+  return own;
 }
 
 /// Builds the shot list and sound plan from a script, by rules.

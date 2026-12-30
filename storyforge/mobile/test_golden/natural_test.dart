@@ -8,6 +8,7 @@ import 'package:gtest/golden/cast.dart';
 import 'package:gtest/golden/cx.dart';
 import 'package:gtest/golden/nature.dart';
 import 'package:gtest/golden/newcomers.dart';
+import 'package:gtest/golden/planner.dart';
 import 'package:gtest/golden/real.dart';
 import 'package:gtest/golden/rich_places.dart';
 import 'package:gtest/golden/scenes.dart' show blinkAt;
@@ -40,6 +41,17 @@ void main() {
       }
     }
     figureLight = null;
+  });
+
+  test('faces fit the words: warm lines smile, ordinary ones are calm', () {
+    String face(String line) => '${planEpisode(parseScript('TITLE: T\nSCENE 1 - Day. The village square.\n$line\n'), CastBook.builtIn()).episode.shots.lastWhere((s) => s.line != null).ex['expr']}';
+    expect(face('Bala: Wow! Can I hold it, please?'), 'smile');
+    expect(face('Grandma: Come here, my little ones.'), 'smile');
+    expect(face('Grandma: The rice is on the table.'), 'blank');
+    expect(face('Murugan: The bus comes at four.'), 'blank');
+    expect(face('Grandma: Something is wrong with the well tonight.'), 'worried');
+    expect(face('Murugan: Get out of my house!'), 'angry');
+    expect(face('Malli: Please help me!'), 'worried');
   });
 
   test('crow and animals are drawn standing, flying and walking', () {

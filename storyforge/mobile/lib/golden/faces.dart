@@ -13,8 +13,11 @@ import 'cx.dart';
 import 'wardrobe.dart';
 
 /// Size of the head and where its middle is, in % of the height above the feet.
-double headSize(String body) => body == 'bala' ? 12.7 : body == 'murugan' ? 11.9 : 12.2;
-const headUp = 78.6;
+double headSize(String body) => body == 'bala' ? 14.0 : body == 'murugan' ? 13.2 : 13.6;
+const headUp = 78.4;
+
+/// How low the eyes sit: a little below the middle, as in a child's face.
+const _eyeY = 0.115;
 
 /// One eye shut for a wink (0..1), on the left of the picture.
 double winkLeft = 0;
@@ -51,10 +54,10 @@ class _Kind {
 _Kind _kind(CharLook lk) {
   final old = lk.hair.r + lk.hair.g + lk.hair.b > 1.8;
   final k = switch (lk.body) {
-    'malli' => const _Kind(0.93, 0.16, 0.235, 0.178, 0.62, 1.0, 0.2, 1.2, 0, lashes: true),
-    'bala' => const _Kind(0.97, 0.11, 0.228, 0.172, 0.66, 0.8, 0.21, 1.35, 0),
-    'grandma' => _Kind(0.93, 0.17, 0.2, 0.128, 0.92, 0.95, 0.21, 0.95, old ? 1 : 0.12, lashes: true),
-    _ => const _Kind(0.95, 0.08, 0.19, 0.12, 1.05, 0.85, 0.22, 0.95, 0.25, stubble: true),
+    'malli' => const _Kind(0.95, 0.12, 0.222, 0.25, 0.5, 0.62, 0.185, 1.35, 0, lashes: true),
+    'bala' => const _Kind(0.98, 0.08, 0.212, 0.238, 0.52, 0.5, 0.195, 1.5, 0),
+    'grandma' => _Kind(0.95, 0.12, 0.196, 0.212, 0.56, 0.62, 0.195, 1.3, old ? 1 : 0.1, lashes: true),
+    _ => const _Kind(0.96, 0.05, 0.196, 0.215, 0.68, 0.6, 0.21, 1.2, 0.1, stubble: true),
   };
   final w = const {'oval': 0.94, 'wide': 1.06}[lk.faceShape] ?? 1.0, e = const {'big': 1.13, 'small': 0.88}[lk.eyes] ?? 1.0;
   return _Kind(k.wide * w, k.taper + (lk.faceShape == 'oval' ? 0.05 : 0), k.eye * e, k.eyeHigh * e * (lk.eyes == 'almond' ? 0.84 : 1), k.nose, k.lip, k.mouth, k.cheek, k.old, lashes: k.lashes, stubble: k.stubble);
@@ -72,8 +75,8 @@ double _straight(double x, double turn) => _sin(math.asin((x / 0.98).clamp(-1.0,
 /// The height of the face at ([x], [y]): what sticks out and what lies deep.
 double _relief(_Kind k, double x, double y, double smile) {
   final a = x.abs();
-  var h = -0.075 * _g(a - 0.4, 0.17) * _g(y - 0.07, 0.115); // eye sockets
-  h += 0.026 * _g(a - 0.35, 0.2) * _g(y + 0.17, 0.07); // brows
+  var h = -0.04 * _g(a - 0.4, 0.2) * _g(y - _eyeY, 0.15); // eye sockets
+  h += 0.014 * _g(a - 0.35, 0.2) * _g(y + 0.2, 0.09); // brows
   // the nose: a bridge that grows into the tip, and two wings
   final down = (y + 0.02) / 0.36;
   if (down > -0.3 && down < 1.6) {
@@ -84,13 +87,13 @@ double _relief(_Kind k, double x, double y, double smile) {
   h += (0.04 + 0.03 * smile) * k.cheek * _g(a - 0.48, 0.18) * _g(y - (0.42 - 0.03 * smile), 0.15);
   h -= 0.012 * _g(x, 0.022) * _g(y - 0.5, 0.04);
   h += 0.022 * k.lip * _g(x, 0.15) * _g(y - 0.6, 0.028) + 0.032 * k.lip * _g(x, 0.12) * _g(y - 0.695, 0.034);
-  h -= 0.028 * _g(x, 0.13) * _g(y - 0.785, 0.032);
-  h += 0.045 * _g(x, 0.15) * _g(y - 0.95, 0.085);
+  h -= 0.012 * _g(x, 0.13) * _g(y - 0.785, 0.04);
+  h += 0.028 * _g(x, 0.15) * _g(y - 0.95, 0.085);
   if (k.old > 0.5) {
     for (final q in const [-0.36, -0.46, -0.56]) {
-      h -= 0.006 * _g(y - q - 0.012 * _cos(x * 7), 0.024) * _g(x, 0.34);
+      h -= 0.003 * _g(y - q - 0.012 * _cos(x * 7), 0.024) * _g(x, 0.34);
     }
-    h -= 0.02 * _g(a - 0.42, 0.13) * _g(y - 0.235, 0.022); // under the eyes
+    h -= 0.006 * _g(a - 0.42, 0.13) * _g(y - 0.34, 0.03); // under the eyes
   }
   return h;
 }
@@ -123,8 +126,8 @@ _Relief _modelled(_Kind k, String key, double turn, double smile, int cols, int 
       final s = w < 0.02 ? 0.0 : x / w, xs = _straight(x, tn), a = xs.abs();
       n[i] = s * s.abs().clamp(0.55, 1.0) * 0.86 - dx * 1.05;
       n[i + 1] = (y < 0 ? y * 0.62 : y * 0.5) - dy * 1.05;
-      n[i + 2] = math.min(0.0, h) * 3.2 - 0.1 * _g(a - 0.3, 0.12) * _g(y + 0.03, 0.05) * (k.old < 0.5 ? 1 : 1.4) - 0.34 * _g(y + 0.86, 0.17); // deep places and under the hair
-      n[i + 3] = 0.85 * _g(a - 0.5, 0.17) * _g(y - 0.4, 0.13) + 0.55 * _g(xs, 0.1) * _g(y - 0.35, 0.07) + 0.3 * _g(xs, 0.2) * _g(y - 0.96, 0.1);
+      n[i + 2] = math.min(0.0, h) * 2.6 - 0.34 * _g(y + 0.86, 0.17); // deep places and under the hair
+      n[i + 3] = 0.8 * _g(a - 0.56, 0.16) * _g(y - 0.42, 0.12) + 0.55 * _g(xs, 0.1) * _g(y - 0.35, 0.07) + 0.3 * _g(xs, 0.2) * _g(y - 0.96, 0.1);
       n[i + 4] = k.stubble ? (_g(math.max(0, 0.62 - y), 0.1) * (1 - 0.8 * _g(xs, 0.17) * _g(y - 0.65, 0.05)) + 0.8 * _g(xs, 0.2) * _g(y - 0.52, 0.04)) : 0;
     }
   }
@@ -138,7 +141,7 @@ void _skinMesh(Cx c, C3 skin, _Relief m, Pt Function(double f, double v) at, C3 
     byRow.clear();
     final red = n[i + 3], beard = n[i + 4];
     var k = C3(skin.r * (1 + 0.1 * red), skin.g * (1 - 0.1 * red), skin.b * (1 - 0.1 * red));
-    if (beard > 0.02) k = _blend(k, C3(skin.r * 0.62, skin.g * 0.68, skin.b * 0.78), beard * 0.36);
+    if (beard > 0.02) k = _blend(k, C3(skin.r * 0.62, skin.g * 0.68, skin.b * 0.78), beard * 0.16);
     final l = lit(c, k, n[i], n[i + 1], shine: 0.13, dark: 0.36), d = 1 + n[i + 2];
     return C3(l.r * math.min(1, d + 0.035), l.g * d, l.b * d);
   }, cols: m.cols, rows: m.rows, edge: r * 0.02, line: line);
@@ -179,65 +182,65 @@ void _eye(ui.Canvas cv, double x, double y, double r, double s, _Kind k, C3 skin
   cv.save();
   cv.translate(x, y);
   cv.scale(narrow, 1);
-  final o = open.clamp(0.0, 1.35), shut = 0.42 * hh;
-  final top = _mix(shut, -1.32 * hh, o), bot = _mix(shut, 0.92 * hh * (1 - 0.45 * squint), math.min(1, o * 1.6));
+  final o = open.clamp(0.0, 1.35), shut = 0.78 * hh;
+  final top = _mix(shut, -1.32 * hh, o), bot = _mix(shut, 1.14 * hh * (1 - 0.36 * squint), math.min(1, o * 1.6));
   // inner corner lower and pointed, outer corner a little higher
-  final inn = ui.Offset(-s * hw, 0.16 * hh), out = ui.Offset(s * hw * 1.02, -0.1 * hh + (o < 0.2 ? 0.3 * hh : 0));
+  final inn = ui.Offset(-s * hw * 0.98, 0.1 * hh), out = ui.Offset(s * hw * 1.02, -0.02 * hh);
   final t1 = tilt > 0 ? tilt * hh * 0.9 : 0.0, t2 = tilt < 0 ? -tilt * hh * 0.8 : 0.0; // angry: inside down; sad: outside down
   ui.Path upper([double up = 0]) => ui.Path()
     ..moveTo(inn.dx, inn.dy - up * 0.3)
-    ..cubicTo(-s * hw * 0.55, top + t1 - up, s * hw * 0.35, top + t2 * 0.5 - up, out.dx, out.dy + t2 * 0.4 - up * 0.4);
-  final hole = upper()..cubicTo(s * hw * 0.5, bot * 1.05, -s * hw * 0.45, bot * 1.12, inn.dx, inn.dy);
+    ..cubicTo(-s * hw * 0.86, top + t1 - up, s * hw * 0.74, top + t2 * 0.5 - up, out.dx, out.dy + t2 * 0.4 - up * 0.4);
+  final hole = upper()..cubicTo(s * hw * 0.84, bot * 1.08, -s * hw * 0.84, bot * 1.12, inn.dx, inn.dy);
   if (o > 0.08) {
     cv.save();
     cv.clipPath(hole..close());
     cv.drawRect(ui.Rect.fromCenter(center: ui.Offset.zero, width: hw * 2.4, height: hh * 3.4),
-        ui.Paint()..shader = ui.Gradient.linear(ui.Offset(0, top), ui.Offset(0, bot), [_col(const C3(0.6, 0.56, 0.54)), _col(const C3(0.95, 0.93, 0.9)), _col(const C3(0.9, 0.86, 0.83))], const [0, 0.45, 1]));
+        ui.Paint()..shader = ui.Gradient.linear(ui.Offset(0, top), ui.Offset(0, bot), [_col(const C3(0.74, 0.71, 0.7)), _col(const C3(0.99, 0.98, 0.96)), _col(const C3(0.97, 0.95, 0.93))], const [0, 0.38, 1]));
     for (final e in [inn, out]) {
-      cv.drawCircle(e, hw * 0.42, ui.Paint()..shader = ui.Gradient.radial(e, hw * 0.42, [_col(const C3(0.72, 0.42, 0.38), 0.55), _col(const C3(0.72, 0.42, 0.38), 0)]));
+      cv.drawCircle(e, hw * 0.42, ui.Paint()..shader = ui.Gradient.radial(e, hw * 0.42, [_col(const C3(0.8, 0.52, 0.48), 0.25), _col(const C3(0.72, 0.42, 0.38), 0)]));
     }
-    final ir = math.min(hh * 0.96, hw * 0.64), ic = ui.Offset(look.$1 * hw * 0.42 / narrow.clamp(0.7, 1.0), look.$2 * hh * 0.5 - hh * 0.06);
+    final ir = math.min(hh * 0.72, hw * 0.78) * (open > 1.1 ? 0.88 : 1), ic = ui.Offset((look.$1 * 0.27).clamp(-0.3, 0.3) * hw / narrow.clamp(0.8, 1.0), look.$2 * hh * 0.4 + hh * 0.02);
     cv.drawCircle(ic, ir * 1.03, _fill(const C3(0.06, 0.035, 0.025)));
     cv.drawCircle(ic, ir * 0.95, ui.Paint()..shader = ui.Gradient.radial(ic.translate(0, ir * 0.35), ir * 1.25, [_col(const C3(0.5, 0.29, 0.13)), _col(const C3(0.27, 0.14, 0.065)), _col(const C3(0.1, 0.05, 0.03))], const [0, 0.55, 1]));
     if (r > 40) {
       final rays = ui.Path();
       for (var i = 0; i < 26; i++) {
         final a = i * math.pi / 13 + 0.1 * _sin(i * 5.0), q = 0.86 - 0.12 * ((i * 7) % 3) / 2;
-        rays..moveTo(ic.dx + _cos(a) * ir * 0.44, ic.dy + _sin(a) * ir * 0.44)..lineTo(ic.dx + _cos(a) * ir * q, ic.dy + _sin(a) * ir * q);
+        rays..moveTo(ic.dx + _cos(a) * ir * 0.54, ic.dy + _sin(a) * ir * 0.54)..lineTo(ic.dx + _cos(a) * ir * q, ic.dy + _sin(a) * ir * q);
       }
       cv.drawPath(rays, _pen(const C3(0.66, 0.42, 0.2), ir * 0.035, 0.3));
     }
-    cv.drawCircle(ic, ir * 0.42, _fill(const C3(0.015, 0.01, 0.01)));
+    cv.drawCircle(ic, ir * 0.52, _fill(const C3(0.015, 0.01, 0.01)));
     if (gold > 0) {
       cv.drawCircle(ic, ir, ui.Paint()..shader = ui.Gradient.radial(ic, ir, [_col(const C3(1, 1, 0.8), gold), _col(const C3(1, 0.8, 0.22), gold), _col(const C3(0.8, 0.45, 0.05), gold)], const [0, 0.55, 1]));
     }
     // the shadow of the lid and its lashes
-    cv.drawPath(upper(), _soft(const C3(0.07, 0.03, 0.02), 0.6, hh * 0.22)..style = ui.PaintingStyle.stroke..strokeWidth = hh * 0.62);
+    cv.drawPath(upper(), _soft(const C3(0.07, 0.03, 0.02), 0.5, hh * 0.12)..style = ui.PaintingStyle.stroke..strokeWidth = hh * 0.3);
     // the wet shine: a window, and a glimmer below
-    cv.drawOval(ui.Rect.fromCenter(center: ic.translate(-ir * 0.32, -ir * 0.34), width: ir * 0.42, height: ir * 0.36), _fill(const C3(1, 1, 1), 0.95));
-    cv.drawOval(ui.Rect.fromCenter(center: ic.translate(ir * 0.34, ir * 0.4), width: ir * 0.24, height: ir * 0.14), _fill(const C3(1, 0.96, 0.9), 0.5));
+    cv.drawOval(ui.Rect.fromCenter(center: ic.translate(-ir * 0.32, -ir * 0.36), width: ir * 0.56, height: ir * 0.52), _fill(const C3(1, 1, 1), 0.95));
+    cv.drawOval(ui.Rect.fromCenter(center: ic.translate(ir * 0.36, ir * 0.4), width: ir * 0.28, height: ir * 0.24), _fill(const C3(1, 0.98, 0.94), 0.75));
     cv.drawPath(ui.Path()..moveTo(-s * hw * 0.7, bot * 0.72)..quadraticBezierTo(0, bot * 1.0, s * hw * 0.7, bot * 0.62), _pen(const C3(1, 0.95, 0.92), hh * 0.07, 0.5));
     // the pink corner by the nose
-    cv.drawOval(ui.Rect.fromCenter(center: inn.translate(s * hw * 0.09, 0), width: hw * 0.2, height: hh * 0.26), _fill(const C3(0.7, 0.36, 0.33), 0.9));
+    cv.drawOval(ui.Rect.fromCenter(center: inn.translate(s * hw * 0.09, 0), width: hw * 0.13, height: hh * 0.16), _fill(const C3(0.8, 0.5, 0.46), 0.7));
     cv.restore();
     if (gold > 0) cv.drawCircle(ic, r * 0.4, ui.Paint()..shader = ui.Gradient.radial(ic, r * 0.4, [_col(const C3(1, 0.8, 0.3), 0.5 * gold), _col(const C3(1, 0.8, 0.3), 0)]));
     // the lower lid: a soft edge with a little light under it
-    cv.drawPath(ui.Path()..moveTo(inn.dx, inn.dy)..cubicTo(-s * hw * 0.45, bot * 1.12, s * hw * 0.5, bot * 1.05, out.dx, out.dy), _pen(skin * 0.4, hh * 0.08, 0.6));
+    cv.drawPath(ui.Path()..moveTo(inn.dx, inn.dy)..cubicTo(-s * hw * 0.84, bot * 1.12, s * hw * 0.84, bot * 1.08, out.dx, out.dy), _pen(skin * 0.3, hh * 0.06, 0.75));
     cv.drawPath(ui.Path()..moveTo(-s * hw * 0.75, bot * 0.95)..quadraticBezierTo(0, bot * 1.42, s * hw * 0.8, bot * 0.75), _pen(C3(math.min(1, skin.r * 1.3), math.min(1, skin.g * 1.25), math.min(1, skin.b * 1.2)), hh * 0.09, 0.32));
   }
   // the edge of the upper lid, thickest towards the outside
   const liner = C3(0.055, 0.03, 0.025);
-  final thick = hh * (k.lashes ? 0.24 : 0.17), edge = upper();
-  edge.cubicTo(s * hw * 0.42, top + t2 * 0.5 - thick * 1.45, -s * hw * 0.5, top + t1 - thick * 0.75, inn.dx, inn.dy);
+  final thick = hh * (k.lashes ? 0.2 : 0.15) * (o < 0.2 ? 1.1 : 1), edge = upper();
+  edge.cubicTo(s * hw * 0.8, top + t2 * 0.5 - thick * 1.5, -s * hw * 0.84, top + t1 - thick * 0.9, inn.dx, inn.dy);
   cv.drawPath(edge..close(), _fill(liner, 0.95));
   // the fold above, where the lid goes in
-  cv.drawPath(upper(hh * (0.36 + 0.1 * o)), _pen(skin * 0.4, hh * 0.085, o < 0.2 ? 0.25 : 0.62));
+  cv.drawPath(upper(hh * (0.3 + 0.1 * o)), _pen(skin * 0.45, hh * 0.05, o < 0.2 ? 0.0 : 0.45));
   if (k.lashes) {
     final lash = ui.Path();
     for (var i = 0; i < 7; i++) {
-      final q = 0.42 + i * 0.095, px = s * hw * _mix(-1, 1.02, q), v = 1 - q;
+      final q = 0.6 + i * 0.062, v = 1 - q, px = v * v * v * inn.dx - 3 * v * v * q * s * hw * 0.86 + 3 * v * q * q * s * hw * 0.74 + q * q * q * out.dx;
       final py = v * v * v * inn.dy + 3 * v * v * q * (top + t1) + 3 * v * q * q * (top + t2 * 0.5) + q * q * q * out.dy;
-      final l = hh * (0.22 + 0.055 * i), a = _mix(0.15, 0.95, q);
+      final l = hh * (0.2 + 0.03 * i), a = _mix(0.15, 0.95, q);
       final dy = o < 0.2 ? 0.75 : -0.8;
       lash
         ..moveTo(px - s * hh * 0.045, py)
@@ -253,11 +256,11 @@ void _eye(ui.Canvas cv, double x, double y, double r, double s, _Kind k, C3 skin
 /// A brow of single hairs. [lift] up, [tilt] inner end down (angry) or up (sad).
 void _brow(ui.Canvas cv, Pt Function(double x, double y) at, double r, double s, C3 hair, double thick, double lift, double tilt) {
   Pt mid(double q) {
-    final x = _mix(0.17, 0.63, q), arch = -0.115 * _sin(math.pi * math.pow(q, 0.8) * 0.86) - 0.0;
-    return at(s * x, -0.125 + arch - lift + tilt * (0.5 - q) * 0.2);
+    final x = _mix(0.17, 0.63, q), arch = -0.1 * _sin(math.pi * math.pow(q, 0.8) * 0.86) - 0.0;
+    return at(s * x, -0.205 + arch - lift + tilt * (0.5 - q) * 0.2);
   }
 
-  double wide(double q) => 0.043 * thick * r * (q < 0.2 ? 0.62 + 1.9 * q : 1 - math.pow((q - 0.2) / 0.8, 1.7) * 0.86);
+  double wide(double q) => 0.036 * thick * r * (q < 0.2 ? 0.7 + 1.5 * q : 1 - math.pow((q - 0.2) / 0.8, 2) * 0.72);
   final light = hair.r + hair.g + hair.b > 1.8, base = light ? const C3(0.52, 0.5, 0.48) : const C3(0.075, 0.045, 0.035);
   final body = ui.Path();
   for (var i = 0; i <= 14; i++) {
@@ -268,32 +271,32 @@ void _brow(ui.Canvas cv, Pt Function(double x, double y) at, double r, double s,
     final p = mid(i / 14);
     body.lineTo(p.$1, p.$2 + wide(i / 14));
   }
-  cv.drawPath(body..close(), _soft(base, light ? 0.5 : 0.62, r * 0.012));
+  cv.drawPath(body..close(), _soft(base, light ? 0.85 : 0.94, r * 0.006));
   final hairs = ui.Path();
   for (var i = 0; i < 34; i++) {
-    final q = i / 34, p = mid(q), e = mid(math.min(1, q + 0.13)), w = wide(q), o = (((i * 7) % 5) / 4 - 0.5) * 1.5 * w, up = (1 - q) * 0.055 * r;
+    final q = i / 34, p = mid(q), e = mid(math.min(1, q + 0.13)), w = wide(q), o = (((i * 7) % 5) / 4 - 0.5) * 1.5 * w, up = (1 - q) * 0.015 * r;
     hairs
       ..moveTo(p.$1, p.$2 + o + w * 0.35)
       ..quadraticBezierTo((p.$1 + e.$1) / 2, (p.$2 + e.$2) / 2 + o * 0.7 - up * 0.5, e.$1, e.$2 + o * 0.4 - up);
   }
-  cv.drawPath(hairs, _pen(base, r * 0.012, 0.9));
+  cv.drawPath(hairs, _pen(light ? base * 1.25 : C3(base.r + 0.12, base.g + 0.09, base.b + 0.07), r * 0.007, 0.35));
 }
 
 void _mouthFront(ui.Canvas cv, Pt Function(double x, double y) at, double r, _Kind k, C3 skin, double open, String expr) {
   final rd = mouthRound.clamp(0.0, 1.0), wd = mouthWide.clamp(0.0, 1.0), talking = open > 0.04, m = talking ? open : 0.0;
-  final (cl, cr_) = switch (expr) { 'smile' => (-0.058, -0.058), 'smug' => (-0.004, -0.044), 'worried' => (0.026, 0.026), 'angry' => (0.022, 0.022), 'dazed' => (0.012, 0.02), 'confused' => (0.02, -0.014), 'surprised' => (0.006, 0.006), _ => (0.0, 0.0) };
+  final (cl, cr_) = switch (expr) { 'smile' => (-0.08, -0.08), 'smug' => (-0.004, -0.044), 'worried' => (0.026, 0.026), 'angry' => (0.022, 0.022), 'dazed' => (0.012, 0.02), 'confused' => (0.02, -0.014), 'surprised' => (0.006, 0.006), _ => (-0.024, -0.024) };
   final w = k.mouth * (expr == 'smile' ? 1.22 : expr == 'surprised' ? 0.86 : expr == 'angry' ? 0.94 : 1) * (1 + (talking ? 0.16 * wd - 0.36 * rd : 0));
   const y0 = 0.645;
   final drop = talking ? 0.02 + m * (0.17 - 0.06 * wd + 0.03 * rd) : 0.0;
   final up = drop * 0.28, dn = drop * 0.95;
-  final lip = _blend(skin, const C3(0.62, 0.24, 0.23), k.lashes ? 0.5 : 0.3);
+  final lip = _blend(skin, const C3(0.62, 0.24, 0.23), k.lashes ? 0.38 : 0.2);
   ui.Offset p(double x, double y) {
     final q = at(x, y);
     return ui.Offset(q.$1, q.$2);
   }
 
   final a = p(-w, y0 + cl), b = p(w, y0 + cr_);
-  final sag = expr == 'smile' ? 0.034 : expr == 'worried' || expr == 'angry' ? -0.018 : 0.004;
+  final sag = expr == 'smile' ? 0.05 : expr == 'worried' || expr == 'angry' ? -0.018 : 0.016;
   // the line where the lips meet, or the two edges of the open mouth
   final u1 = p(-w * 0.5, y0 - up * 1.35 + sag), u2 = p(w * 0.5, y0 - up * 1.35 + sag), um = p(0, y0 - up + sag + 0.006);
   final d1 = p(-w * 0.62, y0 + dn * 1.3 + sag), d2 = p(w * 0.62, y0 + dn * 1.3 + sag);
@@ -338,7 +341,7 @@ void _mouthFront(ui.Canvas cv, Pt Function(double x, double y) at, double r, _Ki
         ..close();
       cv.drawPath(row, ui.Paint()..shader = ui.Gradient.linear(ui.Offset(t.dx - ww / 2, 0), ui.Offset(t.dx + ww / 2, 0), [_col(const C3(0.55, 0.5, 0.46)), _col(const C3(0.95, 0.92, 0.87)), _col(const C3(0.95, 0.92, 0.87)), _col(const C3(0.55, 0.5, 0.46))], const [0, 0.3, 0.7, 1]));
       for (var i = -3; i <= 3; i++) {
-        cv.drawLine(ui.Offset(t.dx + i * ww * 0.115, t.dy - hh), ui.Offset(t.dx + i * ww * 0.115, t.dy + hh * 0.75), _pen(const C3(0.6, 0.53, 0.48), r * 0.006, 0.55));
+        cv.drawLine(ui.Offset(t.dx + i * ww * 0.115, t.dy - hh), ui.Offset(t.dx + i * ww * 0.115, t.dy + hh * 0.75), _pen(const C3(0.7, 0.64, 0.6), r * 0.005, 0.2));
       }
       cv.drawRect(ui.Rect.fromLTRB(t.dx - ww, t.dy - hh * 2, t.dx + ww, t.dy - hh * 0.1), _soft(const C3(0.1, 0.02, 0.02), 0.4, r * 0.015));
     }
@@ -347,7 +350,7 @@ void _mouthFront(ui.Canvas cv, Pt Function(double x, double y) at, double r, _Ki
   final mid = p(0, low);
   cv.drawPath(botLip, ui.Paint()..shader = ui.Gradient.linear(ui.Offset(0, mid.dy - 0.01 * r), ui.Offset(0, mid.dy + tl * r), [_col(lip * 0.82), _col(C3(math.min(1, lip.r * 1.12), lip.g * 1.05, lip.b * 1.05)), _col(lip * 0.8)], const [0, 0.5, 1]));
   cv.drawPath(topLip, ui.Paint()..shader = ui.Gradient.linear(ui.Offset(0, p(0, y0 - up - th * 1.2).dy), ui.Offset(0, um.dy), [_col(lip * 0.88), _col(lip * 0.6)]));
-  cv.drawOval(ui.Rect.fromCenter(center: p(-w * 0.16, low + tl * 0.42), width: w * r * 0.62, height: tl * r * 0.26), _soft(const C3(1, 0.86, 0.8), 0.36, r * 0.012));
+  cv.drawOval(ui.Rect.fromCenter(center: p(-w * 0.16, low + tl * 0.42), width: w * r * 0.62, height: tl * r * 0.26), _soft(const C3(1, 0.86, 0.8), 0.26, r * 0.012));
   if (!talking) {
     cv.drawPath(ui.Path()..moveTo(a.dx, a.dy)..quadraticBezierTo(u1.dx, u1.dy, um.dx, um.dy)..quadraticBezierTo(u2.dx, u2.dy, b.dx, b.dy), _pen(skin * 0.27, r * 0.017, 0.9));
   }
@@ -386,7 +389,7 @@ void _moustache(ui.Canvas cv, Pt Function(double x, double y) at, double r, C3 h
 }
 
 void _spectacles(ui.Canvas cv, double lx, double rx, double y, double r, double nl, double nr, C3 k, double wide, double earL, double earR) {
-  final w = 0.262 * r, h = 0.235 * r;
+  final w = 0.292 * r, h = 0.29 * r;
   final l = ui.RRect.fromRectAndRadius(ui.Rect.fromCenter(center: ui.Offset(lx, y), width: w * 2 * nl, height: h * 2), ui.Radius.circular(h * 0.92));
   final q = ui.RRect.fromRectAndRadius(ui.Rect.fromCenter(center: ui.Offset(rx, y), width: w * 2 * nr, height: h * 2), ui.Radius.circular(h * 0.92));
   cv.drawLine(ui.Offset(lx - w * nl, y - h * 0.2), ui.Offset(earL, y - h * 0.32), _pen(k * 0.8, r * 0.032));
@@ -396,7 +399,7 @@ void _spectacles(ui.Canvas cv, double lx, double rx, double y, double r, double 
     cv.drawRRect(e.shift(ui.Offset(r * 0.015, r * 0.05)), _soft(const C3(0.12, 0.04, 0.02), 0.3, r * 0.022)..style = ui.PaintingStyle.stroke..strokeWidth = r * 0.045);
     cv.save();
     cv.clipRRect(e);
-    cv.drawRRect(e, ui.Paint()..shader = ui.Gradient.linear(e.outerRect.topLeft, e.outerRect.bottomRight, [_col(const C3(0.85, 0.94, 1), 0.2), _col(const C3(0.85, 0.94, 1), 0.02), _col(const C3(0.85, 0.94, 1), 0.1)], const [0, 0.5, 1]));
+    cv.drawRRect(e, ui.Paint()..shader = ui.Gradient.linear(e.outerRect.topLeft, e.outerRect.bottomRight, [_col(const C3(0.85, 0.94, 1), 0.1), _col(const C3(0.85, 0.94, 1), 0.02), _col(const C3(0.85, 0.94, 1), 0.05)], const [0, 0.5, 1]));
     final b = e.outerRect;
     cv.drawPath(ui.Path()..moveTo(b.left + b.width * 0.12, b.top + b.height * 0.52)..lineTo(b.left + b.width * 0.42, b.top)..lineTo(b.left + b.width * 0.58, b.top)..lineTo(b.left + b.width * 0.2, b.top + b.height * 0.7)..close(), _fill(const C3(1, 1, 1), 0.13));
     cv.restore();
@@ -434,40 +437,45 @@ void headFront(Cx c, CharLook lk, double hx, double hy, double r, {double turn =
     return (hx + (f * 2 - 1) * _half(k, y) * r + (v <= 0 || v >= 1 ? 0 : 0), hy + y * r + (v < 0 ? -0.02 * r : v > 1 ? 0.02 * r : 0));
   }, skin * 0.4, r);
   if (expr == 'confused') look = (look.$1 * 0.5 - 0.3, -0.55);
-  final wide = const {'surprised': 1.22, 'dazed': 0.62, 'angry': 0.8, 'blank': 0.82, 'smug': 0.66, 'confused': 1.02, 'worried': 0.98, 'smile': 0.93}[expr] ?? 1.0;
+  final wide = const {'surprised': 1.22, 'dazed': 0.62, 'angry': 0.84, 'blank': 0.92, 'smug': 0.72, 'confused': 1.02, 'worried': 1.0, 'smile': 0.95}[expr] ?? 1.0;
   final tilt = const {'angry': 1.0, 'worried': -0.85, 'surprised': -0.15}[expr] ?? 0.0;
   _on(c, (cv) {
     // folds beside the mouth, soft lines round old eyes
     for (final s in const [-1.0, 1.0]) {
-      final deep = 0.1 * smile + 0.42 * k.old, a = at(s * 0.17 * (0.6 + 0.4 * k.nose), 0.36), b = at(s * 0.31, 0.5), e = at(s * 0.315, 0.67);
+      final deep = 0.18 * k.old, a = at(s * 0.17 * (0.6 + 0.4 * k.nose), 0.36), b = at(s * 0.31, 0.5), e = at(s * 0.315, 0.67);
       if (deep > 0.05) cv.drawPath(ui.Path()..moveTo(a.$1, a.$2)..quadraticBezierTo(b.$1, b.$2, e.$1, e.$2), _pen(skin * 0.3, r * 0.03, deep)..maskFilter = ui.MaskFilter.blur(ui.BlurStyle.normal, r * 0.014));
       if (k.old < 0.5) continue;
       for (var i = -1; i <= 1; i++) {
         final p = at(s * 0.63, 0.06 + i * 0.045), q = at(s * 0.79, 0.045 + i * 0.1);
-        cv.drawLine(ui.Offset(p.$1, p.$2), ui.Offset(q.$1, q.$2), _pen(skin * 0.35, r * 0.014, 0.4));
+        cv.drawLine(ui.Offset(p.$1, p.$2), ui.Offset(q.$1, q.$2), _pen(skin * 0.4, r * 0.012, 0.24));
       }
       final u = at(s * 0.26, 0.22), v = at(s * 0.42, 0.29), w = at(s * 0.57, 0.2);
-      cv.drawPath(ui.Path()..moveTo(u.$1, u.$2)..quadraticBezierTo(v.$1, v.$2, w.$1, w.$2), _pen(skin * 0.35, r * 0.016, 0.4));
+      cv.drawPath(ui.Path()..moveTo(u.$1, u.$2)..quadraticBezierTo(v.$1, v.$2, w.$1, w.$2), _pen(skin * 0.4, r * 0.012, 0.0));
     }
     // nostrils and the wings of the nose
     for (final s in const [-1.0, 1.0]) {
       final n = at(s * 0.06 * k.nose, 0.418), w = at(s * 0.135 * k.nose, 0.36), e = at(s * 0.12 * k.nose, 0.428);
-      cv.drawOval(ui.Rect.fromCenter(center: ui.Offset(n.$1, n.$2), width: 0.066 * r * k.nose, height: 0.032 * r), _soft(skin * 0.16, 0.85, r * 0.008));
-      cv.drawPath(ui.Path()..moveTo(w.$1, w.$2)..quadraticBezierTo(w.$1 + s * 0.022 * r, w.$2 + 0.045 * r, e.$1, e.$2), _pen(skin * 0.38, r * 0.016, 0.5));
+      cv.drawOval(ui.Rect.fromCenter(center: ui.Offset(n.$1, n.$2), width: 0.056 * r * k.nose, height: 0.026 * r), _soft(skin * 0.25, 0.6, r * 0.008));
+      cv.drawPath(ui.Path()..moveTo(w.$1, w.$2)..quadraticBezierTo(w.$1 + s * 0.022 * r, w.$2 + 0.045 * r, e.$1, e.$2), _pen(skin * 0.42, r * 0.014, 0.28));
+    }
+    // rosy cheeks
+    for (final s in const [-1.0, 1.0]) {
+      final q = at(s * 0.58, 0.43);
+      cv.drawOval(ui.Rect.fromCenter(center: ui.Offset(q.$1, q.$2), width: 0.34 * r, height: 0.24 * r), _soft(const C3(0.93, 0.36, 0.33), k.stubble ? 0.1 : k.old > 0.5 ? 0.15 : 0.2, r * 0.07));
     }
     final under = at(0, 0.437);
     cv.drawOval(ui.Rect.fromCenter(center: ui.Offset(under.$1, under.$2), width: 0.2 * r * k.nose, height: 0.03 * r), _soft(skin * 0.25, 0.25, r * 0.014));
     for (final s in const [-1.0, 1.0]) {
-      final e = at(s * 0.4, 0.075), far = 1 - 0.3 * math.max(0, tn * s);
+      final e = at(s * 0.4, _eyeY), far = 1 - 0.3 * math.max(0, tn * s);
       final wink = s < 0 ? winkLeft : 0.0, b = math.max(blink, wink);
       _eye(cv, e.$1, e.$2, r, s, k, skin, far, wide * (1 - b.clamp(0.0, 1.0)), tilt, (look.$1 + tn * 0.45, look.$2), squint: smile * 0.6, gold: eyeGold);
       final lift = expr == 'surprised' ? 0.1 : expr == 'smug' ? (s > 0 ? 0.075 : -0.02) : expr == 'confused' ? (s < 0 ? 0.09 : -0.03) : expr == 'angry' ? -0.05 : 0.0;
       // brows speak too: they rise a little with the voice, and sink with a blink
-      _brow(cv, at, r, s, lk.hair, (lk.brows == 'thick' ? 1.5 : 1) * (k.stubble ? 1.25 : k.lashes ? 0.78 : 1), lift + 0.02 * mouth - 0.015 * blink, expr == 'confused' ? (s < 0 ? -0.35 : 0.5) : tilt * 0.75);
+      _brow(cv, at, r, s, lk.hair, (lk.brows == 'thick' ? 1.5 : 1) * (k.stubble ? 1.3 : k.lashes ? 0.8 : 1.05), lift + 0.02 * mouth - 0.015 * blink, expr == 'confused' ? (s < 0 ? -0.35 : 0.5) : tilt * 0.75);
     }
     if (expr == 'dazed') {
       for (final s in const [-1.0, 1.0]) {
-        final e = at(s * 0.4, 0.06);
+        final e = at(s * 0.4, _eyeY);
         for (var i = 1; i < 4; i++) {
           cv.drawArc(ui.Rect.fromCircle(center: ui.Offset(e.$1, e.$2), radius: r * 0.05 * i), t * 4 + i, 3.6, false, _pen(const C3(0.2, 0.1, 0.05), r * 0.02, 0.8));
         }
@@ -482,7 +490,7 @@ void headFront(Cx c, CharLook lk, double hx, double hy, double r, {double turn =
       }
     }
     if (lk.bindi) {
-      final b = at(0, -0.2);
+      final b = at(0, -0.27);
       cv.drawCircle(ui.Offset(b.$1, b.$2 + 0.008 * r), r * 0.05, _soft(skin * 0.2, 0.5, r * 0.012));
       cv.drawCircle(ui.Offset(b.$1, b.$2), r * 0.045, ui.Paint()..shader = ui.Gradient.radial(ui.Offset(b.$1 - r * 0.015, b.$2 - r * 0.015), r * 0.06, [_col(const C3(0.85, 0.14, 0.16)), _col(const C3(0.5, 0.03, 0.07))]));
     }
@@ -498,7 +506,7 @@ void headFront(Cx c, CharLook lk, double hx, double hy, double r, {double turn =
 /// Spectacles go over the hair at the temples.
 void glassesFront(Cx c, CharLook lk, double hx, double hy, double r, double turn) {
   final k = _kind(lk), tn = turn.clamp(-1.0, 1.0);
-  _on(c, (cv) => _spectacles(cv, hx + _turned(-0.4, tn) * r, hx + _turned(0.4, tn) * r, hy + 0.085 * r, r, 1 - 0.25 * math.max(0, -tn), 1 - 0.25 * math.max(0, tn), lk.glassCol,
+  _on(c, (cv) => _spectacles(cv, hx + _turned(-0.4, tn) * r, hx + _turned(0.4, tn) * r, hy + (_eyeY + 0.01) * r, r, 1 - 0.25 * math.max(0, -tn), 1 - 0.25 * math.max(0, tn), lk.glassCol,
       lk.glassCol.r > 0.5 ? 0.034 : 0.052, hx - (_half(k, 0) * 0.97 + tn * 0.1) * r, hx + (_half(k, 0) * 0.97 - tn * 0.1) * r));
 }
 
@@ -596,9 +604,9 @@ void hairFront(Cx c, CharLook lk, double x, double y, double r, String style, do
         // a few last hairs over the crown, and its shine
         _on(c, (cv) {
           for (var i = 0; i < 9; i++) {
-            cv.drawPath(ui.Path()..moveTo(hx - 0.74 * r, y - (0.5 + i * 0.022) * r)..cubicTo(hx - 0.42 * r, y - (0.9 + i * 0.026) * r, hx + 0.3 * r, y - (0.98 + i * 0.022) * r, hx + 0.7 * r, y - (0.56 + i * 0.02) * r), _pen(k, r * 0.008, 0.3));
+            cv.drawPath(ui.Path()..moveTo(hx - 0.74 * r, y - (0.5 + i * 0.022) * r)..cubicTo(hx - 0.42 * r, y - (0.9 + i * 0.026) * r, hx + 0.3 * r, y - (0.98 + i * 0.022) * r, hx + 0.7 * r, y - (0.56 + i * 0.02) * r), _pen(k, r * 0.007, 0.16));
           }
-          cv.drawOval(ui.Rect.fromCenter(center: ui.Offset(hx - 0.26 * r, y - 0.76 * r), width: 0.5 * r, height: 0.2 * r), _soft(const C3(1, 0.93, 0.85), 0.32, r * 0.08));
+          cv.drawOval(ui.Rect.fromCenter(center: ui.Offset(hx - 0.26 * r, y - 0.76 * r), width: 0.5 * r, height: 0.2 * r), _soft(const C3(1, 0.93, 0.85), 0.42, r * 0.08));
         });
       }
     default:
@@ -618,15 +626,15 @@ void hairFront(Cx c, CharLook lk, double x, double y, double r, String style, do
 
 // ------------------------------------------------------------------ profile
 
-const _profile = [(-1.1, -0.1), (-1.0, 0.36), (-0.78, 0.66), (-0.5, 0.82), (-0.28, 0.865), (-0.14, 0.87), (-0.02, 0.81), (0.1, 0.835), (0.24, 0.94), (0.345, 1.045), (0.4, 1.03), (0.445, 0.9), (0.52, 0.885), (0.585, 0.94), (0.625, 0.935), (0.655, 0.885), (0.695, 0.93), (0.74, 0.91), (0.795, 0.835), (0.87, 0.85), (0.96, 0.835), (1.05, 0.72), (1.12, 0.45)];
+const _profile = [(-1.1, -0.1), (-1.0, 0.36), (-0.78, 0.67), (-0.5, 0.85), (-0.25, 0.915), (-0.1, 0.915), (0.04, 0.875), (0.15, 0.88), (0.26, 0.96), (0.335, 1.07), (0.385, 1.055), (0.44, 0.92), (0.52, 0.89), (0.59, 0.918), (0.63, 0.915), (0.66, 0.888), (0.695, 0.908), (0.74, 0.89), (0.8, 0.855), (0.88, 0.83), (0.97, 0.76), (1.05, 0.61), (1.12, 0.34)];
 double _frontAt(double y, _Kind k) {
-  if (y < -0.16) return 0.872 * math.sqrt(math.max(0, 1 - math.pow((y + 0.16) / 0.95, 2)));
+  if (y < -0.16) return 0.918 * math.sqrt(math.max(0, 1 - math.pow((y + 0.16) / 0.95, 2)));
   for (var i = 1; i < _profile.length; i++) {
     final a = _profile[i - 1], b = _profile[i];
     if (y <= b.$1) {
       final q = ((y - a.$1) / (b.$1 - a.$1)).clamp(0.0, 1.0), e = q * q * (3 - 2 * q);
       var x = _mix(a.$2, b.$2, e);
-      if (y > 0.05 && y < 0.445) x = 0.83 + (x - 0.83) * k.nose;
+      if (y > 0.05 && y < 0.445) x = 0.87 + (x - 0.87) * k.nose;
       if (y > 0.445 && k.cheek > 1.1) x = 0.5 + (x - 0.5) * 0.92; // a child's small chin
       return x;
     }
@@ -634,7 +642,7 @@ double _frontAt(double y, _Kind k) {
   return 0.45;
 }
 
-const _nape = [(0.42, -0.88), (0.56, -0.66), (0.68, -0.32), (0.8, -0.08), (0.94, 0.12), (1.05, 0.28), (1.12, 0.42)];
+const _nape = [(0.42, -0.88), (0.58, -0.74), (0.74, -0.5), (0.88, -0.24), (1.0, 0.0), (1.07, 0.14), (1.12, 0.32)];
 double _backAt(double y) {
   if (y < 0.42) return -0.99 * math.sqrt(math.max(0, 1 - math.pow((y + 0.06) / 1.05, 2)));
   for (var i = 1; i < _nape.length; i++) {
@@ -653,7 +661,7 @@ void headSide(Cx c, CharLook lk, double hx, double hy, double r, {double mouth =
   }, (f, v) {
     final y = _yOf(v), x = _mix(_backAt(y), _frontAt(y, k), f);
     // round to the back, round to the profile, with the cheek, the socket and the jaw
-    var nx = -0.75 * math.pow(1 - f, 2.2) + 0.8 * math.pow(f, 5), ny = y < 0 ? y * 0.62 : y * 0.42, d = 1.0;
+    var nx = -0.75 * math.pow(1 - f, 2.2) + 0.55 * math.pow(f, 5), ny = y < 0 ? y * 0.62 : y * 0.42, d = 1.0;
     double bump(double x0, double y0, double sx, double sy, double a) {
       final g = a * _g(x - x0, sx) * _g(y - y0, sy);
       nx += g * (x - x0) / (sx * sx);
@@ -661,74 +669,90 @@ void headSide(Cx c, CharLook lk, double hx, double hy, double r, {double mouth =
       return g;
     }
 
-    d += 2.6 * bump(0.6, 0.06, 0.13, 0.11, -0.06);
+    d += 1.2 * bump(0.6, _eyeY, 0.15, 0.14, -0.035);
     bump(0.5, 0.42, 0.17, 0.15, 0.045 * k.cheek + 0.02 * smile);
     bump(0.86, 0.375, 0.06, 0.05, 0.035 * k.nose);
-    d += 2.2 * bump(0.79, 0.41, 0.03, 0.05, -0.02);
+    d += bump(0.79, 0.41, 0.03, 0.05, -0.012);
     bump(0.76, 0.94, 0.1, 0.09, 0.03);
     d -= 0.3 * _g(y - 0.98, 0.1) * (1 - f) + 0.25 * _g(y + 0.85, 0.18);
-    final red = 0.8 * _g(x - 0.52, 0.15) * _g(y - 0.4, 0.12) + 0.5 * _g(x - 1.0, 0.09) * _g(y - 0.35, 0.07);
+    final red = 1.9 * _g(x - 0.5, 0.15) * _g(y - 0.42, 0.12) + 0.5 * _g(x - 1.0, 0.09) * _g(y - 0.35, 0.07);
     var q = C3(skin.r * (1 + 0.1 * red), skin.g * (1 - 0.1 * red), skin.b * (1 - 0.1 * red));
-    if (k.stubble && y > 0.5) q = _blend(q, C3(skin.r * 0.62, skin.g * 0.68, skin.b * 0.78), 0.32 * ((y - 0.5) / 0.2).clamp(0.0, 1.0) * (x > 0.0 ? 1 : 0.4));
+    if (k.stubble && y > 0.5) q = _blend(q, C3(skin.r * 0.62, skin.g * 0.68, skin.b * 0.78), 0.14 * ((y - 0.5) / 0.2).clamp(0.0, 1.0) * (x > 0.0 ? 1 : 0.4));
     final l = lit(c, q, nx, ny, shine: 0.12, dark: 0.36);
     return C3(l.r * math.min(1, d + 0.03), l.g * d, l.b * d);
   }, cols: 34, rows: 46, edge: r * 0.02, line: skin * 0.4);
   _on(c, (cv) {
     _ear(cv, hx - 0.1 * r, hy + 0.1 * r, r * 1.02, -1, skin, 1);
-    // the eye: a wedge, with the iris seen from the side
-    final open = (const {'surprised': 1.2, 'angry': 0.75}[expr] ?? 0.95) * (1 - blink.clamp(0.0, 1.0)), hh = k.eyeHigh * r;
-    final back = ui.Offset(hx + 0.5 * r, hy + 0.085 * r), fx = hx + 0.725 * r, y0 = hy + 0.07 * r;
-    final top = _mix(0.35 * hh, -1.0 * hh, open), bot = _mix(0.35 * hh, 0.72 * hh, math.min(1, open * 1.5));
-    final hole = ui.Path()
-      ..moveTo(back.dx, back.dy)
-      ..quadraticBezierTo(hx + 0.6 * r, y0 + top * 1.25, fx - 0.015 * r, y0 + top)
-      ..quadraticBezierTo(fx + 0.045 * r, y0 + (top + bot) / 2, fx - 0.02 * r, y0 + bot)
-      ..quadraticBezierTo(hx + 0.6 * r, y0 + bot * 1.2, back.dx, back.dy)
+    // the eye: round and big, flat to the front, with the iris seen from the side
+    final open = (const {'surprised': 1.12, 'angry': 0.8}[expr] ?? 0.97) * (1 - blink.clamp(0.0, 1.0)), hh = k.eyeHigh * r;
+    final fx = hx + 0.745 * r, y0 = hy + _eyeY * r, back = ui.Offset(hx + 0.47 * r, y0 + 0.12 * hh);
+    final top = _mix(0.7 * hh, -0.98 * hh, open), bot = _mix(0.7 * hh, 0.86 * hh, math.min(1, open * 1.5));
+    void over(ui.Path p) => p.cubicTo(hx + 0.485 * r, y0 + top * 1.02, hx + 0.64 * r, y0 + top * 1.3, fx, y0 + top * 0.72);
+    final hole = ui.Path()..moveTo(back.dx, back.dy);
+    over(hole);
+    hole
+      ..quadraticBezierTo(fx + 0.05 * r, y0 + (top + bot) / 2, fx - 0.012 * r, y0 + bot * 0.74)
+      ..cubicTo(hx + 0.64 * r, y0 + bot * 1.24, hx + 0.49 * r, y0 + bot * 1.05, back.dx, back.dy)
       ..close();
     if (open > 0.1) {
       cv.save();
       cv.clipPath(hole);
-      cv.drawPath(hole, ui.Paint()..shader = ui.Gradient.linear(ui.Offset(0, y0 + top), ui.Offset(0, y0 + bot), [_col(const C3(0.62, 0.57, 0.55)), _col(const C3(0.94, 0.92, 0.89)), _col(const C3(0.88, 0.84, 0.8))], const [0, 0.5, 1]));
-      final i = ui.Rect.fromCenter(center: ui.Offset(fx - 0.022 * r, y0 - 0.02 * r), width: hh * 0.82, height: hh * 1.72);
-      cv.drawOval(i, _fill(const C3(0.07, 0.04, 0.03)));
-      cv.drawOval(i.deflate(hh * 0.07), ui.Paint()..shader = ui.Gradient.linear(i.topCenter, i.bottomCenter, [_col(const C3(0.13, 0.06, 0.035)), _col(const C3(0.46, 0.26, 0.12))]));
-      cv.drawOval(ui.Rect.fromCenter(center: i.center.translate(hh * 0.12, 0), width: hh * 0.3, height: hh * 0.74), _fill(const C3(0.015, 0.01, 0.01)));
-      cv.drawOval(ui.Rect.fromCenter(center: i.center.translate(0, -hh * 0.32), width: hh * 0.2, height: hh * 0.28), _fill(const C3(1, 1, 1), 0.92));
+      cv.drawRect(hole.getBounds(), ui.Paint()..shader = ui.Gradient.linear(ui.Offset(0, y0 + top), ui.Offset(0, y0 + bot), [_col(const C3(0.76, 0.73, 0.72)), _col(const C3(0.99, 0.98, 0.96)), _col(const C3(0.96, 0.94, 0.92))], const [0, 0.4, 1]));
+      final i = ui.Rect.fromCenter(center: ui.Offset(fx - 0.062 * r, y0 + 0.01 * r), width: hh * 0.96, height: hh * 1.4);
+      cv.drawOval(i, _fill(const C3(0.06, 0.035, 0.025)));
+      cv.drawOval(i.deflate(hh * 0.05), ui.Paint()..shader = ui.Gradient.linear(i.topCenter, i.bottomCenter, [_col(const C3(0.12, 0.06, 0.035)), _col(const C3(0.5, 0.29, 0.13))]));
+      cv.drawOval(ui.Rect.fromCenter(center: i.center.translate(hh * 0.09, 0), width: hh * 0.46, height: hh * 0.76), _fill(const C3(0.015, 0.01, 0.01)));
+      cv.drawOval(ui.Rect.fromCenter(center: i.center.translate(-hh * 0.08, -hh * 0.28), width: hh * 0.34, height: hh * 0.4), _fill(const C3(1, 1, 1), 0.95));
+      cv.drawOval(ui.Rect.fromCenter(center: i.center.translate(hh * 0.2, hh * 0.3), width: hh * 0.15, height: hh * 0.18), _fill(const C3(1, 0.98, 0.94), 0.75));
       cv.restore();
+      cv.drawPath(hole, _pen(skin * 0.3, hh * 0.05, 0.6));
     }
-    final lid = ui.Path()..moveTo(back.dx, back.dy)..quadraticBezierTo(hx + 0.6 * r, y0 + top * 1.25, fx - 0.005 * r, y0 + top);
-    cv.drawPath(lid, _pen(const C3(0.055, 0.03, 0.025), hh * 0.24));
-    cv.drawPath(lid.shift(ui.Offset(-0.01 * r, -hh * 0.4)), _pen(skin * 0.4, hh * 0.08, 0.6));
+    final lid = ui.Path()..moveTo(back.dx, back.dy);
+    over(lid);
+    cv.drawPath(lid, _pen(const C3(0.055, 0.03, 0.025), hh * 0.15));
     if (k.lashes) {
       for (var i = 0; i < 4; i++) {
-        final a = ui.Offset(fx - i * 0.035 * r, y0 + top - i * 0.004 * r);
+        final a = ui.Offset(fx - i * 0.035 * r, y0 + top * (0.74 + 0.07 * i));
         cv.drawPath(ui.Path()..moveTo(a.dx, a.dy)..quadraticBezierTo(a.dx + 0.05 * r, a.dy + (open < 0.2 ? 0.02 : -0.01) * r, a.dx + (0.085 - i * 0.012) * r, a.dy + (open < 0.2 ? 0.045 : -0.05) * r), _pen(const C3(0.055, 0.03, 0.025), r * 0.014));
       }
     }
     final light = lk.hair.r + lk.hair.g + lk.hair.b > 1.8, bk = light ? const C3(0.52, 0.5, 0.48) : const C3(0.075, 0.045, 0.035);
     final tilt = const {'angry': 0.06, 'worried': -0.06}[expr] ?? 0.0, up = expr == 'surprised' ? 0.07 : 0.0;
     for (var i = 0; i < 18; i++) {
-      final q = i / 18, x = hx + _mix(0.84, 0.44, q) * r, y = hy + (-0.15 - 0.075 * _sin(math.pi * math.min(1, q * 1.15)) - up + tilt * (0.5 - q)) * r;
-      cv.drawPath(ui.Path()..moveTo(x, y + 0.028 * r)..quadraticBezierTo(x - 0.04 * r, y - 0.012 * r, x - 0.085 * r, y + 0.004 * r), _pen(bk, r * (0.032 - 0.018 * q) * (k.stubble ? 1.25 : 1), 0.8));
+      final q = i / 18, x = hx + _mix(0.84, 0.44, q) * r, y = hy + (-0.22 - 0.075 * _sin(math.pi * math.min(1, q * 1.15)) - up + tilt * (0.5 - q)) * r;
+      cv.drawPath(ui.Path()..moveTo(x, y)..quadraticBezierTo(x - 0.03 * r, y - 0.004 * r, x - 0.06 * r, y + 0.002 * r), _pen(bk, r * (0.05 - 0.024 * q) * (k.stubble ? 1.25 : 1), 0.9));
     }
     // nostril, wing, lips
-    cv.drawOval(ui.Rect.fromCenter(center: ui.Offset(hx + (0.83 + 0.1 * k.nose) * r, hy + 0.418 * r), width: 0.08 * r, height: 0.034 * r), _soft(skin * 0.18, 0.8, r * 0.008));
-    cv.drawPath(ui.Path()..moveTo(hx + 0.8 * r, hy + 0.34 * r)..quadraticBezierTo(hx + 0.765 * r, hy + 0.4 * r, hx + 0.81 * r, hy + 0.435 * r), _pen(skin * 0.38, r * 0.018, 0.55));
-    final lip = _blend(skin, const C3(0.62, 0.24, 0.23), k.lashes ? 0.5 : 0.3), corner = ui.Offset(hx + 0.72 * r, hy + (0.66 - 0.03 * smile + (expr == 'worried' || expr == 'angry' ? 0.02 : 0)) * r), m = mouth > 0.04 ? 0.02 + mouth * 0.11 : 0.0;
-    if (m > 0) cv.drawPath(ui.Path()..moveTo(corner.dx, corner.dy)..lineTo(hx + 0.905 * r, hy + 0.635 * r)..lineTo(hx + 0.9 * r, hy + (0.665 + m) * r)..close(), _fill(const C3(0.13, 0.03, 0.035)));
-    cv.drawPath(ui.Path()..moveTo(corner.dx, corner.dy)..quadraticBezierTo(hx + 0.84 * r, hy + 0.585 * r, hx + 0.937 * r, hy + 0.59 * r)..quadraticBezierTo(hx + 0.95 * r, hy + 0.625 * r, hx + 0.895 * r, hy + 0.648 * r)..close(), _fill(lip * 0.8));
-    cv.drawPath(ui.Path()..moveTo(corner.dx, corner.dy)..lineTo(hx + 0.895 * r, hy + (0.655 + m) * r)..quadraticBezierTo(hx + 0.95 * r, hy + (0.69 + m) * r, hx + 0.905 * r, hy + (0.735 + m) * r)..quadraticBezierTo(hx + 0.82 * r, hy + (0.74 + m * 0.6) * r, corner.dx, corner.dy)..close(), _fill(lip));
-    if (m == 0) cv.drawPath(ui.Path()..moveTo(corner.dx - 0.012 * r, corner.dy)..quadraticBezierTo(hx + 0.82 * r, hy + 0.665 * r, hx + 0.9 * r, hy + 0.65 * r), _pen(skin * 0.27, r * 0.017, 0.9));
+    cv.drawOval(ui.Rect.fromCenter(center: ui.Offset(hx + (0.85 + 0.1 * k.nose) * r, hy + 0.402 * r), width: 0.05 * r, height: 0.026 * r), _soft(skin * 0.25, 0.5, r * 0.008));
+    cv.drawPath(ui.Path()..moveTo(hx + 0.8 * r, hy + 0.34 * r)..quadraticBezierTo(hx + 0.765 * r, hy + 0.4 * r, hx + 0.81 * r, hy + 0.435 * r), _pen(skin * 0.42, r * 0.014, 0.25));
+    final lip = _blend(skin, const C3(0.62, 0.24, 0.23), k.lashes ? 0.36 : 0.18), m = mouth > 0.04 ? 0.02 + mouth * 0.12 : 0.0;
+    final corner = ui.Offset(hx + 0.685 * r, hy + (0.66 - 0.065 * smile + (expr == 'worried' || expr == 'angry' ? 0.03 : 0)) * r);
+    ui.Offset p(double x, double y) => ui.Offset(hx + x * r, hy + y * r);
+    ui.Path quad(List<ui.Offset> q) {
+      final o = ui.Path()..moveTo(q[0].dx, q[0].dy);
+      for (var i = 1; i + 1 < q.length; i += 2) {
+        o.quadraticBezierTo(q[i].dx, q[i].dy, q[i + 1].dx, q[i + 1].dy);
+      }
+      return o;
+    }
+
+    if (m > 0) {
+      cv.drawPath(quad([corner, p(0.78, 0.66), p(0.89, 0.642), p(0.895, 0.66), p(0.872, 0.67 + m), p(0.77, 0.7 + m), corner])..close(), _fill(const C3(0.13, 0.03, 0.035)));
+      cv.drawPath(quad([p(0.75, 0.643), p(0.8, 0.655), p(0.885, 0.643), p(0.886, 0.655), p(0.88, 0.668), p(0.81, 0.68), p(0.75, 0.643)])..close(), _fill(const C3(0.95, 0.92, 0.87)));
+    }
+    cv.drawPath(quad([corner, p(0.82, 0.618), p(0.908, 0.603), p(0.925, 0.626), p(0.888, 0.645), p(0.79, 0.66), corner])..close(), _fill(lip * 0.86));
+    cv.drawPath(quad([corner, p(0.78, 0.69 + m), p(0.876, 0.662 + m), p(0.918, 0.69 + m), p(0.882, 0.715 + m), p(0.79, 0.726 + m * 0.9), corner])..close(), _fill(lip));
+    if (m == 0) cv.drawPath(quad([corner, p(0.78, 0.68), p(0.89, 0.65)]), _pen(skin * 0.27, r * 0.017, 0.9));
     if (lk.moustache) {
       final mk = light ? const C3(0.62, 0.6, 0.58) : const C3(0.06, 0.042, 0.036);
-      final p = ui.Path()..moveTo(hx + 0.925 * r, hy + 0.485 * r)..cubicTo(hx + 0.8 * r, hy + 0.5 * r, hx + 0.68 * r, hy + 0.55 * r, hx + 0.58 * r, hy + 0.5 * r)..cubicTo(hx + 0.62 * r, hy + 0.62 * r, hx + 0.82 * r, hy + 0.63 * r, hx + 0.945 * r, hy + 0.58 * r)..close();
+      final p = ui.Path()..moveTo(hx + 0.9 * r, hy + 0.48 * r)..cubicTo(hx + 0.8 * r, hy + 0.5 * r, hx + 0.68 * r, hy + 0.55 * r, hx + 0.58 * r, hy + 0.5 * r)..cubicTo(hx + 0.62 * r, hy + 0.62 * r, hx + 0.82 * r, hy + 0.63 * r, hx + 0.93 * r, hy + 0.58 * r)..close();
       cv.drawPath(p, _fill(mk));
       for (var i = 0; i < 14; i++) {
         final q = i / 14;
         cv.drawPath(ui.Path()..moveTo(hx + _mix(0.93, 0.68, q) * r, hy + (0.49 + 0.03 * q) * r)..quadraticBezierTo(hx + _mix(0.9, 0.64, q) * r, hy + 0.55 * r, hx + _mix(0.86, 0.6, q) * r, hy + (0.6 - 0.07 * q) * r), _pen(C3(mk.r + 0.1, mk.g + 0.085, mk.b + 0.075), r * 0.01, 0.7));
       }
     }
-    if (lk.bindi) cv.drawOval(ui.Rect.fromCenter(center: ui.Offset(hx + 0.862 * r, hy - 0.2 * r), width: 0.035 * r, height: 0.09 * r), _fill(const C3(0.7, 0.07, 0.11)));
+    if (lk.bindi) cv.drawOval(ui.Rect.fromCenter(center: ui.Offset(hx + 0.895 * r, hy - 0.26 * r), width: 0.035 * r, height: 0.09 * r), _fill(const C3(0.7, 0.07, 0.11)));
   });
 }
 
@@ -755,7 +779,7 @@ void hairSide(Cx c, CharLook lk, double hx, double hy, double r) {
 }
 
 void glassesSide(Cx c, CharLook lk, double hx, double hy, double r) => _on(c, (cv) {
-      final k = lk.glassCol, w = (k.r > 0.5 ? 0.034 : 0.052) * r, e = ui.Rect.fromCenter(center: ui.Offset(hx + 0.735 * r, hy + 0.08 * r), width: 0.21 * r, height: 0.46 * r);
+      final k = lk.glassCol, w = (k.r > 0.5 ? 0.034 : 0.052) * r, e = ui.Rect.fromCenter(center: ui.Offset(hx + 0.735 * r, hy + (_eyeY + 0.01) * r), width: 0.3 * r, height: 0.56 * r);
       cv.drawOval(e, _fill(const C3(0.85, 0.94, 1), 0.12));
       for (final (q, wd) in [(k * 0.55, w), (k, w * 0.6)]) {
         cv.drawOval(e, _pen(q, wd));

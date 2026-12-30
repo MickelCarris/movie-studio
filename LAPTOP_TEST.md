@@ -824,3 +824,10 @@ On the phone (install over the old app; never uninstall it, that deletes films):
 3. Does an elbow or a hand ever jump, tear or show a ball? Note the line and the shot.
 4. Minutes of making per minute of film: about as before?
 Checked in the cloud only: pictures, measurements and test films without real voices.
+
+## Cute faces again (2026-12-30 late night, golden-seed-app)
+On the phone (install over the old app; never uninstall it, that deletes films):
+1. Talking close-ups of all four, front and side: big round eyes, soft brows, small nose, rosy cheeks. Cute enough? Still the same four people?
+2. Moods follow the words: warm lines smile, ordinary lines are calm, trouble looks worried or angry. Note any line with the wrong face.
+3. Covering the mouth, hugging, running from the side: heads are a little bigger now.
+Checked in the cloud only: pictures, tests and a test film without real voices.
