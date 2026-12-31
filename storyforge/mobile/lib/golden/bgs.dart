@@ -433,7 +433,7 @@ const placeNames = [
 double airTime = 0;
 
 /// The layers behind a painted place, kept with its picture.
-final _layers = Expando<(String, List<ui.Image>)>();
+final _layers = Expando<(String, List<ui.Image>, List<ui.Image>)>(); // sharp; sky and far out of focus
 
 class Places {
   final Map<String, ui.Image> _cache = {};
@@ -474,7 +474,16 @@ class Places {
         l.add(_cache['$key|$i'] = await pic.toImage(bw, bh));
         pic.dispose();
       }
-      _layers[img] = (name, l);
+      final soft = <ui.Image>[];
+      for (var i = 0; i < 2; i++) {
+        final rec = ui.PictureRecorder();
+        final sigma = (i == 0 ? 2.4 : 2.8) * ss;
+        ui.Canvas(rec).drawImage(l[i], ui.Offset.zero, ui.Paint()..imageFilter = ui.ImageFilter.blur(sigmaX: sigma, sigmaY: sigma, tileMode: ui.TileMode.decal));
+        final pic = rec.endRecording();
+        soft.add(_cache['$key|soft$i'] = await pic.toImage(bw, bh));
+        pic.dispose();
+      }
+      _layers[img] = (name, l, soft);
     }
     return img;
   }
@@ -491,12 +500,16 @@ class Places {
 void drawPlace(ui.Canvas cv, ui.Image img, double z, double cx, double cy) {
   final deep = _layers[img];
   if (deep != null) {
-    final (name, l) = deep;
+    final (name, l, soft) = deep;
+    // as through a real lens: the nearer the camera comes to the people, the
+    // further the sky and the hills fall out of focus
+    final blurred = ((z - 1.15) / 0.35).clamp(0.0, 1.0);
     for (var i = 0; i < 3; i++) {
       final f = layerDepth[i], zz = 1 + (z - 1) * f;
       // the clouds drift; every layer moves less the further away it is
       final x = 640 + (cx - 640) * f - (i == 0 ? airTime * 2.2 : 0), y = 540 - (540 - cy) * z / zz; // all meet at the horizon
-      _drawFlat(cv, l[i], zz, x, y);
+      if (i == 2 || blurred < 1) _drawFlat(cv, l[i], zz, x, y);
+      if (i < 2 && blurred > 0) _drawFlat(cv, soft[i], zz, x, y, blurred);
     }
     paintAir(cv, name, airTime, z, cx, cy);
     return paintRichFinish(cv, name);
@@ -504,10 +517,11 @@ void drawPlace(ui.Canvas cv, ui.Image img, double z, double cx, double cy) {
   _drawFlat(cv, img, z, cx, cy);
 }
 
-void _drawFlat(ui.Canvas cv, ui.Image img, double z, double cx, double cy) {
+void _drawFlat(ui.Canvas cv, ui.Image img, double z, double cx, double cy, [double opacity = 1]) {
   final m = Aff.identity.translate(640, 360).scale(z, z).translate(-cx, -cy).scale(1 / ss, 1 / ss);
   final p = ui.Paint()
     ..filterQuality = ui.FilterQuality.medium
+    ..color = ui.Color.fromRGBO(0, 0, 0, opacity)
     ..shader = ui.ImageShader(img, ui.TileMode.mirror, ui.TileMode.mirror, m.m4(),
         filterQuality: ui.FilterQuality.medium);
   cv.drawRect(const ui.Rect.fromLTWH(0, 0, 1280, 720), p);
