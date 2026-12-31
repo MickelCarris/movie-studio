@@ -35,14 +35,31 @@ def shot1(t):       # cross: "Bala! who did you ask before you took that murukku
     s.arm[-1]=(.03-.10*g,.06+.05*g,-.18-.15*g,0.);s.turn=-.22;s.hair=(s.hair[0]+.006*math.sin(t*7)*l,s.hair[1]-.01*hit);M.pose(s)
     lamp.data.energy=26;aim(cam,(-.30,-3.35,1.0),(-.01,0,.905),84+2*t,3.2,(0,-.14,1.05))
 def shot2(t):       # laughing: "from now on the chief will only shout Ammaa!"
-    s=stand(t);o,w,l=at(L2,t-S2);c=smooth(0,.3,t);e=smooth(3.1,3.45,t);s.talk=(.85*o,w,.75);s.mouth={'smile':e} if o<.02 else {}
-    if e>0:s.talk=(.85*o*(1-e),w*(1-e),.75*(1-e))
+    s=stand(t);o,w,l=at(L2,t-S2);c=smooth(0,.3,t);e=smooth(3.1,3.45,t);s.talk=(.85*o,w,.75);
+    if e>0:s.talk=(.85*o*(1-e)+.30*e,w*(1-e)+.45*e,.75+.35*e)
     s.brow=.35*c+.35*l;s.blink=max(blink(t,[.75,2.2,3.55]),.12*e);s.tilt=-.06+.05*math.sin(t*2.6)+.05*e;s.nod=.035*l*math.sin(t*8)-.03*smooth(1.6,2.0,t)*(1-e);s.shake=.10*math.sin(t*1.7+.4)
     up=.35*smooth(1.15,1.6,t)*(1-smooth(3.0,3.5,t));s.arm[-1]=(-.50*up+.03,.06+.12*up,-.18-1.25*up-.10*math.sin(t*9)*l*up,-.3*up);s.roll[-1]=-1.2*up;s.open[-1]=.75*up
     s.lift+=.006*abs(math.sin(t*11))*e;s.turn=.16;M.pose(s)
     lamp.data.energy=25;aim(cam,(.22,-3.3,1.05),(.0,0,.985),112+2*t,3.2,(0,-.14,1.05))
 N=int((A+B)*FPS);os.makedirs(out,exist_ok=True)
+OLD=os.environ.get('OLD')      # a folder of finished frames: only the mouth is drawn again and laid into them
+if OLD:
+    from bpy_extras.object_utils import world_to_camera_view as see
+    from mathutils import Vector
+    from PIL import Image
+    u=M.d['U'];pick=np.where((M.d['part']==1)&(abs(u[:,0]-672)<44)&(u[:,1]>176)&(u[:,1]<229)&(M.d['P'][:,2]>0))[0][::40]
+    def mouth_box():
+        global BX
+        bpy.context.view_layer.update();q=np.array([see(sc,cam,Vector(M.me.vertices[int(i)].co))[:2] for i in pick]);lo,hi=q.min(0),q.max(0);r=sc.render;r.use_border=True;r.use_crop_to_border=False
+        r.border_min_x,r.border_min_y=np.clip(lo-[.008,.014],0,1);r.border_max_x,r.border_max_y=np.clip(hi+[.008,.014],0,1);BX=(r.border_min_x*w,(1-r.border_max_y)*h,r.border_max_x*w,(1-r.border_min_y)*h)
+    def lay(p,f):
+        new=np.array(Image.open(p).convert('RGB')).astype(float);old=np.array(Image.open(f'{OLD}/{f:04d}.png').convert('RGB')).astype(float);yy,xx=np.mgrid[0:h,0:w]
+        e=np.clip((np.minimum(np.minimum(xx-BX[0],BX[2]-xx),np.minimum(yy-BX[1],BX[3]-yy))-2)/7,0,1)[...,None];Image.fromarray((old*(1-e)+new*e+.5).astype(np.uint8)).save(p)
 for f in only or range(N):
     t=f/FPS;p=f'{out}/{f:04d}.png'
     if os.path.exists(p) and not only:continue
-    t0=time.time();shot1(t) if t<A else shot2(t-A);sc.render.filepath=p;t1=time.time();bpy.ops.render.render(write_still=True);print('FRAME',f,round(t1-t0,1),round(time.time()-t0,1),flush=True)
+    t0=time.time();shot1(t) if t<A else shot2(t-A);sc.render.filepath=p;t1=time.time()
+    if OLD: mouth_box()
+    bpy.ops.render.render(write_still=True)
+    if OLD: lay(p,f)
+    print('FRAME',f,round(t1-t0,1),round(time.time()-t0,1),flush=True)

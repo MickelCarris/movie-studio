@@ -53,22 +53,29 @@ class Malli:
         y0,y1,x0,x1=4*70,4*132,4*30,4*132;g=fb[y0:y1,x0:x1].copy();yy,xx=np.mgrid[0:y1-y0,0:x1-x0].astype(np.float32);Y=yy/4+170;X=xx/4+622
         cx,hw=673.3,20.5;wide=1+(.13*wd if wd>0 else .22*wd)+.10*sm-.05*op
         d=(X-cx);fall=np.exp(-(np.abs(d)/29)**4)*np.exp(-((Y-199)/19)**4);SX=cx+d*(1+(1/wide-1)*fall)
-        q=np.clip((SX-cx)/hw,-1,1);line=199.8-4.0*np.abs(q)**2.2;cr=np.exp(-((np.abs(SX-cx)-hw)/7)**2)*np.exp(-((Y-196)/9)**2)
-        round_=max(0,-wd);prof=(1-q*q)**(.62-.15*round_);up=(1.0+2.2*op)*min(1,op*4)*prof;dn=11.5*op*prof
+        q=np.clip((SX-cx)/hw,-1,1);line=199.8-4.0*np.abs(q)**2.2;cr=np.exp(-((np.abs(SX-cx)-hw)/7)**2)*np.exp(-((Y-196)/9)**2);Y=Y+2.6*sm*cr
+        round_=max(0,-wd);prof=(1-q*q)**(.80-.20*round_);up=(1.0+2.2*op)*min(1,op*4)*prof;dn=11.5*op*prof
         yu,yl=line-up,line+dn;SY=Y+2.6*sm*cr
         chin=224.;a=np.clip((Y-yl)/np.maximum(chin-yl,1),0,1);low=line+a*(chin-line)
         # the lip keeps its thickness, the skin under it is what gives
         t=np.maximum(Y-yl,0);k=np.clip(t/16,0,1);low=(line+t)*(1-k)+low*k
         nose=186.;b=np.clip((yu-Y)/np.maximum(yu-nose,1),0,1);t=np.maximum(yu-Y,0);k=np.clip(t/9,0,1);high=(line-t)*(1-k)+(line-b*(line-nose))*k
-        sy=np.where(Y>=yl,np.where(Y<chin,low,Y),np.where(Y<=yu,np.where(Y>nose,high,Y),line))+2.6*sm*cr
+        sy=np.where(Y>=yl,np.where(Y<chin,low,Y),np.where(Y<=yu,np.where(Y>nose,high,Y),line))
         o=np.stack([nd.map_coordinates(g[...,c],[(sy-170)*4,(SX-622)*4],order=1,mode='nearest') for c in range(3)],-1)
         gap=yl-yu;ins=np.clip((np.minimum(Y-yu,yl-Y))*1.6+.25,0,1)*(np.abs(q)<.985)*(gap>.35)
         v=np.clip((Y-yu)/np.maximum(gap,.1),0,1);C=np.zeros_like(o)+np.array([.17,.035,.03])*(1-.35*v[...,None])
-        th=np.minimum(3.6,gap*.42)*(1-.6*round_);tw=.80+.08*max(0,wd);T=np.clip((th-(Y-yu))*1.6+.5,0,1)*np.clip((tw-np.abs(q))*14,0,1)
-        lit=(.80+.14*np.clip((Y-yu)/2.2,0,1))*(1-.42*np.abs(q)**2.5);gapl=1-.10*np.exp(-((np.mod(SX-cx+60,4.6)-2.3)/.28)**2)
-        C=C*(1-T[...,None])+np.stack([lit*1.0,lit*.965,lit*.90],-1)*(gapl*T)[...,None]
+        # teeth one by one: two bigger ones in the middle, smaller and further back to the sides, round corners
+        ed=np.array([0,5.5,10.1,14.2,17.7,20.5]);ln=np.array([1.,.87,.90,.76,.62]);tn=np.array([1.,.98,.93,.83,.66])
+        dx=np.abs(SX-cx);i=np.clip(np.searchsorted(ed,dx,side='right')-1,0,4);u=(dx-(ed[i]+ed[i+1])/2)/((ed[i+1]-ed[i])/2)
+        full=np.minimum(4.9,gap*.56+.25*np.minimum(gap,2))*(1-.55*round_);foot=full*ln[i]*(1-.20*np.abs(u)**3.2)
+        dep=Y-yu;tw=.86+.06*max(0,wd);T=np.clip((foot-dep)*2.2+.5,0,1)*np.clip((tw-np.abs(q))*9,0,1)
+        side=(1-np.abs(u))*(ed[i+1]-ed[i])/2;crack=1-.22*np.exp(-(side/.20)**2)-.09*np.exp(-(side/.65)**2)
+        r=np.clip(dep/np.maximum(foot,.3),0,1);lit=tn[i]*(1-.10*np.abs(u)**2)*(.90+.10*np.sin(np.pi*np.clip(r*1.1,0,1)))*crack
+        shine=.07*np.exp(-((u+.25)/.35)**2)*np.exp(-((r-.42)/.22)**2)*(i<3)
+        tooth=np.stack([.93*lit+shine,(.885-.012*i)*lit+shine,(.80-.025*i)*lit+shine],-1)
+        C=C*(1-T[...,None])+np.clip(tooth,0,1)*T[...,None]
         tg=np.clip((1-((SX-cx)/(hw*.62))**2-((Y-(yl+1.6))/np.maximum(gap*.42,.1))**2)*3,0,1)*(1-T)*np.clip((op-.22)*5,0,1);C=C*(1-tg[...,None])+np.array([.66,.27,.25])*tg[...,None]
-        sh=np.clip(1-.5*np.exp(-(Y-yu)/1.3),0,1);C=C*sh[...,None]
+        sh=np.clip(1-.55*np.exp(-np.maximum(Y-yu,0)/1.1),0,1);C=C*sh[...,None]
         fb[y0:y1,x0:x1]=o*(1-ins[...,None])+C*ins[...,None]
     def face(s,a):
         f=s.front[...,:3].copy();fb=f[s.box]
