@@ -46,7 +46,7 @@ final Map<String, GestureDef> builtInGestures = {
     _g('sings', 2.0, true, [{'t': 0, 'right': 50, 'left': 40, 'mouth': 0.6, 'lean': -5, 'look_up': 0.4, 'expr': 'smile'}, {'t': 0.5, 'mouth': 0.2, 'lean': 0}, {'t': 1.0, 'mouth': 0.8, 'lean': 5, 'right': 90}, {'t': 1.5, 'mouth': 0.3, 'lean': 0}, {'t': 2.0, 'mouth': 0.6, 'lean': -5, 'right': 50}]),
     _g('unfolds', 2.8, false, [{'t': 0, 'right': 20, 'left': 20, 'look_up': -0.9}, {'t': 0.8, 'right': 34, 'left': 34}, {'t': 1.6, 'turn': -0.2, 'mouth': 0.15}, {'t': 2.8, 'turn': 0.2, 'expr': 'surprised', 'mouth': 0.4}]),
     // hands held out, unable to keep the thing in them still
-    _g('holds shaking', 0.36, true, [{'t': 0, 'right': 52, 'left': 52, 'look_up': -0.8, 'expr': 'worried', 'mouth': 0.2, 'lean': -0.8}, {'t': 0.09, 'right': 57, 'left': 49, 'lean': 0.8}, {'t': 0.18, 'right': 50, 'left': 56, 'lean': -0.6}, {'t': 0.27, 'right': 58, 'left': 50, 'lean': 0.7}, {'t': 0.36, 'right': 52, 'left': 52, 'lean': -0.8}]),
+    _g('holds shaking', 0.36, true, [{'t': 0, 'right_hand': 'chest', 'left_hand': 'chest', 'look_up': -0.6, 'expr': 'worried', 'mouth': 0.2, 'lean': -0.8}, {'t': 0.09, 'lean': 0.8}, {'t': 0.18, 'lean': -0.6}, {'t': 0.27, 'lean': 0.7}, {'t': 0.36, 'lean': -0.8}]),
     _g('looks around', 2.8, false, [{'t': 0, 'turn': 0}, {'t': 0.7, 'turn': -1, 'expr': 'surprised'}, {'t': 1.3, 'turn': -0.9}, {'t': 2.1, 'turn': 1}, {'t': 2.8, 'turn': 0.8}]),
     _g('looks up', 2.4, false, [{'t': 0, 'look_up': 0}, {'t': 0.6, 'look_up': 1, 'expr': 'surprised', 'lean': -4}, {'t': 2.4, 'look_up': 1, 'mouth': 0.35}]),
     _g('hides', 2.4, false, [{'t': 0, 'right': 10, 'left': 10}, {'t': 0.5, 'right_hand': 'brow', 'left_hand': 'brow', 'lean': 8, 'expr': 'worried', 'look_up': -0.8}, {'t': 2.4, 'lean': 11}]),
@@ -206,9 +206,16 @@ bool paint6(ui.Canvas cv, Planned s, double t, PlaceImages pl, CastBook? cast) {
           } else if (name == 'holds shaking') {
             // between both hands, rattling
             final (lx, ly) = handPos[-1] ?? (hx - 30 * u, hy);
-            handedThing(c, thing, (hx + lx) / 2 + 1.2 * u * math.sin(t * 47), (hy + ly) / 2 - 2 * u + 1.4 * u * math.sin(t * 39), _h(who[i].look) * k * 0.42, 0);
+            handedThing(c, thing, (hx + lx) / 2 + 1.2 * u * math.sin(t * 47), (hy + ly) / 2 - 2 * u + 1.4 * u * math.sin(t * 39), _h(who[i].look) * k * 0.30, 0);
           } else if (hy > -900) {
-            handedThing(c, thing, hx + 1.5 * u, math.min(hy + 500 * fall * fall, gy - 4 * u), _h(who[i].look) * k * 0.32, 0);
+            // falling it tips over and comes to lie on the ground
+            final fy = math.min(hy + 500 * fall * fall, gy - 4 * u), tip = name == 'drops' ? ((fy - hy) / math.max(1.0, gy - 4 * u - hy)).clamp(0.0, 1.0) * 1.45 : 0.0;
+            c.save();
+            c.translate(hx + 1.5 * u, fy);
+            c.rotate(tip);
+            c.translate(-(hx + 1.5 * u), -fy);
+            handedThing(c, thing, hx + 1.5 * u, fy, _h(who[i].look) * k * 0.32, 0);
+            c.restore();
           }
         }
       }

@@ -100,6 +100,8 @@ double lateStart(double t, double t0, double t1, double dist) {
 /// height. [wrist]: extra bend of the wrist (radians). Returns where the hand is.
 Pt drawArm(Cx c, CharLook lk, int side, Pt s, Pt h, double u,
     {Pt? hint, String pose = 'rest', double wrist = 0, double? palm, double chub = 1, bool air = false, double stretch = 1.06, bool edge = true}) {
+  // a place that cannot be reckoned must never stop the film: the arm hangs then
+  if (!(h.$1.isFinite && h.$2.isFinite)) h = (s.$1 + side * 3.6 * u, s.$2 + 21.5 * u);
   // a raised hand lifts the shoulder with it
   final up = ((s.$2 - h.$2) / (armReach * u)).clamp(0.0, 1.0);
   lastFigure?.noteArm(side, up);

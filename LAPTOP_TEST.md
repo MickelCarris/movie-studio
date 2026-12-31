@@ -857,3 +857,7 @@ Checked in the cloud only: 127 tests and a test film.
 ## Coming straight at the camera (2026-12-31 night, golden-seed-app)
 [Malli walks towards us], [Bala runs towards the camera]; running away from the tree or in fear comes at the camera by itself.
 On the phone: do the steps look natural, do feet and sound fit, does the figure stay sharp when near? Checked in the cloud only: 129 tests and a test film.
+
+## The app never hangs, and faults found by drawing whole episodes (2027-01-01, golden-seed-app)
+Fixed: "Grandma drops ..." made the film wait for ever; things held with shaking hands floated; a kneeling Bala had no legs; the one who faints lies in front of the one who holds; a dropped ladle lies down.
+On the phone: (1) the short test script (Malli walks towards us, two lines, both run from the tree) as a Tamil film: does it finish, with voices, lips and music? Minutes, heat? (2) then a whole episode. Checked in the cloud only: 133 tests, and all 335 shots of 7 scripts drawn at three moments (no voices).

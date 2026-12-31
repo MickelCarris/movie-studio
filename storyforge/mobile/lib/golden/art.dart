@@ -909,7 +909,9 @@ void _personRaw(Cx c, String who, double x, double y, double h,
   markFocus(c, hx, hy, r);
   final breathe = _sin(t * 2.2) * 0.6 * u;
   final kneel = pose == 'kneel';
-  if (kneel) hy += 30 * u;
+  // in shorts one sees the thighs: upright on the knees, not sunk into the ground
+  final down = body == 'bala' ? 20.0 : 30.0;
+  if (kneel) hy += down * u;
   hy += breathe;
   final hs = lk.hairStyle.isEmpty ? (const {'malli': 'braids', 'bala': 'spiky', 'murugan': 'balding'}[body] ?? '') : lk.hairStyle;
   final fw = const {'oval': 0.92, 'wide': 1.08}[lk.faceShape] ?? 1.0;
@@ -983,7 +985,15 @@ void _personRaw(Cx c, String who, double x, double y, double h,
   // ---- legs
   final hipy = y - 35 * u, ph = walk * 2 * pi;
   final legw = 6.5 * u * chub;
-  if (kneel) {
+  if (kneel && c.painted && body == 'bala') {
+    for (final s in const [-1, 1]) {
+      final kx = x + s * 6.8 * u, hipX = x + s * 5.4 * u;
+      // the foot shows a little behind, then the shin on the ground, the thigh in the shorts
+      limb(c, [(kx + s * 5.2 * u, y - 2.4 * u, 4.2 * u), (kx + s * 1.5 * u, y - 3.0 * u, 6.0 * u)], lk.skinD, u);
+      limb(c, [(hipX, y - 17 * u, 10.5 * u), ((hipX + kx) / 2, y - 10 * u, 10.0 * u), (kx, y - 4.2 * u, 8.6 * u)], lk.skin, u);
+      limb(c, [(hipX, y - 19 * u, 12.2 * u), ((hipX + kx) / 2 + s * 0.2 * u, y - 12 * u, 12.0 * u), (kx - s * 0.4 * u, y - 8.4 * u, 11.4 * u)], lk.bottom, u);
+    }
+  } else if (kneel) {
     rgb(c, lk.skinD);
     ell(c, x - 9 * u, y - 2 * u, 6 * u, 3 * u);
     c.fill();
@@ -1050,7 +1060,7 @@ void _personRaw(Cx c, String who, double x, double y, double h,
     }
   }
   // ---- body
-  final shy = y - 62 * u + (kneel ? 30 * u : 0) + breathe + dip;
+  final shy = y - 62 * u + (kneel ? down * u : 0) + breathe + dip;
   hx = chestX;
   // a lifted arm pulls the shirt up on its side
   final liftL = mo.lift[(-flip).round()]! * u, liftR = mo.lift[flip.round()]! * u;
@@ -1238,16 +1248,18 @@ void _personRaw(Cx c, String who, double x, double y, double h,
     final ang = a[s] ?? (walk == 0 ? 0.15 : 0.15 + _sin(ph + (s == 1 ? pi : 0)) * 0.5);
     shoulderPos[s] = (x + flip * (sx - x), sy);
     if (ang.isNaN && hands?[s] == null) continue; // the caller draws this arm itself (hugs)
-    final told = lk.stick && s == 1 && stick ? null : hands?[s]; // that hand has the stick
+    // that hand has the stick, unless an action needs it (then there is no angle to hang at)
+    final cane = lk.stick && s == 1 && stick && !ang.isNaN;
+    final told = cane ? null : hands?[s];
     // hanging: a little in front of the body, the elbow never quite straight
     final raised = ang.abs() > 0.62;
     final to = told != null
         ? (sx + s * told.$1 * u, sy + told.$2 * u)
         : (sx + s * (_sin(ang) * (raised ? 21.2 : 20.4) + (raised ? 0 : 0.9)) * u, sy + _cos(ang) * (raised ? 21.2 : 21.8) * u);
     final (ex, ey) = drawArm(c, lk, s, (sx, sy), to, u,
-        chub: chub, pose: told?.$3 ?? (lk.stick && s == 1 && stick ? 'hold' : raised ? 'open' : 'rest'), wrist: told != null ? 0 : raised ? s * 0.12 * _sin(t * 2 + s) : s * 0.16, hint: raised || told != null ? null : (sx + s * 6 * u, sy + 13 * u));
+        chub: chub, pose: told?.$3 ?? (cane ? 'hold' : raised ? 'open' : 'rest'), wrist: told != null ? 0 : raised ? s * 0.12 * _sin(t * 2 + s) : s * 0.16, hint: raised || told != null ? null : (sx + s * 6 * u, sy + 13 * u));
     handPos[s] = (x + flip * (ex - x), ey);
-    if (lk.stick && s == 1 && stick) {
+    if (cane) {
       if (c.painted) {
         // a worn wooden stick with a rounded handle, in her fist
         limb(c, [(ex - 0.6 * u, ey - 8 * u, 3.1 * u), (ex - 0.2 * u, ey - 6.5 * u, 2.4 * u), (ex + 0.8 * u, (ey + y) / 2, 2.0 * u), (ex + 2 * u, y, 1.7 * u)], const C3(0.42, 0.27, 0.15), u, edge: 0.4);

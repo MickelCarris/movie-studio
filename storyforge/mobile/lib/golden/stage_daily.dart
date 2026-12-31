@@ -30,18 +30,19 @@ StageCue? dailyFor(String text, {required List<String> people, required List<Str
     final faint = has('faints?|collapses?');
     return StageCue(
         _s(3.6, [
-          _a('A', [
-            {'t': 0, 'x': faint ? -30 : -190, 'face': faint ? 0 : 1, 'way': faint ? 'stand' : 'run', 'expr': faint ? 'dazed' : 'worried'},
-            if (faint) {'t': 0.8, 'x': -30, 'lean': -4, 'eyes': 0.6},
-            if (faint) {'t': 1.5, 'x': 0, 'lean': 38, 'eyes': 1, 'expr': 'dazed'},
-            if (faint) {'t': 3.4, 'x': 0, 'lean': 42, 'eyes': 1},
-            if (!faint) {'t': 1.1, 'x': -8, 'way': 'stand', 'face': 0.8, 'front': 'B.shoulder', 'back': 'B.chest', 'eyes': 0.9},
-          ]),
+          // the one who falls lies in front of the one who holds
           _a('B', [
             {'t': 0, 'x': 75, 'face': -0.6},
             {'t': 1.0, 'expr': 'surprised', 'mouth': 0.5, 'front': [20, 52]},
             {'t': 1.6, 'x': 68, 'front': 'A.shoulder', 'back': 'A.chest', 'expr': faint ? 'worried' : 'smile', 'look_up': -0.4},
-          ])
+          ]),
+          _a('A', [
+            {'t': 0, 'x': faint ? -45 : -190, 'face': faint ? 0 : 1, 'way': faint ? 'stand' : 'run', 'expr': faint ? 'dazed' : 'worried'},
+            if (faint) {'t': 0.8, 'x': -45, 'lean': -4, 'eyes': 0.6},
+            if (faint) {'t': 1.5, 'x': -60, 'lean': 28, 'crouch': 1.2, 'eyes': 1, 'expr': 'dazed'},
+            if (faint) {'t': 3.4, 'x': -62, 'lean': 30, 'crouch': 1.5, 'eyes': 1},
+            if (!faint) {'t': 1.1, 'x': -8, 'way': 'stand', 'face': 0.8, 'front': 'B.shoulder', 'back': 'B.chest', 'eyes': 0.9},
+          ]),
         ], fx: [
           if (faint) _f('stars', 1.6, 3.6, at: 'A.head'),
           ...dim,

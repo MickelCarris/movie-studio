@@ -569,7 +569,7 @@ bool paintMoreScenes(ui.Canvas cv, Planned s, double t, PlaceImages pl, CastBook
           }
         }
       }
-      if (s.flag('ribbon')) {
+      if (s.flag('ribbon') && t > 0.72) {
         // a girl's yellow ribbon, a little crushed
         final a = ease((t - 0.7) / 0.6), k = C3(0.98 * (0.6 + 0.4 * a), 0.78 * (0.6 + 0.4 * a), 0.16);
         c.scale(0.5 + 0.5 * a, 0.5 + 0.5 * a);

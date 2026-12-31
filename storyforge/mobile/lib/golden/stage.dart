@@ -221,7 +221,7 @@ class _Body {
     final sit = now.a['way'] == 'sit'
         ? 26 * u
         : now.a['way'] == 'kneel'
-            ? 17 * u
+            ? kneelDrop(this) * u
             : 0.0;
     final (dx, dy) = switch (s) {
       'head' => (0.0, -95.0),
@@ -453,7 +453,7 @@ void drawStage(ui.Canvas cv, Map<String, Object?> spec, double t, double d, List
               (b.now.a['way'] == 'sit'
                   ? 26 * b.u
                   : b.now.a['way'] == 'kneel'
-                      ? 17 * b.u
+                      ? kneelDrop(b) * b.u
                       : 0));
     if (v is String) {
       final p = v.split('.');
@@ -493,10 +493,13 @@ void drawStage(ui.Canvas cv, Map<String, Object?> spec, double t, double d, List
   return near(a);
 }
 
+/// How much lower somebody is on the knees (a boy in shorts kneels upright).
+double kneelDrop(_Body b) => b.ch.look.body == 'bala' && b.ch.look.creature == null ? 7 : 17;
+
 double way(_Body b) => b.now.a['way'] == 'sit'
     ? 26 * b.u
     : b.now.a['way'] == 'kneel'
-        ? 17 * b.u
+        ? kneelDrop(b) * b.u
         : 0;
 
 /// What the hand does there: told by the key ("hand": "point"), or by the place.
