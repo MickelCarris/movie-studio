@@ -97,8 +97,10 @@ def house(x, y, wall, width=4.4, seed=0):
     t0 = _mesh('tile', v + th, f, tile)
     t0.location = (0, 0, -50)
     slope = math.atan2(1.55, 3.15)
+    under = M.plain('underroof', '#8a5a3a', 0.9)      # the far eave is seen from below: rafters in soft light, not a black hole
+    b = under.node_tree.nodes['Principled BSDF']; b.inputs['Emission Color'].default_value = (.16, .085, .045, 1); b.inputs['Emission Strength'].default_value = .8
     for side, y0, rz in ((1, -1.62, 0), (-1, 4.6, math.pi)):
-        sl = _box('slab', -W - 0.4, W + 0.4, 0, 3.45, -0.05, 0.0, wood, 0, e)
+        sl = _box('slab', -W - 0.4, W + 0.4, 0, 3.45, -0.05, 0.0, wood if side > 0 else under, 0, e)
         sl.location, sl.rotation_euler = (0, y0, 2.14), (slope if side > 0 else slope, 0, rz)
         cols = int((width + 0.8) / 0.165)
         rows = 12

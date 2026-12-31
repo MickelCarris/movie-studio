@@ -74,7 +74,7 @@ for _ in range(25): q=A@q
 hw=np.where(B,hw*(1-q)+q*(1-st(222,300,y)),1.)
 QP=q;TB=np.zeros(len(P),int);leg=B&(~arm)&((y>642)|((y>560)&(np.hypot(ax-27,zz-np.median(zz[B&(y>650)&(y<670)]))<20)))
 skirt=B&~arm&~leg&(y>404)
-B0,ax0,y0,z0,h0=B,ax,y,zz,hairy0;a=np.load('arm.npz');ae=a['E'];nv=len(P);ex=[];FW=np.zeros(len(P));FJ=np.zeros((len(P),3));FA=np.zeros(len(P))
+B0,ax0,y0,z0,h0,near0=B,ax,y,zz,hairy0,near;a=dict(np.load('arm.npz'));ya=a['P'][:,1];cA=a['base'][(ya>380)&(ya<500)].mean(0);cH=np.median(a['base'][(ya>556)&(ya<610)],0);kh=st(505,560,ya)*(1-.45*st(600,720,ya));a['base']=a['base']*(1+(cA/cH-1)*kh[:,None]);print('hand tone',cA/cH);ae=a['E'];nv=len(P);ex=[];FW=np.zeros(len(P));FJ=np.zeros((len(P),3));FA=np.zeros(len(P))
 for s in(1,-1):
     q=(a['P']-ae)*np.array([.272,.258,.272])*[s,1,1];yy=q[:,1]+372;up_=np.clip((372-yy)/59,0,1.4)
     FW=np.r_[FW,a['fw']];FA=np.r_[FA,a['fa']];FJ=np.r_[FJ,(a['fj']-ae)*np.array([.272,.258,.272])*[s,1,1]+E[s]]
@@ -106,6 +106,18 @@ for s in(1,-1):
     g_=normals(G,gf)
     if ((G-(S0+T_.reshape(-1,1)*(C-S0)))*g_).sum(1).mean()<0: gf=gf[:,::-1]
     P=np.r_[P,G];U=np.r_[U,G];wf=np.r_[wf,np.zeros(len(G))];base=np.r_[base,col.reshape(-1,3)];part=np.r_[part,np.full(len(G),3)];sh=np.r_[sh,st(-.12,.45,T_).ravel()];hw=np.r_[hw,np.zeros(len(G))];leg=np.r_[leg,np.zeros(len(G),bool)];skirt=np.r_[skirt,np.zeros(len(G),bool)];ex.append(gf+n0)
+# the hole the old sleeves left at her sides: an under-shirt, a hair smaller than the body
+ty=np.arange(262,352,3.);nb=90;tb_=np.arange(nb)/nb*2*np.pi;RB=[];ZB=[]
+for q in ty:
+    m=B0&(abs(y0-q)<4)&(ax0<57)&(near0>1.5);zt=P[:len(B0)][m][:,2];zc_=(np.percentile(zt[ax0[m]<25],3)+np.percentile(zt[ax0[m]<25],90))/2;dx,dz=P[:len(B0)][m][:,0]-cx,zt-zc_;a_n=np.arctan2(dz,dx);r_n=np.hypot(dx,dz);row=[]
+    for a_ in tb_:
+        e=abs((a_n-a_+np.pi)%(2*np.pi)-np.pi)<.10;fb=1/np.hypot(np.cos(a_)/55,np.sin(a_)/max(20,np.percentile(abs(dz),92)));v=np.percentile(r_n[e],70) if e.sum()>4 else fb;row.append(min(v,fb*1.03) if abs(np.cos(a_))>.55 else min(v,fb))
+    RB.append(row);ZB.append(zc_)
+RB=nd.gaussian_filter(np.array(RB),(2,2),mode=('nearest','wrap'))-1.2;ZB=nd.gaussian_filter1d(np.array(ZB),2)
+G=np.stack([cx+RB*np.cos(tb_),np.repeat(ty[:,None],nb,1),ZB[:,None]+RB*np.sin(tb_)],-1).reshape(-1,3);n0=len(P);k_=np.arange(len(ty)-1)[:,None]*nb;a_=k_+np.arange(nb);b_=k_+(np.arange(nb)+1)%nb
+gf=np.concatenate([np.stack([a_,b_,b_+nb],-1).reshape(-1,3),np.stack([a_,b_+nb,a_+nb],-1).reshape(-1,3)]);g_=normals(G,gf)
+if ((G-[cx,0,0])*g_)[:,0].mean()<0:gf=gf[:,::-1]
+gf=gf[(abs(G[gf][:,:,0]-cx)>41).all(1)];z_=np.zeros(len(G));P=np.r_[P,G];U=np.r_[U,G];wf=np.r_[wf,z_];base=np.r_[base,np.tile(mc*.93,(len(G),1))];part=np.r_[part,z_+4];sh=np.r_[sh,z_];hw=np.r_[hw,z_];leg=np.r_[leg,z_>1];skirt=np.r_[skirt,z_>1];ex.append(gf+n0)
 F=np.concatenate([F]+ex);pq=np.r_[QP,np.zeros(len(P)-len(QP))]
 lgz=np.median(zz[B&(y>650)&(y<670)]);lgx=np.median(ax[B&(y>650)&(y<670)]);print(lgz,lgx)
 pad=len(P)-len(FW);FW=np.r_[FW,np.zeros(pad)];FA=np.r_[FA,np.zeros(pad)];FJ=np.r_[FJ,np.zeros((pad,3))]

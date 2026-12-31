@@ -19,7 +19,7 @@ class Act:
         s.foot={1:(0.,0.,0.),-1:(0.,0.,0.)}          # forward, up, toe up
         s.talk=(0.,0.,0.)   # talking mouth: open 0..1, wide -1..1, smile 0..1
         s.blink=0.;s.brow=0.;s.frown=0.;s.mouth={}              # mouth: smile / open / wide 0..1
-        s.flow=(0.,0.);s.hair=(0.,0.);s.t=0.;s.__dict__.update(k)
+        s.x_=0.;s.flow=(0.,0.);s.hair=(0.,0.);s.t=0.;s.__dict__.update(k)
 class Malli:
     HIP,KNEE,ANK=415,535,683
     def __init__(s,mat=None):
@@ -147,8 +147,9 @@ class Malli:
             jw=(d['part']==1)*st(199,214,y)*st(70,45,abs(d['P'][:,0]-672))*st(-5,30,d['P'][:,2]);O[:,2]-=jw*a.talk[0]*4.2*K;O[:,1]+=jw*a.talk[0]*1.5*K
         # head and plaits
         H=R('z',a.shake)@R('y',a.tilt)@R('x',a.nod);w=d['headw'][:,None];O=O*(1-w)+w*((O-s.neck)@H.T+s.neck)
-        p=(d['plait']*st(232,345,y))[:,None];O=O+p*np.array([a.hair[0],a.hair[1],0])
+        p=(d['plait']*st(232,345,y))[:,None];O=O+p*np.array([a.hair[0],a.hair[1],a.hair[2] if len(a.hair)>2 else 0])
         O=(bod(O))*up+(O+[0,0,a.lift])*(1-up)
+        O[:,0]+=a.x_*np.clip((710-y)/295,0,1)
         # legs and what the skirt does about them
         lz=-float(d['legz'])*K;fl=st(425,640,y)
         for i,sd in enumerate((1,-1)):
@@ -159,10 +160,12 @@ class Malli:
             on=d['leg']&(sd*(d['P'][:,0]-672)>0);v0=V[on];L=np.array([sd*float(d['legx'])*K,a0[0],a0[1]])
             Rs=R('x',-ang);v1=(v0-L)@Rs.T;v2=(v0-L)@R('x',-toe).T;w=st(676,690,y[on])[:,None]
             O[on]=v1*(1-w)+v2*w+[L[0],an2[0],an2[1]]
-            side=st(-.05,.05,sd*V[:,0]);frt=V[:,1]<lz-.005;zz=V[:,2]
-            depth=np.clip((hp[1]-zz)/max(.05,hp[1]-kn[1]),0,1);below=np.clip((kn[1]-zz)/max(.05,kn[1]-an2[1]),0,1)
-            reach=(kn[0]-lz)*depth+(an2[0]-kn[0])*below*.75
-            push=np.where(frt,np.minimum(0,reach),np.maximum(0,reach))*side
+            # cloth over a knee is a round fold; under the knee it hangs, it does not cling to the shin
+            side=st(-.085,.085,sd*V[:,0]);zz=V[:,2];gz=np.linspace(-.02,hp[1]+.10,90);dg=gz[1]-gz[0]
+            depth=np.clip((hp[1]-gz)/max(.05,hp[1]-kn[1]),0,1);below=np.clip((kn[1]-gz)/max(.05,kn[1]-an2[1]),0,1.1);rk,ra=kn[0]-lz,an2[0]-lz
+            fr=np.minimum(0,rk*depth+(max(-.30,min(ra,rk*.62))-rk)*below);bk=np.maximum(0,rk*depth+(ra*.92-rk)*below)
+            fr,bk=(nd.gaussian_filter1d(q_,.060/dg,mode='nearest')*np.clip((hp[1]+.02-gz)/.10,0,1) for q_ in(fr,bk))
+            fb_=st(-.05,.05,V[:,1]-lz);push=(np.interp(zz,gz,fr)*(1-fb_*.75)+np.interp(zz,gz,bk)*(.25+.75*fb_))*side
             O[:,1]+=np.where(d['skirt'],push,0)
         sk=d['skirt'];O[sk]+=np.stack([a.flow[0]*fl[sk],a.flow[1]*fl[sk],0*fl[sk]],1)
         O=O@R('z',a.turn).T+[a.x,a.y,0];s.me.vertices.foreach_set('co',O.astype(np.float32).ravel());s.me.update()
@@ -181,3 +184,49 @@ def walk(a,dist,amount=1.,stride=.56):
     a.flow=(.014*np.sin(c)*amount,(.012+.010*np.sin(2*c))*amount);a.hair=(.010*np.sin(c-.5)*amount,-.008*(1+np.sin(2*c-.6))*amount)
     a.tilt=-.025*np.sin(c+.5)*amount;a.nod=(-.01+.014*np.sin(2*c))*amount;a.shake=-a.twist*.7
     return a
+
+def lerp(a,b,q): return a+(b-a)*q
+def gait(a,ph,r,stride,amount=1.):
+    """One way of moving from a stroll (r=0) to a run (r=1). ph counts whole cycles (both feet).
+    A foot on the ground goes back exactly as fast as she goes forward, so it never slides."""
+    c=2*np.pi*ph;duty=lerp(.60,.37,r);h=duty*stride/2;A=amount;bias=-.035*r
+    for sd,off in((1,0.),(-1,.5)):
+        q=(ph+off)%1
+        if q<duty:
+            u=q/duty;f=bias+h-2*h*u;roll=float(st(lerp(.66,.50,r),1,u));land=max(0,1-u/.16)
+            toe=lerp(.26,.10,r)*land-lerp(.62,.95,r)*roll;z=lerp(.036,.062,r)*roll
+        else:
+            u=(q-duty)/(1-duty);e=u*u*(3-2*u);e=lerp(e,.5-.5*np.cos(np.pi*min(1,u*1.06)),r)
+            f=bias-h+2*h*e+r*.05*np.sin(np.pi*u)*(u-.35);z0=lerp(.036,.062,r)
+            z=z0*(1-u)**2+lerp(.040,.0,r)*np.sin(np.pi*u)+r*.155*np.sin(np.pi*min(1,u**.72))**1.3
+            toe=-lerp(.62,.95,r)*(1-float(st(0,lerp(.55,.75,r),u)))+lerp(.26,.10,r)*float(st(.6,1,u))
+        a.foot[sd]=(f*A,z*A,toe*A)
+    m2=2*(c-np.pi*duty)                                   # nought when a foot is right under her
+    a.lift=A*lerp(-.011+.011*np.cos(m2),-.040-.030*np.cos(m2),r)
+    side=np.cos(c-np.pi*duty)                              # +1: the weight is on her left foot
+    a.x_=A*lerp(.014,.006,r)*side
+    a.sway=A*lerp(-.030,-.020,r)*side;a.twist=A*lerp(.10,.17,r)*np.cos(c-.25);a.lean=A*(lerp(.03,.17,r)+lerp(.008,.02,r)*np.cos(m2+.6))
+    for sd in(1,-1):
+        w=-sd*np.cos(c-lerp(.35,.15,r));late=-sd*np.cos(c-lerp(.95,.5,r))
+        a.arm[sd]=(A*(-lerp(.33,.62,r)*w+lerp(-.02,.22,r)),.05+A*lerp(.02,.16,r),-.16-A*(lerp(.10,1.35,r)+lerp(.15,.22,r)*late),A*r*.30)
+        a.wrist[sd]=A*.10*late*(1-r);a.roll[sd]=0.;a.open[sd]=0.
+    a.shake=-a.twist*.75;a.tilt=-a.sway*.8;a.nod=-a.lean*.72+A*lerp(.012,.022,r)*np.cos(m2-.9)
+    return a
+def follow(acts,fps=24,stiff=(9.,11.)):
+    """Plaits and skirt are not steered: they are pulled along by what the body did just before."""
+    n=len(acts);T=np.array([a.turn for a in acts]);head=np.array([[a.x,a.y,a.lift] for a in acts])
+    loc=np.array([[.30*np.sin(a.sway)*1.+.0,-.30*np.sin(a.lean+a.nod*.4),0] for a in acts]);spin=np.array([a.turn+a.twist+a.shake*.8 for a in acts])
+    k=4;tt=np.arange((n-1)*k+1)/k;I=lambda v:np.interp(tt,np.arange(n),v);dt=1/fps/k
+    from scipy.ndimage import gaussian_filter1d as gf
+    P=np.stack([gf(I(head[:,j]),k*.8,mode='nearest') for j in range(3)],1);Lc=np.stack([gf(I(loc[:,j]),k*.8,mode='nearest') for j in range(2)],1);Sp=gf(I(spin),k*.8,mode='nearest');Tu=I(T)
+    acc=np.gradient(np.gradient(P,dt,axis=0),dt,axis=0);al=np.gradient(np.gradient(Lc,dt,axis=0),dt,axis=0);asp=np.gradient(np.gradient(Sp,dt),dt)
+    c,s_=np.cos(Tu),np.sin(Tu);ax=c*acc[:,0]+s_*acc[:,1]+al[:,0];ay=-s_*acc[:,0]+c*acc[:,1]+al[:,1];az=acc[:,2]
+    def spring(f,w,z=.32):
+        x=v=0.;o=np.empty(len(f))
+        for i,g in enumerate(f): v+=(-g-w*w*x-2*z*w*v)*dt;x+=v*dt;o[i]=x
+        return o[::k]
+    w1,w2=stiff;hx=spring(ax*.55+asp*.10,w1);hy=spring(ay*.55,w1);hz=spring(az*.55,w1*1.5,.35);sx=spring(ax*.45+asp*.05,w2,.4);sy=spring(ay*.45,w2,.4)
+    lim=lambda v,m_:m_*np.tanh(v/m_)
+    for i,a in enumerate(acts):
+        a.hair=(a.hair[0]+lim(hx[i],.05),a.hair[1]+min(.004,lim(hy[i],.05)-abs(lim(hz[i],.04))*.55),max(0,lim(hz[i],.03)));a.flow=(a.flow[0]+lim(sx[i],.045),a.flow[1]+lim(sy[i],.05))
+    return acts

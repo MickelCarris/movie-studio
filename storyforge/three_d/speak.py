@@ -30,8 +30,10 @@ def shot1(t):       # cross: "Bala! who did you ask before you took that murukku
     s=stand(t);o,w,l=at(L1,t-S1);s.talk=(.92*o,w,-.75*smooth(0,.25,t));c=smooth(0,.25,t);q=smooth(1.0,1.45,t);fall=smooth(2.65,3.1,t)
     s.frown=.95*c*(1-.45*smooth(1.7,2.2,t));s.brow=-.25*c;s.blink=max(blink(t,[1.02,2.75]),.10*c)
     hit=math.exp(-((t-.38)/.12)**2);s.nod=.07*hit+.05*l*math.sin(t*7.5)+.02;s.shake=.05-.12*q+.05*math.sin(t*5)*l;s.tilt=.07*q;s.lean=.05*c+.03*hit;s.twist=-.06*q
-    g=q*(1-.35*fall);b=.10*math.sin(t*9)*l
-    s.arm[1]=(-.30*g,.05+.20*g,-.16-(1.45+b)*g,-.75*g);s.roll[1]=1.25*g;s.open[1]=.55*g;s.wrist[1]=.1*b
+    # an open palm that asks: it arrives with a little overshoot, the hand opens after the arm, and it beats on the words
+    g=q*(1-.45*fall)+.10*math.exp(-((t-1.47)/.09)**2);late=smooth(1.10,1.62,t)*(1-.45*smooth(2.72,3.15,t))
+    beat=math.exp(-((t-1.86)/.10)**2)+.8*math.exp(-((t-2.30)/.11)**2);after=math.exp(-((t-1.94)/.11)**2)+.8*math.exp(-((t-2.38)/.12)**2)
+    s.arm[1]=(-.24*g-.10*beat,.05+.17*g+.03*math.sin(t*2.3)*g,-.16-.92*g+.24*beat,-.46*g);s.roll[1]=.80*late;s.open[1]=.72*late+.16*after;s.wrist[1]=.10*late-.16*after
     s.arm[-1]=(.03-.10*g,.06+.05*g,-.18-.15*g,0.);s.turn=-.22;s.hair=(s.hair[0]+.006*math.sin(t*7)*l,s.hair[1]-.01*hit);M.pose(s)
     lamp.data.energy=26;aim(cam,(-.30,-3.35,1.0),(-.01,0,.905),84+2*t,3.2,(0,-.14,1.05))
 def shot2(t):       # laughing: "from now on the chief will only shout Ammaa!"
