@@ -85,7 +85,7 @@ class Malli:
         bl=float(np.clip(a.blink,0,1))
         if bl>.01:
             for ex in(644.6,701.2):
-                q=(X-ex)/16.5;on=abs(q)<1;e=np.sqrt(np.clip(1-q**2,0,1));top=159.5-12.2*e;bot=159.5+8.2*e;crease=top-4.5*e-.5
+                q=(X-ex)/16.5;on=abs(q)<1;e=np.sqrt(np.clip(1-q**2,0,1));top=159.5-12.2*e;bot=159.5+10.6*e;crease=top-4.5*e-.5
                 lid=top+(bot-top)*bl;lash=2.6*e
                 inlid=on&(Y>crease)&(Y<=lid);t=(Y-crease)/np.maximum(lid-crease,.1);rest=top-lash
                 s1=np.where(Y>lid-lash,top-(lid-Y),crease+(rest-crease)*np.clip((Y-crease)/np.maximum(lid-lash-crease,.1),0,1))
