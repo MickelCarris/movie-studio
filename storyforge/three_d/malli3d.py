@@ -49,12 +49,13 @@ class Malli:
         im=s.img=bpy.data.images.new('face',1520,2784,alpha=False);im.colorspace_settings.name='sRGB'
     def lips(s,fb,op,wd,sm):
         """Her own lips parted: upper lip up, lower lip and chin down, teeth and tongue behind them."""
+        if s: s.hole=None
         if op<.01 and abs(wd)<.01 and abs(sm)<.01:return
         y0,y1,x0,x1=4*70,4*132,4*30,4*132;g=fb[y0:y1,x0:x1].copy();yy,xx=np.mgrid[0:y1-y0,0:x1-x0].astype(np.float32);Y=yy/4+170;X=xx/4+622
         cx,hw=673.3,20.5;wide=1+(.13*wd if wd>0 else .22*wd)+.10*sm-.05*op
         d=(X-cx);fall=np.exp(-(np.abs(d)/29)**4)*np.exp(-((Y-199)/19)**4);SX=cx+d*(1+(1/wide-1)*fall)
         q=np.clip((SX-cx)/hw,-1,1);line=199.8-4.0*np.abs(q)**2.2;cr=np.exp(-((np.abs(SX-cx)-hw)/7)**2)*np.exp(-((Y-196)/9)**2);Y=Y+2.6*sm*cr
-        round_=max(0,-wd);prof=(1-q*q)**(.80-.20*round_);up=(1.0+2.2*op)*min(1,op*4)*prof;dn=11.5*op*prof
+        round_=max(0,-wd);prof=(1-q*q)**(.80-.20*round_);up=(1.0+2.6*op+1.1*max(0,sm))*min(1,op*4)*prof;dn=11.5*op*prof
         yu,yl=line-up,line+dn;SY=Y+2.6*sm*cr
         chin=224.;a=np.clip((Y-yl)/np.maximum(chin-yl,1),0,1);low=line+a*(chin-line)
         # the lip keeps its thickness, the skin under it is what gives
@@ -67,15 +68,18 @@ class Malli:
         # teeth one by one: two bigger ones in the middle, smaller and further back to the sides, round corners
         ed=np.array([0,5.5,10.1,14.2,17.7,20.5]);ln=np.array([1.,.87,.90,.76,.62]);tn=np.array([1.,.98,.93,.83,.66])
         dx=np.abs(SX-cx);i=np.clip(np.searchsorted(ed,dx,side='right')-1,0,4);u=(dx-(ed[i]+ed[i+1])/2)/((ed[i+1]-ed[i])/2)
-        full=np.minimum(4.9,gap*.56+.25*np.minimum(gap,2))*(1-.55*round_);foot=full*ln[i]*(1-.20*np.abs(u)**3.2)
-        dep=Y-yu;tw=.86+.06*max(0,wd);T=np.clip((foot-dep)*2.2+.5,0,1)*np.clip((tw-np.abs(q))*9,0,1)
+        gum=np.minimum(3.3,gap*.40)*(1-.5*round_)*(1-.25*np.abs(q)**2);full=np.minimum(4.0,gap*.44)*(1-.45*round_);foot=full*ln[i]*(1-.20*np.abs(u)**3.2)
+        top=gum*(.62+.75*np.abs(u)**2.6);dep=Y-yu-gum*.62;tw=.86+.06*max(0,wd);T=np.clip((foot-dep)*2.2+.5,0,1)*np.clip((tw-np.abs(q))*9,0,1)
+        GM=np.clip((top+.25-(Y-yu))*2+.5,0,1)*np.clip((tw+.03-np.abs(q))*9,0,1)
         side=(1-np.abs(u))*(ed[i+1]-ed[i])/2;crack=1-.22*np.exp(-(side/.20)**2)-.09*np.exp(-(side/.65)**2)
         r=np.clip(dep/np.maximum(foot,.3),0,1);lit=tn[i]*(1-.10*np.abs(u)**2)*(.90+.10*np.sin(np.pi*np.clip(r*1.1,0,1)))*crack
-        shine=.07*np.exp(-((u+.25)/.35)**2)*np.exp(-((r-.42)/.22)**2)*(i<3)
-        tooth=np.stack([.93*lit+shine,(.885-.012*i)*lit+shine,(.80-.025*i)*lit+shine],-1)
+        shine=.04*np.exp(-((u+.25)/.35)**2)*np.exp(-((r-.42)/.22)**2)*(i<3)
+        tooth=np.stack([.88*lit+shine,(.835-.018*i)*lit+shine,(.765-.030*i)*lit+shine],-1)*(1-.30*np.abs(q)**2)[...,None]
         C=C*(1-T[...,None])+np.clip(tooth,0,1)*T[...,None]
+        gl=(.86+.20*np.exp(-((u)/.5)**2))*(1-.35*np.abs(q)**2);C=C*(1-GM[...,None])+np.array([.86,.42,.42])*(gl*GM)[...,None]
         tg=np.clip((1-((SX-cx)/(hw*.62))**2-((Y-(yl+1.6))/np.maximum(gap*.42,.1))**2)*3,0,1)*(1-T)*np.clip((op-.22)*5,0,1);C=C*(1-tg[...,None])+np.array([.66,.27,.25])*tg[...,None]
-        sh=np.clip(1-.55*np.exp(-np.maximum(Y-yu,0)/1.1),0,1);C=C*sh[...,None]
+        sh=np.clip(1-.42*np.exp(-np.maximum(Y-yu,0)/1.3),0,1)*(1-.30*np.exp(-np.maximum(yl-Y,0)/1.0));C=C*sh[...,None]
+        if s: s.hole=nd.gaussian_filter(nd.grey_erosion(ins,(9,9)),(6,7))   # the mouth is a real hollow
         fb[y0:y1,x0:x1]=o*(1-ins[...,None])+C*ins[...,None]
     def face(s,a):
         f=s.front[...,:3].copy();fb=f[s.box]
@@ -134,6 +138,8 @@ class Malli:
             if tw:   # the upper arm turns more and more towards the elbow
                 g=tw*sd*st(300,372,y[on]);c_,s_=np.cos(g)[:,None],np.sin(g)[:,None];q=v1-S;v1=S+q*c_+np.cross(u,q)*s_+u*(q@u)[:,None]*(1-c_)
             v1=(v1-S)@Ru.T+S;w=w[on][:,None];O[on]=O[on]*(1-w)+v1*w
+        if s.hole is not None:
+            u_=d['U'];n_=np.where((d['part']==1)&(abs(u_[:,0]-673)<30)&(abs(u_[:,1]-202)<26)&(d['P'][:,2]>0))[0];O[n_,1]+=5.0*K*nd.map_coordinates(s.hole,[(u_[n_,1]-170)*4,(u_[n_,0]-622)*4],order=1)
         # the jaw goes down with the mouth
         if a.talk[0]>.01:
             jw=(d['part']==1)*st(199,214,y)*st(70,45,abs(d['P'][:,0]-672))*st(-5,30,d['P'][:,2]);O[:,2]-=jw*a.talk[0]*4.2*K;O[:,1]+=jw*a.talk[0]*1.5*K
