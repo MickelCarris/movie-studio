@@ -809,6 +809,50 @@ void person(Cx c, String who, double x, double y, double h,
   _turnDx = 0;
 }
 
+/// The step of a figure that comes straight at us: (phase of the walk, how
+/// lively 0..1, running). Set by [personToward] only.
+(double, double, bool)? _coming;
+
+/// Somebody walks or runs straight towards us, drawn [h] high standing at
+/// ([x], [y]). [phase] counts full cycles (two steps), [live] fades the steps in and out.
+void personToward(ui.Canvas cv, String who, double x, double y, double h,
+    {required double phase, bool run = false, double live = 1, CharLook? charLook, double t = 0, double mouth = 0, double blink = 0, String expr = 'smile', Look look = (0, 0)}) {
+  // drawn at one size and then brought near, so that cloth and hair feel the
+  // steps and not the growing picture
+  const big = 600.0, ox = 640.0, oy = 660.0;
+  final k = h / big, ph = phase * 2 * pi, u = big / 100, marks = focusMarks.length;
+  final rec = ui.PictureRecorder();
+  final c = Cx(ui.Canvas(rec), Aff.identity);
+  final sway = _sin(ph) * (run ? 1.1 : 2.0) * u * live, hop = run ? math.pow(math.max(0.0, -_cos(2 * ph)), 1.0) * 4.0 * u * live : 0.0;
+  _coming = (phase, live, run);
+  final hands = <int, (double, double, String)>{};
+  for (final s in const [-1, 1]) {
+    // each arm goes with the leg of the other side
+    final f = -_cos(ph + (s == 1 ? pi : 0) - 0.15) * live, on = math.max(0.0, f), off = math.max(0.0, -f);
+    hands[s] = run
+        ? (4.5 - 7.0 * on + 3.0 * off + 1.5 * (1 - live), 13.0 - 7.0 * on + 3.5 * off + 8 * (1 - live), 'fist')
+        : (4.0 - 4.6 * on + 1.6 * off, 21.4 - 6.0 * on - 1.8 * off, 'rest');
+  }
+  try {
+    person(c, who, ox + sway, oy - hop, big, charLook: charLook, t: t, mouth: mouth, blink: blink, expr: expr, look: look, hands: hands, stick: !run, turn: 0.10 * _sin(ph + 0.4) * live,
+        crouch: (run ? 0.42 : 0.2) * (0.5 + 0.5 * _cos(2 * ph)) * live);
+  } finally {
+    _coming = null;
+  }
+  final pic = rec.endRecording();
+  cv.save();
+  cv.translate(x, y);
+  cv.scale(k);
+  cv.translate(-ox, -oy);
+  cv.drawPicture(pic);
+  cv.restore();
+  pic.dispose();
+  for (var i = marks; i < focusMarks.length; i++) {
+    final (a, b, r) = focusMarks[i];
+    focusMarks[i] = (x + (a - ox) * k, y + (b - oy) * k, r * k);
+  }
+}
+
 /// A curve through points moved by [q] (cloth or hair in motion).
 void _to(Cx c, Pt Function(double, double) q, double x, double y) {
   final p = q(x, y);
@@ -947,7 +991,26 @@ void _personRaw(Cx c, String who, double x, double y, double h,
     c.fill();
   } else {
     if (c.painted && body == 'malli') skirtInside(c, lk, x + shift * 0.5, y, u);
-    for (final (s, phase) in const [(-1, 0.0), (1, pi)]) {
+    final coming = _coming;
+    if (coming != null) {
+      final (cp, live, run) = coming;
+      double fwd(int s) => _cos(cp * 2 * pi + (s == 1 ? pi : 0));
+      // the leg behind first, the one that comes forward over it
+      for (final s in fwd(-1) < fwd(1) ? const [-1, 1] : const [1, -1]) {
+        final a = cp * 2 * pi + (s == 1 ? pi : 0), f = _cos(a) * live;
+        // on the ground it goes back under the body; then the heel comes up, the knee forward
+        final up_ = math.max(0.0, -_sin(a + (run ? 0.35 : 0.1))) * live, w = chub;
+        final footX = x + s * (run ? 2.6 : 3.4) * u, gy = y + (run ? 2.2 : 1.6) * f * u - up_ * (run ? 15 : 6.5) * u;
+        final knee = math.max(0.0, -_sin(a + 0.75)) * live;
+        final hipX = x + s * 4.5 * u * chub, kneeX = x + s * (3.9 + 0.9 * knee) * u, kneeY = hipy + dip + (17 - (run ? 6.5 : 3.0) * knee) * u;
+        final near = 1 + 0.07 * f + 0.06 * knee;
+        knees[s] = 0;
+        limb(c, [(hipX, hipy + dip - 1 * u, 7.6 * w * u), ((hipX + kneeX) / 2, (hipy + dip + kneeY) / 2, 7.0 * w * u), (kneeX, kneeY - 1 * u, 5.9 * w * near * u), (kneeX + (footX - kneeX) * 0.4 + s * 0.35 * u, kneeY + (gy - kneeY) * 0.4, 5.8 * w * u), (footX, gy - 3.4 * u, 3.9 * w * near * u)], lk.skin, u);
+        footFront(c, footX + s * 0.3 * u, gy - 1.4 * u, s.toDouble(), u * (0.92 + 0.08 * w) * near, lk.skin, turn: 0);
+        if (body == 'malli' || body == 'grandma') bangles(c, footX, gy - 4.6 * u, pi / 2, 3.9 * u, u, [lk.jewel, lk.jewel]);
+      }
+    }
+    for (final (s, phase) in coming != null ? const <(int, double)>[] : const [(-1, 0.0), (1, pi)]) {
       final sw = _sin(ph + phase) * (walk != 0 ? 12 * u : 0);
       final lift = feet?[s] ?? 0.0, footX = x + s * (4.5 - 1.5 * lift) * u + sw, gy = y - 10 * u * lift;
       // the knee bends out when the body sinks, the hip goes with the weight

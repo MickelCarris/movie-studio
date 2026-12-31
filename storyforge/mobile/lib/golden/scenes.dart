@@ -277,6 +277,39 @@ void _paintFrame(ui.Canvas cv, Planned s, double t, PlaceImages pl, [CastBook? c
   }
 }
 
+/// Somebody comes straight at us out of the depth of the place, a companion beside them.
+void _comeNear(ui.Canvas cv, Planned s, double t, PlaceImages pl, CastBook? cast, String place, bool run) {
+  final d = s.d, p = (t / d).clamp(0.0, 1.0), ex = s.ex;
+  // walkers come to a soft stand before us, runners run on past the camera
+  const soft = 0.25;
+  double way(double p) => run ? p : (p < 1 - soft ? p : 1 - soft + (p - 1 + soft) - (p - 1 + soft) * (p - 1 + soft) / (2 * soft)) / (1 - soft / 2);
+  final live = run ? 1.0 : ((1 - p) / soft).clamp(0.0, 1.0);
+  final z = 1.0 + 0.10 * p, cv0 = 400 + 30 * p, shake = run ? 1.0 : 0.35;
+  // the camera walks backwards before them
+  final cx = 640 + 5 * shake * math.sin(t * 4.3), cy = cv0 + 4 * shake * math.sin(t * 8.6);
+  drawPlace(cv, pl.get(place, false), z, cx, cy);
+  final c = Cx(cv, _view(z, cx, cy));
+  if (ex['tree'] case final num size) {
+    tree2(c, 640, 560, size * 1.15, t, sway: math.sin(t * 1.1) * 0.2);
+    glow(c, 640, 330, 300, const C3(1, 0.8, 0.3), 0.25 + 0.1 * math.sin(t * 2));
+  }
+  final who = [if (ex['with'] is String) ex['with'] as String, (ex['who'] as String?) ?? 'Malli'];
+  for (final (i, name) in who.indexed) {
+    final lk = _lookOf(cast, name) ?? CharLook.malli;
+    if (lk.creature != null) continue;
+    final last = i == who.length - 1, behind = last ? 0.0 : 0.16;
+    final far0 = run ? 2.3 : 2.0, dist = far0 - (far0 - 1) * way(p) + behind;
+    final near = (run ? 640.0 : 455.0) * (lk.body == 'bala' || lk.body == 'malli' ? 0.92 : 1.0), h = near / dist;
+    final y = 490 + (run ? 420 : 205) / dist, x = 640 + (who.length == 1 ? 0 : last ? 0.24 : -0.24) * (run ? 640 : 455) / dist;
+    // the shadow stays on the ground, smaller while a runner is in the air
+    softShadow(c, x + h * 0.03, y - h * 0.004, h * 0.17, h * 0.028, 0.42);
+    personToward(cv, lk.body, 640 + (x - cx) * z, 360 + (y - cy) * z, h * z,
+        phase: way(p) * d * (run ? 1.4 : lk.body == 'grandma' ? 0.9 : 1.2) + (last ? 0 : 0.37),
+        run: run, live: live, charLook: lk, t: t, blink: blinkAt(t, i + 1), mouth: run ? 0.25 + 0.15 * math.sin(t * 9 + i) : 0,
+        expr: (ex['expr'] as String?) ?? (ex['dread'] != null || s.flag('away') && run ? 'worried' : 'smile'));
+  }
+}
+
 void _paintScene(ui.Canvas cv, Planned s, double t, PlaceImages pl, [CastBook? cast]) {
   final k = s.kind;
   final d = s.d, p = t / d, m = mouthAt(s, t);
@@ -1190,6 +1223,7 @@ void _paintScene(ui.Canvas cv, Planned s, double t, PlaceImages pl, [CastBook? c
       // A character walks (or runs, or the crow flies) across a place.
       final place = (ex['place'] as String?) ?? 'square';
       final run = s.flag('run');
+      if (s.flag('toward') && cast?.byName(ex['who'] as String?)?.kind != 'crow' && _lookOf(cast, (ex['who'] as String?) ?? 'Malli')?.creature == null) return _comeNear(cv, s, t, pl, cast, place, run);
       final dirn = ((ex['dir'] as num?) ?? 1).toDouble() >= 0 ? 1.0 : -1.0;
       final treeSize = (ex['tree'] as num?)?.toDouble();
       final name = (ex['who'] as String?) ?? 'Malli';

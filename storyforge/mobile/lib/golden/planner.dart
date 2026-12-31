@@ -1513,7 +1513,7 @@ Shot _seeShot(String id, String text, String place, bool night, CastBook cast, L
       'hop', 'hops', 'crawls', 'sneaks', 'marches'])) {
     final mover = inOrder.first; // whoever the sentence starts with walks first
     final run = _has(text, ['run', 'runs', 'running', 'rush']);
-    final step = run ? 0.21 : 0.38;
+    final step = run ? 0.36 : 0.41; // as the feet are seen
     sound.add({'type': 'every', 'shot': id, 'step': step, 'fx': 'step', 'g': 0.6, 'skip': 1, 'off': 0, 'frac': 0.95,
       'args': <String, num>{'soft': run ? 0.7 : 0.5}});
     if (cast.byName(mover)?.look.body == 'malli') {
@@ -1526,7 +1526,11 @@ Shot _seeShot(String id, String text, String place, bool night, CastBook cast, L
     // "[Murugan walks to the tree with Young Grandma]": the second one walks along
     final others = inOrder.where((n) => n != mover).toList();
     final mate = others.isNotEmpty && _has(text, ['with', 'and', 'together', 'follows', 'follow']) ? others.first : null;
+    // straight at us: when the script says so, and when people run for their lives
+    final toward = RegExp(r"\b(?:towards?|to|at|near|nearer|closer to) (?:us|(?:the )?(?:camera|viewers?|audience|screen))\b", caseSensitive: false).hasMatch(text) ||
+        run && (tree && away || _has(text, ['scared', 'afraid', 'terrified', 'panic', 'for their lives', 'for her life', 'for his life', 'in fear', 'screaming']));
     return Shot(id, 'walk', dur: run ? 3.0 : 3.8, ex: {
+      if (toward) 'toward': 1,
       'place': place, 'who': mover, if (run) 'run': 1, if (tree) 'tree': 450, if (tree && away) 'away': 1,
       if (mate != null) 'with': mate,
     });

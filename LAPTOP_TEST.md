@@ -853,3 +853,7 @@ Checked in the cloud only: tests, and one film made by the app's own film maker 
 [Malli walks], [Bala runs]...: the camera goes along with the walker, people walk at a real pace (Grandma slower), shoulders turn against the hips, a soft stop at the end.
 On the phone (install over the old app; never uninstall it, that deletes films): watch one walk of each of the four; do feet slide, does the camera jerk, is a walk to the tree still well framed?
 Checked in the cloud only: 127 tests and a test film.
+
+## Coming straight at the camera (2026-12-31 night, golden-seed-app)
+[Malli walks towards us], [Bala runs towards the camera]; running away from the tree or in fear comes at the camera by itself.
+On the phone: do the steps look natural, do feet and sound fit, does the figure stay sharp when near? Checked in the cloud only: 129 tests and a test film.
