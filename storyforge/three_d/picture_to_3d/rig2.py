@@ -16,6 +16,43 @@ for k,target in((0,230000),(1,170000)):
 D=np.concatenate(Vs);F=np.concatenate(Fs);part=np.concatenate(pt);P,U,wf,base=D[:,:3],D[:,3:6],D[:,6],D[:,7:10]
 A=L(len(P),F);cx=672;x=P[:,0]-cx;ax=abs(x);y=P[:,1];zz=P[:,2];B=part==0
 st=lambda a,b,u:(lambda t:t*t*(3-2*t))(np.clip((u-a)/(b-a),0,1))
+tx=np.array(Image.open('x4_noarm.png')).astype(float)
+def tex(U):return np.stack([nd.map_coordinates(tx[...,k],[(U[:,1]-40)*4,(U[:,0]-480)*4],order=1,mode='nearest') for k in range(3)],1)
+TC=tex(U);seen=wf>.35;shown=base*(1-wf)[:,None]+TC*wf[:,None]
+# each plait has a middle line; what lies round it is hair (or ribbon), what does not is cloth
+near=np.full(len(P),9.);rib=np.zeros(len(P),bool);yy_=np.arange(238,374,4.)
+for s in(1,-1):
+    c=[];rr=[]
+    for q in yy_:
+        m=B&(s*x>14)&(s*x<66)&(abs(y-q)<4)&seen&(TC.mean(1)<70)&(zz>np.percentile(zz[B&(abs(y-q)<4)&(ax<66)],55))
+        if m.sum()<12:c.append([np.nan]*2);rr.append(np.nan);continue
+        lo,hi=np.percentile(P[m,0],[4,96]);R_=np.clip((hi-lo)/2,5,13);c.append([(lo+hi)/2,np.percentile(zz[m],92)-R_]);rr.append(R_)
+    c=np.array(c);rr=np.array(rr);ok=~np.isnan(rr);w0=rr.copy();rr=np.interp(yy_,[238,290,318,352,360],[13.5,12,12,7,5])
+    c[ok,1]+=w0[ok]-rr[ok]
+    c=np.stack([nd.gaussian_filter1d(nd.median_filter(np.interp(yy_,yy_[ok],c[ok,k]),5),2) for k in(0,1)],1)
+    last=yy_[ok].max()+3;print('plait',s,last,np.c_[yy_,c-[cx,0],rr][::5].round())
+    e=np.hypot(P[:,0]-np.interp(y,yy_,c[:,0]),zz-np.interp(y,yy_,c[:,1]))/np.interp(y,yy_,rr);near=np.where(B&(s*x>0)&(y>238)&(y<last),np.minimum(near,e),near)
+nz=normals(P,F)[:,2];rb=(y>291)&(y<312);pl_=near<1.45;pale=shown.mean(1)>62
+hair=np.array([30,25,24.])
+m=pl_&~rb&(pale|(shown[:,0]-shown[:,2]>16));base[m]=hair;wf[m]=0;print('hair',m.sum())
+m=pl_&rb&(shown.mean(1)<62)&(near<1.45);
+mus0=B&(y>315)&(y<380)&(wf>.8)&(TC[:,2]<.4*TC[:,0])&(TC.mean(1)>90);mc0=np.median(TC[mus0],0)
+base[m]=mc0;wf[m]=0
+m=B&(near>=1.75)&(y>250)&(y<404)&(ax<72)&(shown.mean(1)<88);base[m]=mc0*.93;wf[m]=0;print('cloth',m.sum())
+far=np.clip((near-1.75)*3,0,1)*B*(y>250)*(y<398)*(wf<.5);b2=base.copy()
+for _ in range(25):b2=np.where((far>0)[:,None],A@b2,base)
+base=np.where((far>0)[:,None],b2,base)
+# the cheek's edge: the picture's own skin goes on round to the ear
+H_=part==1;sk_=H_&(shown.mean(1)>75)&(y>118);fix=sk_&(wf>.75);g=np.where(fix[:,None],TC,0);k=fix.astype(float)
+for _ in range(260):g=np.where(fix[:,None],TC,(A@g)*sk_[:,None]);k=np.where(fix,1,(A@k)*sk_)
+ear=st(66,72,ax);m=sk_&(k>1e-4);n_=g/np.maximum(k,1e-6)[:,None];u=(m*(1-ear*.7)*(wf<=.75))[:,None];base=base*(1-u)+n_*u
+# hair at the nape is gathered in, not cut straight
+b_=H_&(shown.mean(1)<60)&(zz<25);t=b_.astype(float)
+for _ in range(6):t=A@t
+t=t*st(160,222,y)*st(30,-10,zz);P[:,2]+=(-28-P[:,2])*.45*t*(P[:,2]<-28);P[:,0]+=(cx-P[:,0])*.35*t;P[:,1]-=12*t
+t2=np.clip(t*3,0,1)*.6
+for _ in range(45):P=P+t2[:,None]*(A@P-P)
+x=P[:,0]-cx;ax=abs(x);y=P[:,1];zz=P[:,2]
 r,gc,bc=base.T;dark=base.mean(1)<62;cloth=(bc/np.maximum(r,1)<.36)&~dark;skin=~cloth&~dark
 # arm axis: the middle of the skin-coloured part at each height
 # the sleeve and the arm that hangs in it
@@ -50,6 +87,8 @@ old=B0&(y0<336)&(((ax0>57)&(y0>284)&(z0<46)&~h0)|((ax0>65)&(y0>284)));oldp=np.ze
 for s in(1,-1):
     S0=np.array([cx+s*61.,264,E[s][2]+1]);C=np.array([E[s][0]-s*7.5,319,E[s][2]+2]);q=P-S0;ln=np.linalg.norm(C-S0);dd=(C-S0)/ln;t=q@dd;r_=np.linalg.norm((q-t[:,None]*dd)*[1,1,.86],axis=1);t=t/ln
     oldp|=(part==0)&(t>.10)&(r_<27)&(P[:,2]<48)&(s*(P[:,0]-cx)>56)&(P[:,1]<336)
+    w_=(part==0)*st(-.20,.06,t)*(t<.7)*(r_<34)*st(50,57,s*(P[:,0]-cx))*(P[:,1]<336)*(P[:,2]<50)*(base.mean(1)>50);R_=np.interp(t,[0,.12,.3,.5,1],[9,17.5,21,21.8,22.8])*.80
+    rad_=q-t[:,None]*ln*dd;rl=np.linalg.norm(rad_*[1,1,1/1.17],axis=1);f_=np.minimum(1,R_/np.maximum(rl,1));P=P-(rad_*(1-f_)[:,None])*w_[:,None]*st(0,.12,t)[:,None]
 mus=(part==0)&(P[:,1]>285)&(P[:,1]<380)&(wf>.8)&(base[:,2]<.4*base[:,0])&(base.mean(1)>80);mc=np.median(base[mus],0)
 kc=((part==0)&(P[:,1]>236)&(P[:,1]<300)&(base.mean(1)>62))*st(50,58,abs(P[:,0]-cx));base=base*(1-kc)[:,None]+mc*kc[:,None];wf=wf*(1-kc)
 F=F[~oldp[F].any(1)]

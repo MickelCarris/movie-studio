@@ -17,7 +17,8 @@ class Act:
         s.arm={1:(0.,0.,.12,0.),-1:(0.,0.,.12,0.)}   # forward, outwards, elbow, turn of the upper arm
         s.wrist={1:0.,-1:0.};s.roll={1:0.,-1:0.};s.open={1:0.,-1:0.}   # roll: palm turns outwards, open: fingers stretch
         s.foot={1:(0.,0.,0.),-1:(0.,0.,0.)}          # forward, up, toe up
-        s.blink=0.;s.brow=0.;s.mouth={}              # mouth: smile / open / wide 0..1
+        s.talk=(0.,0.,0.)   # talking mouth: open 0..1, wide -1..1, smile 0..1
+        s.blink=0.;s.brow=0.;s.frown=0.;s.mouth={}              # mouth: smile / open / wide 0..1
         s.flow=(0.,0.);s.hair=(0.,0.);s.t=0.;s.__dict__.update(k)
 class Malli:
     HIP,KNEE,ANK=415,535,683
@@ -46,15 +47,41 @@ class Malli:
             ring=(e>.02)&(e<.5);off=(s.front[ring][:,:3]-i[ring][:,:3]).mean(0);alt[k]=(np.clip(i[...,:3]+off,0,1)[s.box],w[s.box])
         s.alt=alt
         im=s.img=bpy.data.images.new('face',1520,2784,alpha=False);im.colorspace_settings.name='sRGB'
+    def lips(s,fb,op,wd,sm):
+        """Her own lips parted: upper lip up, lower lip and chin down, teeth and tongue behind them."""
+        if op<.01 and abs(wd)<.01 and abs(sm)<.01:return
+        y0,y1,x0,x1=4*70,4*132,4*30,4*132;g=fb[y0:y1,x0:x1].copy();yy,xx=np.mgrid[0:y1-y0,0:x1-x0].astype(np.float32);Y=yy/4+170;X=xx/4+622
+        cx,hw=673.3,20.5;wide=1+(.13*wd if wd>0 else .22*wd)+.10*sm-.05*op
+        d=(X-cx);fall=np.exp(-(np.abs(d)/29)**4)*np.exp(-((Y-199)/19)**4);SX=cx+d*(1+(1/wide-1)*fall)
+        q=np.clip((SX-cx)/hw,-1,1);line=199.8-4.0*np.abs(q)**2.2;cr=np.exp(-((np.abs(SX-cx)-hw)/7)**2)*np.exp(-((Y-196)/9)**2)
+        round_=max(0,-wd);prof=(1-q*q)**(.62-.15*round_);up=(1.0+2.2*op)*min(1,op*4)*prof;dn=11.5*op*prof
+        yu,yl=line-up,line+dn;SY=Y+2.6*sm*cr
+        chin=224.;a=np.clip((Y-yl)/np.maximum(chin-yl,1),0,1);low=line+a*(chin-line)
+        # the lip keeps its thickness, the skin under it is what gives
+        t=np.maximum(Y-yl,0);k=np.clip(t/16,0,1);low=(line+t)*(1-k)+low*k
+        nose=186.;b=np.clip((yu-Y)/np.maximum(yu-nose,1),0,1);t=np.maximum(yu-Y,0);k=np.clip(t/9,0,1);high=(line-t)*(1-k)+(line-b*(line-nose))*k
+        sy=np.where(Y>=yl,np.where(Y<chin,low,Y),np.where(Y<=yu,np.where(Y>nose,high,Y),line))+2.6*sm*cr
+        o=np.stack([nd.map_coordinates(g[...,c],[(sy-170)*4,(SX-622)*4],order=1,mode='nearest') for c in range(3)],-1)
+        gap=yl-yu;ins=np.clip((np.minimum(Y-yu,yl-Y))*1.6+.25,0,1)*(np.abs(q)<.985)*(gap>.35)
+        v=np.clip((Y-yu)/np.maximum(gap,.1),0,1);C=np.zeros_like(o)+np.array([.17,.035,.03])*(1-.35*v[...,None])
+        th=np.minimum(3.6,gap*.42)*(1-.6*round_);tw=.80+.08*max(0,wd);T=np.clip((th-(Y-yu))*1.6+.5,0,1)*np.clip((tw-np.abs(q))*14,0,1)
+        lit=(.80+.14*np.clip((Y-yu)/2.2,0,1))*(1-.42*np.abs(q)**2.5);gapl=1-.10*np.exp(-((np.mod(SX-cx+60,4.6)-2.3)/.28)**2)
+        C=C*(1-T[...,None])+np.stack([lit*1.0,lit*.965,lit*.90],-1)*(gapl*T)[...,None]
+        tg=np.clip((1-((SX-cx)/(hw*.62))**2-((Y-(yl+1.6))/np.maximum(gap*.42,.1))**2)*3,0,1)*(1-T)*np.clip((op-.22)*5,0,1);C=C*(1-tg[...,None])+np.array([.66,.27,.25])*tg[...,None]
+        sh=np.clip(1-.5*np.exp(-(Y-yu)/1.3),0,1);C=C*sh[...,None]
+        fb[y0:y1,x0:x1]=o*(1-ins[...,None])+C*ins[...,None]
     def face(s,a):
         f=s.front[...,:3].copy();fb=f[s.box]
         tot=sum(a.mouth.values());
         for k,v in a.mouth.items():
             if v>0: c,w=s.alt[k];fb[:]=fb+(c-fb)*(w*min(1,v/max(1,tot)))
+        s.lips(fb,*a.talk)
         # brows and lids: the picture itself is pulled, nothing is painted over
         yy,xx=np.mgrid[0:fb.shape[0],0:fb.shape[1]].astype(np.float32);Y=yy/4+100;X=xx/4+592;src=Y.copy();dk=[]
         if abs(a.brow)>.01:
             w=np.exp(-((abs(X-672)-28)/15)**2)*np.exp(-((Y-137)/8.5)**2);src=src+w*a.brow*3.2
+        if a.frown>.01:
+            dx=abs(X-672);e=np.exp(-((Y-138)/9)**2);src=src-a.frown*e*(3.6*np.exp(-((dx-17)/9)**2)-1.6*np.exp(-((dx-42)/9)**2))
         bl=float(np.clip(a.blink,0,1))
         if bl>.01:
             for ex in(644.6,701.2):
@@ -63,7 +90,7 @@ class Malli:
                 inlid=on&(Y>crease)&(Y<=lid);t=(Y-crease)/np.maximum(lid-crease,.1);rest=top-lash
                 s1=np.where(Y>lid-lash,top-(lid-Y),crease+(rest-crease)*np.clip((Y-crease)/np.maximum(lid-lash-crease,.1),0,1))
                 src=np.where(inlid,s1,src);dk.append((on,lid,e,bl))
-        if bl>.01 or abs(a.brow)>.01:
+        if bl>.01 or abs(a.brow)>.01 or a.frown>.01:
             sy=(src-100)*4
             for c in range(3): fb[...,c]=nd.map_coordinates(fb[...,c].copy(),[sy,xx],order=1,mode='nearest')
         for on,lid,e,b_ in dk:      # lashes on the edge of the lid, and a soft fold above
@@ -100,6 +127,9 @@ class Malli:
             if tw:   # the upper arm turns more and more towards the elbow
                 g=tw*sd*st(300,372,y[on]);c_,s_=np.cos(g)[:,None],np.sin(g)[:,None];q=v1-S;v1=S+q*c_+np.cross(u,q)*s_+u*(q@u)[:,None]*(1-c_)
             v1=(v1-S)@Ru.T+S;w=w[on][:,None];O[on]=O[on]*(1-w)+v1*w
+        # the jaw goes down with the mouth
+        if a.talk[0]>.01:
+            jw=(d['part']==1)*st(199,214,y)*st(70,45,abs(d['P'][:,0]-672))*st(-5,30,d['P'][:,2]);O[:,2]-=jw*a.talk[0]*4.2*K;O[:,1]+=jw*a.talk[0]*1.5*K
         # head and plaits
         H=R('z',a.shake)@R('y',a.tilt)@R('x',a.nod);w=d['headw'][:,None];O=O*(1-w)+w*((O-s.neck)@H.T+s.neck)
         p=(d['plait']*st(232,345,y))[:,None];O=O+p*np.array([a.hair[0],a.hair[1],0])
