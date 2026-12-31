@@ -3,7 +3,8 @@ import numpy as np, bpy
 from PIL import Image
 from scipy import ndimage as nd
 import os
-D=os.path.join(os.path.dirname(os.path.abspath(__file__)),'models','malli_')
+MODELS=os.path.join(os.path.dirname(os.path.abspath(__file__)),'models')
+D=os.path.join(MODELS,'malli_')
 K=1.25/650
 def st(a,b,u):
     t=np.clip((u-a)/(b-a),0,1);return t*t*(3-2*t)
@@ -22,7 +23,8 @@ class Act:
         s.x_=0.;s.flow=(0.,0.);s.hair=(0.,0.);s.t=0.;s.__dict__.update(k)
 class Malli:
     HIP,KNEE,ANK=415,535,683
-    def __init__(s,mat=None):
+    def __init__(s,name='malli'):
+        s.name=name;D=s.D=os.path.join(MODELS,name+'_')
         d=np.load(D+'rig.npz');s.d={k:d[k] for k in d.files};d=s.d
         s.V=m(d['P']);s.y=d['P'][:,1];F=d['F'];me=bpy.data.meshes.new('malli')
         me.vertices.add(len(s.V));me.loops.add(F.size);me.polygons.add(len(F));me.loops.foreach_set('vertex_index',F.ravel());me.polygons.foreach_set('loop_start',np.arange(0,F.size,3,dtype=np.int32));me.polygons.foreach_set('use_smooth',np.ones(len(F),bool))
@@ -37,6 +39,7 @@ class Malli:
         s.hp=m([672,s.HIP,float(d['legz'])*0+0]);s.neck=m([672,238,float(np.median(d['P'][(d['part']==0)&(abs(d['P'][:,0]-672)<20)&(abs(s.y-238)<5),2]))])
     # ---- face: her own pictures, mixed
     def face_setup(s):
+        D=s.D
         g=lambda n:np.array(Image.open(D+n+'.png')).astype(np.float32)/255
         s.front=g('noarm');s.box=(slice(4*60,4*196),slice(4*112,4*272));alt={}
         for k,(img,ov) in dict(smile=('happy','SMILE'),open=('frightened','SLIGHT_OPEN'),wide=('surprised','WIDE_OPEN')).items():

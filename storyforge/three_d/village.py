@@ -285,7 +285,9 @@ def light(sun=(0.95, 0.0, -0.55), strength=4.4):
     mx.inputs[2].default_value = looks._lin('#fff3e2')
     t.links.new(cr.outputs[0], mx.inputs[0])
     t.links.new(r.outputs[0], mx.inputs[1])
-    t.links.new(mx.outputs[0], bg.inputs[0])
+    tint = t.nodes.new('ShaderNodeMixRGB'); tint.name = 'tint'; tint.blend_type = 'MULTIPLY'      # the hour of the day colours the sky
+    tint.inputs[0].default_value = 1; tint.inputs[2].default_value = (1, 1, 1, 1)
+    t.links.new(mx.outputs[0], tint.inputs[1]); t.links.new(tint.outputs[0], bg.inputs[0])
     bg.inputs[1].default_value = 0.95
     l = bpy.data.lights.new('sun', 'SUN')
     l.energy, l.angle, l.color = strength, 0.05, (1.0, 0.80, 0.56)
