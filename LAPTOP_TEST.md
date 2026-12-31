@@ -857,3 +857,8 @@ Checked in the cloud only: 127 tests and a test film.
 ## Coming straight at the camera (2026-12-31 night, golden-seed-app)
 [Malli walks towards us], [Bala runs towards the camera]; running away from the tree or in fear comes at the camera by itself.
 On the phone: do the steps look natural, do feet and sound fit, does the figure stay sharp when near? Checked in the cloud only: 129 tests and a test film.
+
+## Natural walking and running (2027-01-01, branch claude/natural-motion, from golden-seed-app)
+Side view only: hips and knees now follow measured walk/run curves, a real flight phase when running, the trunk tips forward from the hips with the head level, calmer arms walking, round knees, joined shorts, the far leg a shade darker.
+On the phone: [Malli walks], [Bala runs], [Murugan runs], [Grandma walks], one walk with a lamp, one in a veshti/saree. Look for sliding feet, gaps at the waist and a hand missing its lamp.
+Checked in the cloud only: rendered frames of Malli walking and Bala running; test_golden has the same 15 failing tests before and after this change (they need files not in the repo or fail already).

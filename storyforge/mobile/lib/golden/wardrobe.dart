@@ -926,11 +926,18 @@ void sideNeck(Cx c, CharLook lk, double x, double y, double u) => _on(c, (cv) {
       if (lk.body != 'bala') cv.drawPath(p, _pen(zari, 0.32 * u));
     });
 
+/// The seat of a pair of shorts, joining the two legs at the hips.
+void seatOfShorts(Cx c, CharLook lk, double hx, double hy, double u) => _on(c, (cv) {
+      final k = lk.sideCloth.$2;
+      final r = ui.Rect.fromCenter(center: ui.Offset(hx, hy + 1.2 * u), width: 16 * u, height: 12 * u);
+      cv.drawOval(r, ui.Paint()..shader = ui.Gradient.linear(r.topLeft, r.bottomRight, [_col(k * 1.05), _col(k * 0.72)]));
+    });
+
 /// One leg of a pair of shorts round a moving thigh.
-void shortsLeg(Cx c, CharLook lk, double hx, double hy, double kx, double ky, double u) {
-  final k = lk.sideCloth.$2, dx = kx - hx, dy = ky - hy, l = math.max(0.01, math.sqrt(dx * dx + dy * dy)), ux = dx / l, uy = dy / l;
+void shortsLeg(Cx c, CharLook lk, double hx, double hy, double kx, double ky, double u, {double shade = 1}) {
+  final k = lk.sideCloth.$2 * shade, dx = kx - hx, dy = ky - hy, l = math.max(0.01, math.sqrt(dx * dx + dy * dy)), ux = dx / l, uy = dy / l;
   Pt at(double f, double v) {
-    final d = -6.5 * u + (l * 0.74 + 6.5 * u) * v, w = (17 - 4.6 * v) * u;
+    final d = -4 * u + (l * 0.74 + 4 * u) * v, w = (v < 0.3 ? 10.5 + 13 * v : 15.5 - 3.6 * v) * u;
     return (hx + ux * d + uy * (f - 0.5) * w, hy + uy * d - ux * (f - 0.5) * w);
   }
 
