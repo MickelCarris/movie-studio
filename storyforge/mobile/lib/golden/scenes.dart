@@ -1191,22 +1191,30 @@ void _paintScene(ui.Canvas cv, Planned s, double t, PlaceImages pl, [CastBook? c
       final place = (ex['place'] as String?) ?? 'square';
       final run = s.flag('run');
       final dirn = ((ex['dir'] as num?) ?? 1).toDouble() >= 0 ? 1.0 : -1.0;
-      final cx = 640 + 40 * p * dirn;
-      drawPlace(cv, pl.get(place, false), 1.0 + 0.04 * p, cx, 380);
-      final c = Cx(cv, _view(1.0 + 0.04 * p, cx, 380));
-      if (place == 'village_night' || place == 'bedroom' || place == 'square_eve') _fog(c, t, a: 0.08, y: 600);
       final treeSize = (ex['tree'] as num?)?.toDouble();
+      final name = (ex['who'] as String?) ?? 'Malli';
+      final ch = cast?.byName(name);
+      final bird = ch?.kind == 'crow' || s.flag('fly');
+      // old people take their time; the others walk as fast as people do
+      final old = ch?.look.body == 'grandma';
+      final travel = run ? 1000.0 : (treeSize != null ? 380.0 : bird ? 560.0 : math.min(860.0, (old ? 150.0 : 215.0) * d));
+      final x0 = dirn > 0 ? 640 - travel / 2 : 640 + travel / 2;
+      // off at once, and softly to a stand at the end
+      const soft = 0.22;
+      final far = p < 1 - soft ? p : 1 - soft + (p - 1 + soft) - (p - 1 + soft) * (p - 1 + soft) / (2 * soft);
+      final x = x0 + dirn * travel * far / (1 - soft / 2);
+      // the camera goes along, near enough to see the steps and the face
+      final z = bird || place == 'shop' ? 1.0 + 0.04 * p : (treeSize != null ? 1.22 : 1.62) + 0.1 * p;
+      final side = 640 / z, cx = z < 1.1 ? 640 + 40 * p * dirn : (x + dirn * 70).clamp(side, 1280 - side).toDouble(), cy = z < 1.1 ? 380.0 : math.min(720 - 360 / z, 500.0);
+      drawPlace(cv, pl.get(place, false), z, cx, cy);
+      final c = Cx(cv, _view(z, cx, cy));
+      if (place == 'village_night' || place == 'bedroom' || place == 'square_eve') _fog(c, t, a: 0.08, y: 600);
       if (treeSize != null) {
         // walking to the tree: it is ahead; walking away (out of it): it is behind
         final tx = 640 + 220 * dirn * (s.flag('away') ? -1 : 1);
         tree2(c, tx, 650, treeSize, t, sway: math.sin(t * 1.1) * 0.2);
         glow(c, tx, 430, 300, const C3(1, 0.8, 0.3), 0.25 + 0.1 * math.sin(t * 2));
       }
-      final name = (ex['who'] as String?) ?? 'Malli';
-      final ch = cast?.byName(name);
-      final travel = run ? 1000.0 : (treeSize != null ? 380.0 : 560.0);
-      final x0 = dirn > 0 ? 640 - travel / 2 : 640 + travel / 2;
-      final x = x0 + dirn * travel * math.min(1.0, p * 1.05);
       if (ch?.kind == 'crow') {
         final y = 300 + 60 * math.sin(p * pi * 2);
         crow(c, x, y, 160, t, flap: math.sin(t * 22) * 0.8, look: dirn, blink: blinkAt(t, 3));

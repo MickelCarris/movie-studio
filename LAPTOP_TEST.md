@@ -848,3 +848,8 @@ On the phone (install over the old app; never uninstall it, that deletes films):
 4. A Short and the thumbnail with pictures. 5. Drawn faces: do the lips close on m, b, p now (all films)?
 Known limits: faces looking at the camera with the mouth closed; hands and legs in a picture do not move; a side face or an open mouth looks wrong.
 Checked in the cloud only: tests, and one film made by the app's own film maker with synthetic English voices and two of the user's pictures.
+
+## Walking and running seen from near (2026-12-31 night, golden-seed-app)
+[Malli walks], [Bala runs]...: the camera goes along with the walker, people walk at a real pace (Grandma slower), shoulders turn against the hips, a soft stop at the end.
+On the phone (install over the old app; never uninstall it, that deletes films): watch one walk of each of the four; do feet slide, does the camera jerk, is a walk to the tree still well framed?
+Checked in the cloud only: 127 tests and a test film.

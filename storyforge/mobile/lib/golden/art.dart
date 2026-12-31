@@ -1797,7 +1797,8 @@ void _personSideRaw(Cx c, String who, double x, double y, double h,
   final ph = mo.walk(phase, run ? 104 : 54, run ? 1.3 : 0.55, run ? 2.9 : 1.75) * 2 * pi, stride = mo.still ? 1.0 : mo.stride;
   final feet = <double>[];
   double footY = y;
-  final A = (run ? 0.75 : 0.45) * stride, K = (run ? 1.25 : 0.85) * math.min(1.0, stride);
+  final old = body == 'grandma', live = math.min(1.0, stride);
+  final A = (run ? 0.82 : old ? 0.38 : 0.5) * stride, K = (run ? 1.25 : 0.85) * math.min(1.0, stride);
   // thigh and shin of a leg: swinging, the knee folds; standing, it carries
   (double, double) legAt(double phi) {
     final th = A * _sin(phi) + (run ? 0.1 : 0.02), swing = math.max(0.0, _cos(phi + 0.3)), load = math.max(0.0, _cos(phi - 2.2));
@@ -1869,8 +1870,10 @@ void _personSideRaw(Cx c, String who, double x, double y, double h,
   }
 
   void armF(double phi, bool near) {
-    final sx = hip0 + 2 * u + lean * 20 * u, sy = hip1 - 24 * u;
-    final a = -(!run ? 0.55 : 0.9) * stride * _sin(phi) + lean * 0.4;
+    // the shoulders turn against the hips: the arm that swings forward brings its shoulder along
+    final twist = -_sin(phi) * (run ? 2.6 : old ? 0.9 : 1.7) * live * u;
+    final sx = hip0 + 2 * u + lean * 20 * u + twist, sy = hip1 - 24 * u + (near ? 1 : -1) * _cos(2 * ph) * 0.35 * live * u;
+    final a = -(!run ? (old ? 0.38 : 0.66) : 0.95) * stride * _sin(phi) + lean * 0.4;
     var ex = sx + _sin(a) * 12 * u, ey = sy + _cos(a) * 12 * u;
     // the forearm follows a moment later, as it does on people
     var fa = a + (!run ? 0.3 + 0.16 * -_sin(phi - 0.7) : 1.35 + 0.2 * -_sin(phi - 0.5));
