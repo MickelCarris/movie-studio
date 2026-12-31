@@ -1826,6 +1826,29 @@ void personSide(Cx c, String who, double x, double y, double h,
       blink: blink, expr: expr, seedr: seedr, dirn: dirn, carry: carry, charLook: charLook)));
 }
 
+// How the hip and the knee bend through one full stride of a person, in degrees,
+// every tenth of the stride from the moment the foot lands (after gait studies).
+const _walkHip = <double>[28, 25, 15, 4, -8, -17, -6, 15, 27, 31];
+const _walkKnee = <double>[6, 18, 15, 8, 8, 22, 48, 62, 45, 12];
+const _runHip = <double>[36, 24, 9, -10, -23, -15, 12, 42, 56, 50];
+const _runKnee = <double>[24, 40, 43, 30, 24, 60, 94, 102, 80, 38];
+
+/// A curve through those tenths at [c] (0..1, round and round), in radians.
+double _gait(List<double> k, double c) {
+  final q = (c % 1) * 10, i = q.floor(), f = q - i;
+  final p0 = k[(i + 9) % 10], p1 = k[i % 10], p2 = k[(i + 1) % 10], p3 = k[(i + 2) % 10];
+  return 0.5 * (2 * p1 + (p2 - p0) * f + (2 * p0 - 5 * p1 + 4 * p2 - p3) * f * f + (3 * p1 - p0 - 3 * p2 + p3) * f * f * f) * pi / 180;
+}
+
+/// Where leg [phi] is in its stride: 0 when the foot lands.
+double _strideAt(double phi) => ((phi - pi / 2) / (2 * pi)) % 1;
+
+/// A running foot: lands almost flat, pushes off the toes, folds up behind.
+double _runFoot(double phi) {
+  const k = [-0.08, 0.0, 0.12, 0.55, 1.0, 1.25, 1.3, 0.8, 0.15, -0.2];
+  return _gait([for (final v in k) v * 180.0 / pi], _strideAt(phi));
+}
+
 /// The foot over one step: heel first, flat, rolling off the toes, hanging back.
 double footTurn(double phi) {
   const keys = [(0.5, -0.34), (0.66, 0.0), (1.12, 0.0), (1.48, 0.8), (1.85, 0.42), (2.22, -0.08), (2.5, -0.34)];
@@ -1873,11 +1896,12 @@ void _personSideRaw(Cx c, String who, double x, double y, double h,
   final feet = <double>[];
   double footY = y;
   final old = body == 'grandma', live = math.min(1.0, stride);
-  final A = (run ? 0.82 : old ? 0.38 : 0.5) * stride, K = (run ? 1.25 : 0.85) * math.min(1.0, stride);
-  // thigh and shin of a leg: swinging, the knee folds; standing, it carries
+  // thigh and shin of a leg at this point of the stride
   (double, double) legAt(double phi) {
-    final th = A * _sin(phi) + (run ? 0.1 : 0.02), swing = math.max(0.0, _cos(phi + 0.3)), load = math.max(0.0, _cos(phi - 2.2));
-    return (th, K * math.pow(swing, 1.25) + 0.07 + (run ? 0.3 : 0.14) * load * math.min(1.0, stride));
+    final k = _strideAt(phi), much = stride * (old ? 0.72 : 1.0);
+    final th = 0.02 + _gait(run ? _runHip : _walkHip, k) * much;
+    final kn = 0.07 + (_gait(run ? _runKnee : _walkKnee, k) - 0.07) * live * (old ? 0.8 : 1.0);
+    return (th, math.max(0.02, kn));
   }
 
   double reach(double phi) {
@@ -1885,10 +1909,35 @@ void _personSideRaw(Cx c, String who, double x, double y, double h,
     return (_cos(th) * 18 + _cos(th - kn) * 17) * u;
   }
 
-  // the leg on the ground carries the body: it rises and sinks over every step
-  final air = run ? math.max(0.0, _cos(2 * ph)) * 3.2 * u * math.min(1.0, stride) : 0.0;
-  final lean = (run ? 0.13 : 0.03) * math.min(1.0, stride) + (mo.lag * mo.mirror * 0.035).clamp(-0.12, 0.12);
-  final hip0 = x, hip1 = y - 1.6 * u - math.max(reach(ph), reach(ph + pi)) - air + math.max(0.0, mo.dip) * 0.5 * u;
+  // The leg on the ground carries the body. Walking, the hips ride on whichever
+  // leg is longer. Running, each foot is down for the first part of its half and
+  // then the whole body flies to the next one.
+  double hipHeight() {
+    final walking = math.max(reach(ph), reach(ph + pi));
+    if (!run) return walking;
+    const down = 0.34;
+    final k = _strideAt(ph), half = k % 0.5, mine = k < 0.5 ? ph : ph + pi;
+    if (half < down) return reach(mine);
+    final f = (half - down) / (0.5 - down);
+    // from the push-off of this foot to the landing of the other
+    final off = reach(mine - (half - down) * 2 * pi), land = reach(mine - half * 2 * pi);
+    return off + (land - off) * f + 4 * f * (1 - f) * 3.0 * u * live;
+  }
+
+  // the trunk tips forward from the hips: a little walking, clearly running
+  final busy = carry != null || farCarry != null;
+  final lean = (mo.lag * mo.mirror * 0.035).clamp(-0.12, 0.12).toDouble();
+  final pitch = busy ? 0.0 : (run ? 0.2 : old ? 0.12 : 0.045) * live;
+  final hip0 = x, hip1 = y - 1.6 * u - hipHeight() + math.max(0.0, mo.dip) * 0.5 * u;
+  void upper(void Function() draw) {
+    c.save();
+    c.translate(hip0, hip1);
+    c.rotate(pitch);
+    c.translate(-hip0, -hip1);
+    draw();
+    c.restore();
+  }
+
   final chub = body == 'bala' ? 1.25 : 1.0;
   final top = lk.sideCloth.$1, bot = lk.sideCloth.$2;
   final shins = <(double, double, double, double)>[]; // knee and ankle of each leg
@@ -1899,11 +1948,19 @@ void _personSideRaw(Cx c, String who, double x, double y, double h,
     feet.add(ax);
     shins.add((kx, ky, ax, ay));
     footY = math.min(footY, ay);
+    final foot = (run ? _runFoot(phi) : footTurn(phi)) * live;
+    final shade = near ? 1.0 : 0.82;
     if (c.painted) {
-      limb(c, [(hip0, hip1 - 1 * u, 8.4 * u * chub), ((hip0 + kx) / 2, (hip1 + ky) / 2, 7.6 * u * chub), (kx, ky, 6 * u * chub), (kx + (ax - kx) * 0.36 - 0.5 * u * _cos(sa), ky + (ay - ky) * 0.36, 6.2 * u * chub), (ax, ay - 0.6 * u, 4 * u * chub)], lk.skin, u);
-      footSide(c, ax, ay, footTurn(phi) * math.min(1.0, stride), u, lk.skin);
+      // the knee is a round bend, not a corner, however far it folds
+      final b0 = (kx - _sin(th) * 4.4 * u, ky - _cos(th) * 4.4 * u), b1 = (kx + _sin(sa) * 4.4 * u, ky + _cos(sa) * 4.4 * u);
+      limb(c, [(hip0, hip1 - 1 * u, 8.4 * u * chub), ((hip0 + kx) / 2, (hip1 + ky) / 2, 7.6 * u * chub), (b0.$1, b0.$2, 6.3 * u * chub),
+            ((b0.$1 + 2 * kx + b1.$1) / 4, (b0.$2 + 2 * ky + b1.$2) / 4, 5.8 * u * chub), (kx + (ax - kx) * 0.36 - 0.5 * u * _cos(sa), ky + (ay - ky) * 0.36, 6.2 * u * chub), (ax, ay - 0.6 * u, 4 * u * chub)], lk.skin * shade, u);
+      footSide(c, ax, ay, foot, u, lk.skin * shade);
       if (body == 'malli' || body == 'grandma') bangles(c, ax - _sin(sa) * 2.4 * u, ay - _cos(sa) * 2.4 * u, math.atan2(_cos(sa), _sin(sa)), 4 * u, u, [lk.jewel, lk.jewel]);
-      if (body == 'bala') shortsLeg(c, lk, hip0, hip1, kx, ky, u);
+      if (body == 'bala') {
+        if (near) seatOfShorts(c, lk, hip0, hip1, u);
+        shortsLeg(c, lk, hip0, hip1, kx, ky, u, shade: shade);
+      }
       return;
     }
     final k = lk.skin;
@@ -1914,7 +1971,7 @@ void _personSideRaw(Cx c, String who, double x, double y, double h,
     taper(c, kx, ky, ax, ay, 6 * u, 4.6 * u, k);
     c.save();
     c.translate(ax, ay);
-    c.rotate(footTurn(phi) * math.min(1.0, stride));
+    c.rotate(foot);
     c.moveTo(-2.5 * u, -1.5 * u);
     c.curveTo(-2.5 * u, 2.5 * u, 6 * u, 2.8 * u, 7 * u, 1.2 * u);
     c.curveTo(7 * u, -1 * u, 2 * u, -2.2 * u, -2.5 * u, -1.5 * u);
@@ -1947,8 +2004,8 @@ void _personSideRaw(Cx c, String who, double x, double y, double h,
   void armF(double phi, bool near) {
     // the shoulders turn against the hips: the arm that swings forward brings its shoulder along
     final twist = -_sin(phi) * (run ? 2.6 : old ? 0.9 : 1.7) * live * u;
-    final sx = hip0 + 2 * u + lean * 20 * u + twist, sy = hip1 - 24 * u + (near ? 1 : -1) * _cos(2 * ph) * 0.35 * live * u;
-    final a = -(!run ? (old ? 0.38 : 0.66) : 0.95) * stride * _sin(phi) + lean * 0.4;
+    final sx = hip0 + 2 * u + lean * 6 * u + twist, sy = hip1 - 24 * u + (near ? 1 : -1) * _cos(2 * ph) * 0.35 * live * u;
+    final a = -(!run ? (old ? 0.3 : 0.46) : 0.95) * stride * _sin(phi) - (run ? 0.12 : 0.04) * live;
     var ex = sx + _sin(a) * 12 * u, ey = sy + _cos(a) * 12 * u;
     // the forearm follows a moment later, as it does on people
     var fa = a + (!run ? 0.3 + 0.16 * -_sin(phi - 0.7) : 1.35 + 0.2 * -_sin(phi - 0.5));
@@ -1975,8 +2032,12 @@ void _personSideRaw(Cx c, String who, double x, double y, double h,
         chub: chub, hint: (ex, ey), pose: holding ? 'hold' : run ? 'fist' : 'rest', palm: holding ? -pi / 2 + 0.25 : null, wrist: holding ? 0 : 0.12 + 0.1 * _sin(phi - 0.9), stretch: 1.0);
   }
 
-  armF(ph + pi, false);
+  upper(() => armF(ph + pi, false));
   farCarry = null;
+  c.save();
+  c.translate(hip0, hip1);
+  c.rotate(pitch);
+  c.translate(-hip0, -hip1);
   final hs = lk.hairStyle.isEmpty ? 'braids' : lk.hairStyle;
   if (body == 'malli' && (hs == 'bob' || hs == 'buns')) {
     final hx = hip0 + lean * 30 * u + 3 * u, hy = hip1 - 41 * u;
@@ -2007,10 +2068,15 @@ void _personSideRaw(Cx c, String who, double x, double y, double h,
     c.fill();
     }
   }
+  c.restore(); // the braid
   leg(ph + pi, false);
   leg(ph, true);
   // torso (side)
-  final tx = hip0 + lean * 14 * u, ty = hip1;
+  c.save();
+  c.translate(hip0, hip1);
+  c.rotate(pitch);
+  c.translate(-hip0, -hip1);
+  final tx = hip0 + lean * 4 * u, ty = hip1;
   if (c.painted) {
     sideDress(c, lk, mo, u, tx, ty, body == 'malli' ? y - 1.5 * u : math.max(y - 3.2 * u, footY - 5 * u), legsAt, shins);
   } else if (body == 'malli') {
@@ -2153,8 +2219,13 @@ void _personSideRaw(Cx c, String who, double x, double y, double h,
   }
   if (seedr != 0) seed(c, tx + 11 * u, ty - 18 * u, seedr * u, t);
   armF(ph, true);
+  // the eyes stay level: the head takes back most of the tip, and settles
+  // a moment after every landing
+  c.translate(tx, ty - 28 * u);
+  c.rotate(-pitch * 0.75);
+  c.translate(-tx, -(ty - 28 * u) + _sin(2 * ph - 1.1) * (run ? 0.7 : 0.35) * live * u);
   if (c.painted) {
-    final r = headSize(body) * u * 0.99, hx = tx + 2.4 * u + lean * 10 * u + mo.lag * mo.mirror * 0.35 * u, hy = ty - 42.2 * u;
+    final r = headSize(body) * u * 0.99, hx = tx + 2.4 * u + mo.lag * mo.mirror * 0.35 * u, hy = ty - 42.2 * u;
     markFocus(c, hx, hy, 14 * u);
     final nw = body == 'murugan' ? 8.4 : body == 'bala' ? 7.4 : 6.6;
     limb(c, [(hx - 1.6 * u, hy + r * 0.45, (nw + 1) * u), (hx - 1.2 * u, hy + r * 1.0, nw * u), (tx + 0.5 * u, ty - 27 * u, (nw + 0.4) * u), (tx + 0.8 * u, ty - 25.2 * u, (nw + 0.6) * u)], lk.skin, u, edge: 0.3);
@@ -2173,7 +2244,7 @@ void _personSideRaw(Cx c, String who, double x, double y, double h,
     return;
   }
   // head (profile)
-  final hx = tx + 3 * u + lean * 10 * u + mo.lag * mo.mirror * 0.35 * u, hy = ty - 40 * u;
+  final hx = tx + 3 * u + mo.lag * mo.mirror * 0.35 * u, hy = ty - 40 * u;
   markFocus(c, hx, hy, 14 * u);
   final r = 13.5 * u * (body == 'bala' ? 1.05 : 1);
   taper(c, tx + 1 * u, ty - 27 * u, hx, hy + r * 0.6, c.painted ? 7.2 * u : 6 * u, c.painted ? 7 * u : 5.5 * u, lk.skin);

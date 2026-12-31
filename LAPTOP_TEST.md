@@ -861,3 +861,7 @@ On the phone: do the steps look natural, do feet and sound fit, does the figure 
 ## The app never hangs, and faults found by drawing whole episodes (2027-01-01, golden-seed-app)
 Fixed: "Grandma drops ..." made the film wait for ever; things held with shaking hands floated; a kneeling Bala had no legs; the one who faints lies in front of the one who holds; a dropped ladle lies down.
 On the phone: (1) the short test script (Malli walks towards us, two lines, both run from the tree) as a Tamil film: does it finish, with voices, lips and music? Minutes, heat? (2) then a whole episode. Checked in the cloud only: 133 tests, and all 335 shots of 7 scripts drawn at three moments (no voices).
+## Natural walking and running (2027-01-01, branch claude/natural-motion, from golden-seed-app)
+Side view only: hips and knees now follow measured walk/run curves, a real flight phase when running, the trunk tips forward from the hips with the head level, calmer arms walking, round knees, joined shorts, the far leg a shade darker.
+On the phone: [Malli walks], [Bala runs], [Murugan runs], [Grandma walks], one walk with a lamp, one in a veshti/saree. Look for sliding feet, gaps at the waist and a hand missing its lamp.
+Checked in the cloud only: rendered frames of Malli walking and Bala running; test_golden has the same 15 failing tests before and after this change (they need files not in the repo or fail already).
