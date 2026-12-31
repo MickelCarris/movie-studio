@@ -350,7 +350,8 @@ void _ground(ui.Canvas cv, _Hour h, PyRandom r, double top, C3 k, {bool grass = 
       final w = 4 + 13 * depth(y), d = (x - track(y, off)) / w;
       if (d.abs() < 2.4) light -= 0.26 * math.exp(-d * d) - 0.16 * math.exp(-(d - 1.5) * (d - 1.5) * 2);
     }
-    return (h.far(h.lit(q, light.clamp(0.0, 1.0)), 0.3 * (1 - depth(y))), 1);
+    // no ruled line where the yard meets the fields: its far edge is ragged
+    return (h.far(h.lit(q, light.clamp(0.0, 1.0)), 0.3 * (1 - depth(y))), smooth(top, top + 16, y + 9 * (noise(x / 17, 3.1) - 0.5)));
   });
   for (var i = 0; i < 520; i++) {
     final y = top + (720 - top) * math.pow(r.random(), 0.7).toDouble(), q = (0.5 + 2.6 * depth(y)) * math.pow(r.random(), 2.2) + 0.4, x = r.uniform(0, 1280);
@@ -358,6 +359,13 @@ void _ground(ui.Canvas cv, _Hour h, PyRandom r, double top, C3 k, {bool grass = 
     cv.drawOval(ui.Rect.fromCenter(center: ui.Offset(x, y), width: q * 2.4, height: q * 1.4), _fill(h.lit(_mix(k, const C3(0.62, 0.58, 0.54), r.random()) * r.uniform(0.7, 1.2), 0.9), 0.85));
   }
   if (grass) {
+    // weeds along the far edge of the yard, small with distance
+    final far = PyRandom(77);
+    for (var i = 0; i < 260; i++) {
+      final x = far.uniform(0, 1280), y = top + far.uniform(1, 12);
+      if (noise(x / 45, 8.2) < 0.45) continue;
+      _tuft(cv, h, far, x, y, far.uniform(1.8, 4.5));
+    }
     for (var i = 0; i < 210; i++) {
       final y = top + 6 + (712 - top) * r.random(), wide = 640 - 330 * math.pow(r.random(), 1.6), x = r.random() < 0.5 ? 640 - wide : 640 + wide;
       if (fbm(x / 90, y / 40, 3) < 0.47) continue;
