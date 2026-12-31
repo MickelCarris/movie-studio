@@ -55,7 +55,7 @@ class Malli:
         cx,hw=673.3,20.5;wide=1+(.13*wd if wd>0 else .22*wd)+.10*sm-.05*op
         d=(X-cx);fall=np.exp(-(np.abs(d)/29)**4)*np.exp(-((Y-199)/19)**4);SX=cx+d*(1+(1/wide-1)*fall)
         q=np.clip((SX-cx)/hw,-1,1);line=199.8-4.0*np.abs(q)**2.2;cr=np.exp(-((np.abs(SX-cx)-hw)/7)**2)*np.exp(-((Y-196)/9)**2);Y=Y+2.6*sm*cr
-        round_=max(0,-wd);prof=(1-q*q)**(.80-.20*round_);up=(1.0+2.6*op+1.1*max(0,sm))*min(1,op*4)*prof;dn=11.5*op*prof
+        round_=max(0,-wd);prof=(1-q*q)**(.80-.20*round_);up=(.5+1.7*op+.5*max(0,sm))*min(1,op*4)*prof;dn=11.0*op*prof
         yu,yl=line-up,line+dn;SY=Y+2.6*sm*cr
         chin=224.;a=np.clip((Y-yl)/np.maximum(chin-yl,1),0,1);low=line+a*(chin-line)
         # the lip keeps its thickness, the skin under it is what gives
@@ -68,9 +68,9 @@ class Malli:
         # teeth one by one: two bigger ones in the middle, smaller and further back to the sides, round corners
         ed=np.array([0,5.5,10.1,14.2,17.7,20.5]);ln=np.array([1.,.87,.90,.76,.62]);tn=np.array([1.,.98,.93,.83,.66])
         dx=np.abs(SX-cx);i=np.clip(np.searchsorted(ed,dx,side='right')-1,0,4);u=(dx-(ed[i]+ed[i+1])/2)/((ed[i+1]-ed[i])/2)
-        gum=np.minimum(3.3,gap*.40)*(1-.5*round_)*(1-.25*np.abs(q)**2);full=np.minimum(4.0,gap*.44)*(1-.45*round_);foot=full*ln[i]*(1-.20*np.abs(u)**3.2)
-        top=gum*(.62+.75*np.abs(u)**2.6);dep=Y-yu-gum*.62;tw=.86+.06*max(0,wd);T=np.clip((foot-dep)*2.2+.5,0,1)*np.clip((tw-np.abs(q))*9,0,1)
-        GM=np.clip((top+.25-(Y-yu))*2+.5,0,1)*np.clip((tw+.03-np.abs(q))*9,0,1)
+        gum=np.clip((gap-10.5)*.22,0,.9)*(1-.5*round_)*(1-.25*np.abs(q)**2);full=np.minimum(4.4,gap*.40+.9)*(1-.45*round_);foot=full*ln[i]*(1-.20*np.abs(u)**3.2)
+        top=gum*(.62+.75*np.abs(u)**2.6);hid=1.3*np.clip(1-gum,0,1);dep=Y-yu-gum*.62+hid;tw=.86+.06*max(0,wd);T=np.clip((foot-dep)*2.2+.5,0,1)*np.clip((tw-np.abs(q))*9,0,1)
+        GM=(gum>.05)*np.clip((top+.25-(Y-yu))*2+.5,0,1)*np.clip((tw+.03-np.abs(q))*9,0,1)
         side=(1-np.abs(u))*(ed[i+1]-ed[i])/2;crack=1-.22*np.exp(-(side/.20)**2)-.09*np.exp(-(side/.65)**2)
         r=np.clip(dep/np.maximum(foot,.3),0,1);lit=tn[i]*(1-.10*np.abs(u)**2)*(.90+.10*np.sin(np.pi*np.clip(r*1.1,0,1)))*crack
         shine=.04*np.exp(-((u+.25)/.35)**2)*np.exp(-((r-.42)/.22)**2)*(i<3)
@@ -140,6 +140,8 @@ class Malli:
             v1=(v1-S)@Ru.T+S;w=w[on][:,None];O[on]=O[on]*(1-w)+v1*w
         if s.hole is not None:
             u_=d['U'];n_=np.where((d['part']==1)&(abs(u_[:,0]-673)<30)&(abs(u_[:,1]-202)<26)&(d['P'][:,2]>0))[0];O[n_,1]+=5.0*K*nd.map_coordinates(s.hole,[(u_[n_,1]-170)*4,(u_[n_,0]-622)*4],order=1)
+        if a.talk[1]<-.02:   # oo, oh: the lips come forward
+            pu=(d['part']==1)*np.exp(-((d['P'][:,0]-672)/15)**2-((y-201)/8)**2)*(d['P'][:,2]>0);O[:,1]-=pu*-a.talk[1]*(.35+min(1,a.talk[0]*2)*.65)*4.0*K
         # the jaw goes down with the mouth
         if a.talk[0]>.01:
             jw=(d['part']==1)*st(199,214,y)*st(70,45,abs(d['P'][:,0]-672))*st(-5,30,d['P'][:,2]);O[:,2]-=jw*a.talk[0]*4.2*K;O[:,1]+=jw*a.talk[0]*1.5*K

@@ -27,7 +27,7 @@ def stand(t):
     s=Act(t=t);br=math.sin(t*2.1);s.lift=.0015*br;s.sway=.016*math.sin(t*1.3);s.flow=(.004*math.sin(t*1.7),0);s.hair=(.004*math.sin(t*1.9),0)
     s.arm={1:(.02,.05+.01*br,-.16,0.),-1:(.03,.06+.01*br,-.18,0.)};return s
 def shot1(t):       # cross: "Bala! who did you ask before you took that murukku?"
-    s=stand(t);o,w,l=at(L1,t-S1);s.talk=(.80*o,w,-.75*smooth(0,.25,t));c=smooth(0,.25,t);q=smooth(1.0,1.45,t);fall=smooth(2.65,3.1,t)
+    s=stand(t);o,w,l=at(L1,t-S1);s.talk=(.92*o,w,-.75*smooth(0,.25,t));c=smooth(0,.25,t);q=smooth(1.0,1.45,t);fall=smooth(2.65,3.1,t)
     s.frown=.95*c*(1-.45*smooth(1.7,2.2,t));s.brow=-.25*c;s.blink=max(blink(t,[1.02,2.75]),.10*c)
     hit=math.exp(-((t-.38)/.12)**2);s.nod=.07*hit+.05*l*math.sin(t*7.5)+.02;s.shake=.05-.12*q+.05*math.sin(t*5)*l;s.tilt=.07*q;s.lean=.05*c+.03*hit;s.twist=-.06*q
     g=q*(1-.35*fall);b=.10*math.sin(t*9)*l
@@ -35,8 +35,8 @@ def shot1(t):       # cross: "Bala! who did you ask before you took that murukku
     s.arm[-1]=(.03-.10*g,.06+.05*g,-.18-.15*g,0.);s.turn=-.22;s.hair=(s.hair[0]+.006*math.sin(t*7)*l,s.hair[1]-.01*hit);M.pose(s)
     lamp.data.energy=26;aim(cam,(-.30,-3.35,1.0),(-.01,0,.905),84+2*t,3.2,(0,-.14,1.05))
 def shot2(t):       # laughing: "from now on the chief will only shout Ammaa!"
-    s=stand(t);o,w,l=at(L2,t-S2);c=smooth(0,.3,t);e=smooth(3.1,3.45,t);s.talk=(.85*o,w,.75);
-    if e>0:s.talk=(.85*o*(1-e)+.30*e,w*(1-e)+.45*e,.75+.35*e)
+    s=stand(t);o,w,l=at(L2,t-S2);c=smooth(0,.3,t);e=smooth(3.1,3.45,t);s.talk=(.88*o,w,.45+.25*l);
+    if e>0:s.talk=(.88*o*(1-e)+.22*e,w*(1-e)+.45*e,(.45+.25*l)*(1-e)+1.0*e)
     s.brow=.35*c+.35*l;s.blink=max(blink(t,[.75,2.2,3.55]),.12*e);s.tilt=-.06+.05*math.sin(t*2.6)+.05*e;s.nod=.035*l*math.sin(t*8)-.03*smooth(1.6,2.0,t)*(1-e);s.shake=.10*math.sin(t*1.7+.4)
     up=.35*smooth(1.15,1.6,t)*(1-smooth(3.0,3.5,t));s.arm[-1]=(-.50*up+.03,.06+.12*up,-.18-1.25*up-.10*math.sin(t*9)*l*up,-.3*up);s.roll[-1]=-1.2*up;s.open[-1]=.75*up
     s.lift+=.006*abs(math.sin(t*11))*e;s.turn=.16;M.pose(s)
@@ -47,7 +47,7 @@ if OLD:
     from bpy_extras.object_utils import world_to_camera_view as see
     from mathutils import Vector
     from PIL import Image
-    u=M.d['U'];pick=np.where((M.d['part']==1)&(abs(u[:,0]-672)<44)&(u[:,1]>176)&(u[:,1]<229)&(M.d['P'][:,2]>0))[0][::40]
+    u=M.d['U'];pick=np.where((M.d['part']==1)&(abs(u[:,0]-672)<62)&(u[:,1]>172)&(u[:,1]<236)&(M.d['P'][:,2]>0))[0][::40]
     def mouth_box():
         global BX
         bpy.context.view_layer.update();q=np.array([see(sc,cam,Vector(M.me.vertices[int(i)].co))[:2] for i in pick]);lo,hi=q.min(0),q.max(0);r=sc.render;r.use_border=True;r.use_crop_to_border=False
