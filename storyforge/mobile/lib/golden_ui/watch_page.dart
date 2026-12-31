@@ -63,6 +63,7 @@ class _WatchPageState extends State<WatchPage> with SingleTickerProviderStateMix
   void dispose() {
     _ticker.dispose();
     _t.dispose();
+    _pl?.reel.dispose();
     _places.dispose();
     super.dispose();
   }
@@ -95,7 +96,11 @@ class _WatchPageState extends State<WatchPage> with SingleTickerProviderStateMix
     setState(() => _loading = i);
     try {
       final pl = await loadPlaces(_places, [_tl.shots[i].shot]);
-      if (!mounted || _loading != i) return;
+      await pl.reel.ready(_tl.shots[i].shot);
+      if (!mounted || _loading != i) return pl.reel.dispose();
+      final before = _pl;
+      WidgetsBinding.instance.addPostFrameCallback((_) => before?.reel.dispose()); // the shot before
+
       setState(() {
         _pl = pl;
         _shot = i;

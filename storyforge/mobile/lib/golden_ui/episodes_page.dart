@@ -10,6 +10,7 @@ import '../golden/cast.dart';
 import '../golden/director.dart';
 import '../golden/episode.dart';
 import '../golden/newcomers.dart';
+import '../golden/pictures.dart';
 import '../golden/planner.dart';
 import '../golden/scenes.dart';
 import '../golden/stage.dart' show StageError;
@@ -17,6 +18,7 @@ import '../core/app_settings.dart';
 import 'characters_page.dart';
 import 'director_call.dart';
 import 'newcomers_page.dart';
+import 'pictures_page.dart';
 import 'prop_library.dart';
 import 'script_editor.dart';
 import 'upload_text.dart';
@@ -66,6 +68,7 @@ class SavedEpisode {
   Future<void> delete() async {
     final f = File('${(await dir()).path}/$id.json');
     if (await f.exists()) await f.delete();
+    await PictureStore.forget(id);
   }
 }
 
@@ -130,6 +133,9 @@ class _EpisodePageState extends State<EpisodePage> {
   final _scriptFocus = FocusNode();
   PlanResult? _plan;
   Timeline? _rough;
+  PictureStore? _store;
+  Map<String, String> _told = const {};
+  (int, int) _pictures = (0, 0); // chosen, possible
   bool _planning = false, _directing = false;
   String? _directorNote;
   List<Need> _needs = const []; // new in the script, not approved or skipped yet
@@ -157,7 +163,13 @@ class _EpisodePageState extends State<EpisodePage> {
       final cast = await CastStore.load();
       final parsed = parseScript(_script.text, title: widget.ep.title);
       await GestureLibrary.load();
-      final r = planEpisode(parsed, cast, props: await PropLibrary.load(), directed: widget.ep.directed);
+      final drawn = planEpisode(parsed, cast, props: await PropLibrary.load(), directed: widget.ep.directed);
+      final store = await PictureStore.load(widget.ep.id), slots = pictureSlots(drawn, parsed.characters);
+      final r = PlanResult(withPictures(drawn.episode, slots, store.chosen), drawn.notes,
+          newPlaces: drawn.newPlaces, newActions: drawn.newActions, lines: drawn.lines, lineShots: drawn.lineShots);
+      _store = store;
+      _told = parsed.characters;
+      _pictures = (slots.where((s) => store.chosen[s.key] != null).length, slots.length);
       // Rough length: about 0.45 s per word for speech, plus pauses.
       var t = 0.0;
       final planned = <Planned>[];
@@ -224,6 +236,15 @@ class _EpisodePageState extends State<EpisodePage> {
     }
     await _planIt(); // also when they left early: what was approved is saved
     return res != null && _needs.isEmpty;
+  }
+
+  /// Pictures from Gemini as the look of the film.
+  Future<void> _choosePictures() async {
+    if (_plan == null) await _planIt();
+    final plan = _plan, store = _store;
+    if (!mounted || plan == null || store == null || plan.episode.shots.isEmpty) return;
+    await Navigator.push<void>(context, MaterialPageRoute(builder: (_) => PicturesPage(plan: plan, store: store, told: _told)));
+    if (mounted) await _planIt();
   }
 
   /// Plays the planned film without voices; a wrong picture can be put right.
@@ -359,6 +380,12 @@ class _EpisodePageState extends State<EpisodePage> {
             onPressed: _planning || _script.text.trim().isEmpty ? null : _watch,
             icon: const Icon(Icons.play_circle_outline),
             label: const Text('Watch first (no voices)'),
+          ),
+          const SizedBox(height: 6),
+          FilledButton.tonalIcon(
+            onPressed: _planning || _script.text.trim().isEmpty ? null : _choosePictures,
+            icon: const Icon(Icons.photo_library_outlined),
+            label: Text(_plan == null || _pictures.$1 == 0 ? 'Use Gemini pictures (they move and speak)' : 'Gemini pictures: ${_pictures.$1} of ${_pictures.$2}'),
           ),
           const SizedBox(height: 6),
           OutlinedButton.icon(

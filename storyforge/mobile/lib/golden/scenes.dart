@@ -13,6 +13,7 @@ import 'places4.dart' show shopCounter, softShadow;
 import 'real.dart';
 import 'motion.dart';
 import 'nature.dart' show stoneWall;
+import 'pictures.dart' show PictureReel, paintPictureShot;
 import 'props.dart';
 import 'pyrandom.dart';
 import 'seen_in.dart';
@@ -159,6 +160,7 @@ class GoldenCharacterRef {
 
 class PlaceImages {
   final Map<String, ui.Image> m;
+  final PictureReel reel = PictureReel(); // shots that are pictures
   PlaceImages(this.m);
   ui.Image get(String name, bool blur) {
     final i = m['$name|$blur'];
@@ -227,6 +229,7 @@ const indoors = {'kitchen', 'kitchen_day', 'bedroom', 'bedroom_day', 'shop', 'mu
 /// Paints frame [t] of shot [s]. Clothes and hair follow the frames before it, so
 /// a picture from the middle of a shot first runs through the moments before.
 void paintScene(ui.Canvas cv, Planned s, double t, PlaceImages pl, [CastBook? cast]) {
+  if (pl.reel.of(s.shot) case final p?) return paintPictureShot(cv, s, t, p, cast);
   if (enterFrame(s, t)) {
     for (final q in runUp(t)) {
       enterFrame(s, q);

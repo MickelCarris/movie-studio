@@ -839,3 +839,12 @@ On the phone (install over the old app; never uninstall it, that deletes films):
 2. Do Grandma and Murugan look like their own Gemini pictures?
 3. Side view, turned heads, covering the mouth, hugging. 4. Minutes of making per minute of film.
 Checked in the cloud only: pictures, tests and a test film without real voices.
+
+## Gemini pictures as shots, and lips from the words (2026-12-31, golden-seed-app)
+Episode page > "Use Gemini pictures": one ready text per needed picture, choose the picture, the face is found, the app makes it speak, blink and move. Shots without a picture are drawn as before.
+On the phone (install over the old app; never uninstall it, that deletes films):
+1. Copy a text, make the picture in Gemini, choose it: is the face found? If not, do the marks drag well with a finger ("Closer")?
+2. "Try": does it play smoothly? 3. A film with 2-3 pictures: lips with the real Kaggle and Gemini Tamil voices, minutes of making, heat, memory (no crash).
+4. A Short and the thumbnail with pictures. 5. Drawn faces: do the lips close on m, b, p now (all films)?
+Known limits: faces looking at the camera with the mouth closed; hands and legs in a picture do not move; a side face or an open mouth looks wrong.
+Checked in the cloud only: tests, and one film made by the app's own film maker with synthetic English voices and two of the user's pictures.

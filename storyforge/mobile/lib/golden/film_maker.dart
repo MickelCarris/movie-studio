@@ -128,6 +128,7 @@ Future<Uint8List> _bytes(ui.Picture pic, int w, int h) async {
 Future<Uint8List> renderFrame(Timeline tl, double t, PlaceImages pl,
     {bool subtitles = true, CastBook? cast, ShortFrame? short}) async {
   focusMarks.clear();
+  await pl.reel.ready((t < tl.total ? tl.at(t) : tl.shots.last).shot);
   final scene = _scenePicture(tl, t, pl, cast);
   final sub = subtitles ? _subtitleAt(tl, t) : null;
   if (short != null) {
@@ -174,7 +175,7 @@ class ShortFrame {
     final span = _span();
     final id = s.shot.id;
     final wide = _wide.putIfAbsent(
-        id, () => _wideKinds.contains(s.kind) || (span != null && span.$2 - span.$1 > _cropW * 0.95));
+        id, () => (s.ex['pic'] == null && _wideKinds.contains(s.kind)) || (span != null && span.$2 - span.$1 > _cropW * 0.95));
     final rec = ui.PictureRecorder();
     final cv = ui.Canvas(rec, const ui.Rect.fromLTWH(0, 0, 1080, 1920));
     const sc = 1920 / 720;
@@ -305,6 +306,7 @@ class FilmMaker {
     if (problems.isNotEmpty) throw StateError(problems.join('\n'));
     await work.create(recursive: true);
     say('Planning the shots', 0.0);
+    await readLips(ep.shots, voices);
     final tl = planTimeline(ep.shots, voices);
     _check();
 
@@ -354,6 +356,7 @@ class FilmMaker {
       rethrow;
     } finally {
       _writer = null;
+      pl.reel.dispose();
     }
     _check();
 

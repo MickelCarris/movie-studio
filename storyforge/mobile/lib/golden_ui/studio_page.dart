@@ -304,6 +304,7 @@ class _GoldenStudioPageState extends State<GoldenStudioPage> {
     final tl = planTimeline(ep.shots, voices);
     final pl = await loadPlaces(maker.places, ep.shots);
     final rgba = await renderFrame(tl, thumbnailMoment(tl), pl, subtitles: false, cast: ep.cast);
+    pl.reel.dispose();
     final done = Completer<ui.Image>();
     ui.decodeImageFromPixels(rgba, 1280, 720, ui.PixelFormat.rgba8888, done.complete);
     final still = await done.future;

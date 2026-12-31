@@ -7,6 +7,7 @@ import 'dart:typed_data';
 import 'audio.dart';
 import 'score_scary.dart';
 import 'cast.dart';
+import 'lips.dart';
 import 'scenes.dart';
 
 class Episode {
@@ -112,6 +113,49 @@ List<double> mouthEnvelope(Wav w) {
   return open;
 }
 
+/// The mouth of a voice line: lip shapes from the words when they can be found
+/// in the voice, else from its loudness.
+List<double> mouthOf(Wav w, String line) {
+  final had = _heard[w];
+  if (had != null && had.$1 == line) return had.$2;
+  final lips = lipsFor(w, line, fps);
+  final List<double> env;
+  if (lips == null || lips.frames.isEmpty) {
+    env = mouthEnvelope(w);
+  } else {
+    env = [for (final m in lips.frames) (m.open / 0.9).clamp(0.0, 1.0)];
+    mouthShapes[env] = (
+      [for (final m in lips.frames) ((m.wide - 1) / 0.08).clamp(0.0, 1.0)],
+      [for (final m in lips.frames) ((1 - m.wide) / 0.34).clamp(0.0, 1.0)],
+    );
+    _lips[env] = lips;
+  }
+  _heard[w] = (line, env);
+  return env;
+}
+
+final _heard = Expando<(String, List<double>)>();
+final _lips = Expando<Lips>();
+
+/// The full lips of a mouth made by [mouthOf]; without words, from its openness.
+Lips lipsOf(List<double> env) => _lips[env] ??= () {
+      final sh = mouthShapes[env];
+      return Lips([
+        for (var i = 0; i < env.length; i++)
+          (open: env[i] * 0.72, wide: 1 + 0.08 * (sh?.$1[i] ?? 0) - 0.3 * (sh?.$2[i] ?? 0), teeth: 0.55, tongue: 0.2),
+      ], const []);
+    }();
+
+/// Reads the lips of all lines, letting the phone breathe in between.
+Future<void> readLips(List<Shot> shots, Map<String, Wav> voices) async {
+  for (final s in shots) {
+    final w = voices[s.id];
+    if (!s.talks || w == null) continue;
+    mouthOf(w, s.line!);
+    await Future<void>.delayed(Duration.zero);
+  }
+}
+
 /// Lip shape lists for each mouth envelope (same list object as the key).
 final Map<List<double>, (List<double>, List<double>)> mouthShapes = Map.identity();
 
@@ -144,7 +188,7 @@ Timeline planTimeline(List<Shot> shots, Map<String, Wav> voices) {
       d = w.seconds + lead + (s.speaker == 'Narrator' ? 0.75 : 0.4) +
           ((s.ex['hold'] as num?)?.toDouble() ?? 0) +
           ((s.ex['tail'] as num?)?.toDouble() ?? 0);
-      env = mouthEnvelope(w);
+      env = mouthOf(w, s.line!);
     } else {
       d = s.dur!;
     }
