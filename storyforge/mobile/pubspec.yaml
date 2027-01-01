@@ -30,6 +30,11 @@ dependencies:
   # Takes pictures apart on the phone (people, depth), without internet.
   onnxruntime_v2: 1.23.2+2
 
+dependency_overrides:
+  # onnxruntime_v2 asks for a newer ffi than the Flutter of the APK build
+  # (3.24.2) can take; it uses nothing that is missing in this one.
+  ffi: 2.1.3
+
 flutter:
   uses-material-design: true
   assets:
