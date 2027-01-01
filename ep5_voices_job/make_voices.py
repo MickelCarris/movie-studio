@@ -4,15 +4,16 @@
 # Result: ep5_voices.zip (00.wav ... 62.wav)
 import os, io, re, json, time, base64, urllib.request, urllib.error, zipfile, wave
 import numpy as np
-L = [["girl", "எல்லாரும் திரும்பி இங்க தான் வருவாங்க.", "sweet, soft, chilling"], ["girl", "மறந்து போச்சு. என் பேர கண்டுபிடிங்க. வீட்டுக்குப் போகலாம்.", "sad, lonely, quiet"], ["girl", "ஒரே ஒரு வாய்ப்பு. தப்பா சொன்னா... உங்க பேர நான் எடுத்துக்குவேன்.", "cold, slow, creepy"], ["girl", "ஒரு விளக்கு. ஒரு பாட்டு. அப்புறம்... ரொம்ப பேசுற ஒரு காக்கா.", "dreamy, sad, remembering"], ["girl", "யோசி... யாரு?", "puzzled, quiet"], ["girl", "உன் வாய் அசையுது. ஆனா ஒண்ணுமே கேக்கல.", "frightened, small"], ["kaakai", "அவ பேரு?", "low, serious"], ["kaakai", "பாட்டி. நீங்க பாட்டி ஆகுறதுக்கு முன்னாடி... உங்க பேரு என்ன?", "slow, serious"], ["kaakai", "அப்போ மல்லிக்கு அந்தப் பேர வெச்சது யாரு?", "quiet, suspicious"], ["tree", "ஜாக்கிரத குழந்தை. ஒரு பேரு. ஒருத்திக்கு மட்டும் தான்.", "deep, slow, threatening"], ["girl", "மல்லி. என் பேரு... மல்லி!", "whisper of wonder that grows into joy"], ["young", "என்ன விட்டுட்டு... நீ மட்டும் வயசாயிட்ட.", "calm, sad, reproachful"], ["kaakai", "ஒரு நிமிஷம். நம்ம மல்லி எங்க?", "worried, looking around"], ["young", "நான் இங்க தானே இருக்கேன்.", "sweet, smiling, slightly eerie"], ["kaakai", "நீ இல்ல. மஞ்சள் ரிப்பன். அவ முறுக்க என்கூட பங்கு போட்டுக்குவா!", "upset, almost shouting"], ["kaakai", "யாருக்குமே ஞாபகம் இல்ல. எனக்கு மட்டும் தான்.", "scared, very quiet"]]
+L = [["selvi", "முருகா...", "soft, loving, but slow and slightly wrong, calling from far in the dark"], ["selvi", "என்னங்க...", "very tender and intimate, almost a whisper close to the ear, a wife calling her husband after a long time"], ["selvi", "நன்றி.", "calm, cold whisper, satisfied"], ["murugan", "நீ அவ இல்ல.", "terrified but holding himself together, low shaky voice"], ["murugan", "இருபது வருஷத்துல, அவ என்னைப் பேர் சொல்லிக் கூப்பிட்டதே இல்ல!", "starts low and shaking, rises to a frightened shout"], ["murugan", "செல்வி...", "breaking into tears, full of love, barely gets the name out"]]
 KEY = os.environ.get('GK') or os.environ.get('GEMINI_API_KEY')
 print('Using the key from the environment' if KEY else 'No key variable: relying on the network secret')
 VOICE = {
+ 'selvi':  ('Sulafat',   'the dead wife of a Tamil villager, a warm gentle woman of 40, but something else is using her voice: too calm, very close, chilling'),
  'malli':  ('Leda',      'a brave 9-year-old Tamil village girl, natural child voice, real emotion'),
  'copy':   ('Leda',      'a 9-year-old girl who sounds sweet but slightly wrong: too calm, too smooth, always smiling, eerie'),
  'bala':   ('Achird',    'a chubby, funny, friendly 10-year-old Tamil boy with a high childlike voice, easily scared'),
  'grandma':('Gacrux',    'an old Tamil grandmother, slow and warm, but hiding a dark secret'),
- 'murugan':('Fenrir',    'a loud, comic, forgetful Tamil village headman of 50'),
+ 'murugan':('Fenrir',    'a Tamil village headman of 50, deep rough voice, a proud man who is terrified and misses his dead wife; serious horror film, not comic'),
  'kaakai': ('Algenib',   'a dry, sarcastic, gravelly old crow, deadpan'),
  'tree':   ('Algieba',   'an ancient evil tree speaking slowly in a deep, eerie, terrifying voice, every word clear, not whispering'),
  'young':  ('Achernar',  'a 9-year-old girl who was lost for sixty years, soft and calm, a little strange, clear voice'),
