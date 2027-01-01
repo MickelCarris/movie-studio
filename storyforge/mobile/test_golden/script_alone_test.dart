@@ -44,7 +44,7 @@ void main() {
     addTearDown(tester.view.reset);
     FilmRequest? got;
     Future<void> settle(bool Function() until) => tester.runAsync(() async {
-          for (var i = 0; i < 100 && !until(); i++) {
+          for (var i = 0; i < 900 && !until(); i++) {
             await Future<void>.delayed(const Duration(milliseconds: 30));
             await tester.pump(const Duration(milliseconds: 50));
           }

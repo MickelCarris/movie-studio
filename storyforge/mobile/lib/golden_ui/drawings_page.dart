@@ -11,6 +11,7 @@ import '../golden/art.dart' show CharLook;
 import '../golden/cx.dart';
 import '../golden/gestures.dart';
 import '../golden/props.dart';
+import 'characters_page.dart';
 import 'life_artist.dart';
 import 'prop_library.dart';
 
@@ -157,6 +158,25 @@ class _DrawingsPageState extends State<DrawingsPage> {
   Future<void> _draw() async {
     final thing = _what.text.trim();
     if (thing.isEmpty) return;
+    if (_mode == 0 && asksForPerson(thing)) {
+      final go = await showDialog<String>(
+        context: context,
+        builder: (_) => AlertDialog(
+          title: const Text('Is this a person?'),
+          content: const Text('A drawing here is a thing: it can\'t speak, turn or look at anybody. '
+              'Make people on the Characters page; they walk and talk in every film.'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context, 'draw'), child: const Text('Draw it as a thing')),
+            FilledButton(onPressed: () => Navigator.pop(context, 'people'), child: const Text('Open Characters')),
+          ],
+        ),
+      );
+      if (!mounted || go == null) return;
+      if (go == 'people') {
+        await Navigator.push<void>(context, MaterialPageRoute(builder: (_) => const CharactersPage()));
+        return;
+      }
+    }
     setState(() {
       _busy = true;
       _error = null;
@@ -196,7 +216,12 @@ class _DrawingsPageState extends State<DrawingsPage> {
     }
     final p = _draft;
     if (p == null) return;
-    await PropLibrary.save(p);
+    try {
+      await PropLibrary.save(p);
+    } catch (e) {
+      if (mounted) setState(() => _error = 'It could not be saved: $e');
+      return;
+    }
     setState(() {
       _draft = null;
       _what.clear();
@@ -208,6 +233,22 @@ class _DrawingsPageState extends State<DrawingsPage> {
               ? '✅ "${p.name}" saved. Write it in a SCENE line to use it: SCENE 1 - Day. ${p.name}.'
               : '✅ "${p.name}" saved. Write [${p.name}] in a script to show it.')));
     }
+  }
+
+  /// The drawing in full size, moving as it does in a film.
+  Future<void> _open(PropDef p) async {
+    final gone = await showDialog<bool>(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: Text(p.name, maxLines: 3, overflow: TextOverflow.ellipsis),
+        content: SizedBox(width: 420, child: PropPreview(p, height: 260)),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('Delete')),
+          FilledButton(onPressed: () => Navigator.pop(context), child: const Text('Close')),
+        ],
+      ),
+    );
+    if (gone == true && mounted) await _delete(p);
   }
 
   Future<void> _delete(PropDef p) async {
@@ -340,9 +381,26 @@ class _DrawingsPageState extends State<DrawingsPage> {
             Card(
               child: ListTile(
                 leading: SizedBox(width: 90, child: PropPreview(p, height: 60)),
-                title: Text(p.name),
-                subtitle: Text(p.isPlace ? 'Place - in a script: SCENE 1 - Day. ${p.name}.' : 'In a script: [${p.name}]'),
+                title: Text(p.name, maxLines: 2, overflow: TextOverflow.ellipsis),
+                subtitle: Text(maxLines: 2, overflow: TextOverflow.ellipsis, p.isPlace ? 'Place - in a script: SCENE 1 - Day. ${p.name}.' : 'In a script: [${p.name}]'),
+                onTap: () => _open(p),
                 onLongPress: () => _delete(p),
+              ),
+            ),
+          for (final path in PropLibrary.unreadable)
+            Card(
+              color: Theme.of(context).colorScheme.errorContainer,
+              child: ListTile(
+                title: Text(path.split('/').last, maxLines: 2, overflow: TextOverflow.ellipsis),
+                subtitle: const Text('This saved drawing is damaged and can\'t be used. Delete it and draw it again.'),
+                trailing: IconButton(
+                  icon: const Icon(Icons.delete_outline),
+                  tooltip: 'Delete',
+                  onPressed: () async {
+                    await PropLibrary.deleteFile(path);
+                    await _load();
+                  },
+                ),
               ),
             ),
         ]),

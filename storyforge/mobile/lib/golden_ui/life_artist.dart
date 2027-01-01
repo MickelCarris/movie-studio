@@ -243,4 +243,11 @@ Future<PropDef> drawFromLife(String thing,
   return first.copy(name: name, credits: credits);
 }
 
+/// Whether the words ask for a person. People are made on the Characters page:
+/// a drawing can't speak, turn or look at anybody.
+bool asksForPerson(String words) => RegExp(
+        r'\b(?:man|men|woman|women|boy|girl|guy|lady|gentleman|human|person|people|male|female|grandma|grandpa|grandmother|grandfather|uncle|aunty|auntie|mother|father|brother|sister|farmer|teacher|doctor|policeman|police officer|king|queen|villager)\b',
+        caseSensitive: false)
+    .hasMatch(words.replaceAll(RegExp(r"\b\w+(?:'s|s')", caseSensitive: false), ' '));
+
 String _short(String n) => n.length <= 40 ? n : n.substring(0, 40);

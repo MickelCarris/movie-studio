@@ -49,20 +49,33 @@ class PropLibrary {
     await mark.writeAsString('1');
   }
 
+  /// Files the last [all] could not open: the page tells about them instead of
+  /// losing them without a word.
+  static List<String> unreadable = [];
+
+  static Future<void> deleteFile(String path) async {
+    final f = File(path);
+    if (await f.exists()) await f.delete();
+  }
+
   /// Every approved drawing.
   static Future<List<PropDef>> all() async {
     await _seed(await dir());
-    final out = <PropDef>[];
+    final out = <PropDef>[], bad = <String>[];
     for (final f in (await dir()).listSync().whereType<File>().where((f) => f.path.endsWith('.json'))) {
       try {
         out.add(PropDef.fromJson(jsonDecode(await f.readAsString())));
-      } catch (_) {}
+      } catch (_) {
+        bad.add(f.path);
+      }
     }
+    unreadable = bad;
     out.sort((a, b) => a.name.compareTo(b.name));
     return out;
   }
 
   static Future<void> save(PropDef p) async {
+    PropDef.fromJson(p.toJson()); // what can't be opened again is never called saved
     final f = File('${(await dir()).path}/${_file(p.name)}');
     final tmp = File('${f.path}.tmp');
     await tmp.writeAsString(jsonEncode(p.toJson()));
@@ -208,6 +221,7 @@ class GestureLibrary {
   }
 
   static Future<void> save(GestureDef g) async {
+    GestureDef.fromJson(g.toJson());
     final f = File('${(await dir()).path}/${_file(g.name)}');
     await File('${f.path}.tmp').writeAsString(jsonEncode(g.toJson()));
     await File('${f.path}.tmp').rename(f.path);

@@ -148,7 +148,7 @@ class PropDef {
   factory PropDef.fromJson(Object? j) {
     if (j is! Map) throw PropError('The drawing is not a JSON object.');
     final name = (j['name'] ?? '').toString().trim().toLowerCase();
-    if (name.isEmpty || name.length > 40) throw PropError('The drawing needs a short name.');
+    if (name.isEmpty || name.length > 200) throw PropError('The drawing needs a short name.');
     final aspect = _num(j['aspect'] ?? 1, 'aspect');
     if (aspect < 0.1 || aspect > 14) throw PropError('aspect must be between 0.1 and 14.');
     final raw = j['parts'];

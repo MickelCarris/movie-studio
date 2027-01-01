@@ -58,7 +58,7 @@ class PictureStore {
   /// Takes the picture in [bytes] for [slot] and looks for the faces.
   Future<ChosenPicture> put(PictureSlot slot, Uint8List bytes) async {
     final im = await openPicture(bytes);
-    final faces = await facesIn(im, speaker: slot.speaker, people: slot.people);
+    final faces = slot.bird ? <PicFace>[] : await facesIn(im, speaker: slot.speaker, people: slot.people);
     im.dispose();
     await dir.create(recursive: true);
     final f = File('${dir.path}/${DateTime.now().microsecondsSinceEpoch}.pic');
@@ -117,7 +117,7 @@ class _PicturesPageState extends State<PicturesPage> {
       final c = await widget.store.put(s, await File(path).readAsBytes());
       if (!mounted) return;
       setState(() => _busy = null);
-      if (s.speaker != null || c.faces.isNotEmpty) await _look(s);
+      if (!s.bird && (s.speaker != null || c.faces.isNotEmpty)) await _look(s);
     } catch (e) {
       if (mounted) setState(() => _error = 'This picture could not be opened: $e');
     } finally {
@@ -173,7 +173,12 @@ class _PicturesPageState extends State<PicturesPage> {
                         child: AspectRatio(aspectRatio: 16 / 9, child: Image.file(File(c.file), fit: BoxFit.cover, cacheWidth: 640)),
                       ),
                     ),
-                    if (s.speaker != null && c.faces.isEmpty)
+                    if (s.bird)
+                      const Padding(
+                        padding: EdgeInsets.only(top: 6),
+                        child: Text('The camera moves in this picture and the voice is heard. The app can\'t open a beak in a picture yet.'),
+                      )
+                    else if (s.speaker != null && c.faces.isEmpty)
                       Padding(
                         padding: const EdgeInsets.only(top: 6),
                         child: Text('The face was not found. Tap the picture and show the app where it is, else the mouth will not move.', style: TextStyle(color: theme.colorScheme.error)),

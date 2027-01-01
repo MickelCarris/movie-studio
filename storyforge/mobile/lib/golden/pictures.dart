@@ -25,7 +25,8 @@ class PictureSlot {
   final int people; // how many faces it should show
   final List<String> shots = [];
   final List<String> lines = [];
-  PictureSlot(this.key, this.title, this.speaker, this.prompt, {this.people = 1});
+  final bool bird; // a beak is not a mouth: no lips are opened on it
+  PictureSlot(this.key, this.title, this.speaker, this.prompt, {this.people = 1, this.bird = false});
 }
 
 const _people = {
@@ -142,7 +143,8 @@ List<PictureSlot> pictureSlots(PlanResult plan, [Map<String, String> told = cons
             speaker,
             '${lookInWords(speaker, cast, told)}. Only $speaker in the picture, $where. $air\n'
             'Shown from the chest up, facing the camera, head straight, both eyes open and clearly visible, $face. '
-            'The mouth is closed, lips together. Hands and hair do not touch the face.\n$_style');
+            'The mouth is closed, lips together. Hands and hair do not touch the face.\n$_style',
+            bird: body.kind == 'crow');
       });
     } else {
       final who = _whoIn(s).where((n) => cast.byName(n)?.kind != 'voice').toList();
@@ -189,7 +191,7 @@ Episode withPictures(Episode ep, List<PictureSlot> slots, Map<String, ChosenPict
 
 /// Films the picture of shot [s] at [t] seconds.
 void paintPictureShot(ui.Canvas cv, Planned s, double t, ShotPicture p, CastBook? cast) {
-  final who = s.shot.speaker, voice = who == null || cast?.byName(who)?.kind == 'voice';
+  final who = s.shot.speaker, voice = who == null || const {'voice', 'crow'}.contains(cast?.byName(who)?.kind);
   final speaker = voice ? null : p.faceOf(who);
   final lips = speaker == null || s.env == null ? null : lipsOf(s.env!);
   final seed = s.id.hashCode % 97;

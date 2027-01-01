@@ -866,3 +866,12 @@ Side view only: hips and knees now follow measured walk/run curves, a real fligh
 On the phone: [Malli walks], [Bala runs], [Murugan runs], [Grandma walks], one walk with a lamp, one in a veshti/saree. Look for sliding feet, gaps at the waist and a hand missing its lamp.
 Checked in the cloud only: rendered frames of Malli walking and Bala running; test_golden has the same 15 failing tests before and after this change (they need files not in the repo or fail already).
 Same branch, background: when the camera is near (walks, close shots in layered places) the sky and hills go softly out of focus; the yard's far edge is ragged with small weeds instead of a ruled line. On the phone check export time, memory and that the blur shows (it may look different on the phone's renderer).
+
+## No silent faults (2027-01-01, golden-seed-app)
+Fixed: a drawing with a name longer than 40 letters was saved and then never shown; asking Drawings for a person now offers Characters; drawings open large with Delete; damaged files are named; Grandma stopped the film when she froze, nodded, smiled, shrugged, looked up or shook her head; the face finder finds more faces and says "not found" rather than marking a wrong place; no lips are opened on a crow's beak in a picture.
+On the phone (install over the old app; never uninstall it, that deletes films):
+1. Drawings: is the old "- Kumar - male, human…" drawing in the list now? Tap it: large view, Delete works.
+2. Type "short stout man in a suit" in Drawings: does it ask "Is this a person?"
+3. An episode where Grandma nods and smiles: the film finishes.
+4. "Use Gemini pictures": Malli, Bala, Murugan and close-ups of Grandma are marked by themselves? Small full-body pictures of Grandma still need the marks dragged by hand.
+Checked in the cloud only: all app tests, 5 characters x 22 actions drawn, 20 measured pictures (13 found, none marked wrong).

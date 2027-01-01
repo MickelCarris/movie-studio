@@ -128,20 +128,41 @@ List<PicFace> findFaces(PicPixels full, {int atMost = 4}) {
     return m < 0.3 && math.sqrt(math.max(0, shine2.mean(a, b, c, d) - m * m)) > 0.31 * m;
   }
 
+  /// How alike two patches are (-1..1), the second one seen in a mirror or not.
+  double alike(double ax, double ay, double bx, double by, double hw, double hh, {bool mirror = true, double y0 = -1, double y1 = 1}) {
+    const n = 13, m = 11;
+    var sa = 0.0, sb = 0.0, aa = 0.0, bb = 0.0, ab = 0.0;
+    for (var j = 0; j < m; j++) {
+      final v = (y0 + (y1 - y0) * j / (m - 1)) * hh;
+      for (var i = 0; i < n; i++) {
+        final u = (i / (n - 1) * 2 - 1) * hw;
+        final a = p.light((ax + u).round(), (ay + v).round()), b = p.light((bx + (mirror ? -u : u)).round(), (by + v).round());
+        sa += a;
+        sb += b;
+        aa += a * a;
+        bb += b * b;
+        ab += a * b;
+      }
+    }
+    const c = n * m;
+    final va = aa - sa * sa / c, vb = bb - sb * sb / c;
+    return va < 1e-4 || vb < 1e-4 ? 0 : (ab - sa * sb / c) / math.sqrt(va * vb);
+  }
+
   final eyes = <(double, double, double, double)>[]; // score, x, y, r
-  for (var r = 3.0; r < 40; r *= 1.18) {
+  for (var r = 2.5; r < 40; r *= 1.18) {
     final step = math.max(1, (r / 4).floor());
     for (var y = (r * 2).ceil(); y < p.h - r * 2; y += step) {
       for (var x = (r * 2).ceil(); x < p.w - r * 2; x += step) {
         final d = dark.mean(x - r * 0.62, y - r * 0.62, x + r * 0.62, y + r * 0.62);
-        if (d < 0.5) continue;
+        if (d < 0.38) continue;
         final a = white.mean(x - r * 1.7, y - r * 0.45, x - r * 1.12, y + r * 0.45), b = white.mean(x + r * 1.12, y - r * 0.45, x + r * 1.7, y + r * 0.45);
-        if (math.max(a, b) < 0.4 || math.min(a, b) < 0.08) continue;
+        if (math.max(a, b) < 0.13) continue;
         // skin above and below, a round iris (not a stripe that goes on)
         final s = skin.mean(x - r, y + r * 1.8, x + r, y + r * 3.0) * 0.6 + skin.mean(x - r, y - r * 3.4, x + r, y - r * 2.0) * 0.4;
-        if (s < 0.3) continue;
+        if (s < 0.2) continue;
         // white and dark lie inside skin, a letter lies on a board: right above and below the iris there is no white
-        if (white.mean(x - r * 0.5, y + r * 1.5, x + r * 0.5, y + r * 2.4) > 0.3 || white.mean(x - r * 0.5, y - r * 2.6, x + r * 0.5, y - r * 1.6) > 0.3) continue;
+        if (white.mean(x - r * 0.5, y + r * 1.5, x + r * 0.5, y + r * 2.4) > 0.6 || white.mean(x - r * 0.5, y - r * 2.6, x + r * 0.5, y - r * 1.6) > 0.6) continue;
         final v = d + math.min(a, b) * 1.1 + math.max(a, b) * 0.5 + s * 0.6;
         eyes.add((v, x.toDouble(), y.toDouble(), r));
       }
@@ -150,34 +171,57 @@ List<PicFace> findFaces(PicPixels full, {int atMost = 4}) {
   eyes.sort((a, b) => b.$1.compareTo(a.$1));
   final best = <(double, double, double, double)>[];
   for (final e in eyes) {
-    if (best.length >= 60) break;
-    if (best.every((o) => (o.$2 - e.$2).abs() > math.max(o.$4, e.$4) * 1.6 || (o.$3 - e.$3).abs() > math.max(o.$4, e.$4) * 1.6)) best.add(e);
+    if (best.length >= 420) break;
+    if (best.every((o) => (o.$2 - e.$2).abs() > math.max(o.$4, e.$4) * 0.9 || (o.$3 - e.$3).abs() > math.max(o.$4, e.$4) * 0.9)) best.add(e);
   }
   final pairs = <(double, (double, double, double, double), (double, double, double, double))>[];
   for (final a in best) {
     for (final b in best) {
       final dx = b.$2 - a.$2, dy = (b.$3 - a.$3).abs(), r = (a.$4 + b.$4) / 2;
-      if (dx < p.w * 0.024 || dx < r * 3.4 || dx > r * 10 || dy > dx * 0.4) continue;
+      if (dx < p.w * 0.024 || dx < r * 3.4 || dx > r * 14 || dy > dx * 0.4) continue;
       final ratio = math.max(a.$4, b.$4) / math.min(a.$4, b.$4);
-      if (ratio > 1.7) continue;
+      if (ratio > 2.3) continue;
       final mx = (a.$2 + b.$2) / 2, my = (a.$3 + b.$3) / 2;
       final nose = skin.mean(mx - dx * 0.12, my - dx * 0.05, mx + dx * 0.12, my + dx * 0.4), cheeks = skin.mean(mx - dx * 0.4, my + dx * 0.4, mx + dx * 0.4, my + dx * 0.6);
-      if (nose < 0.5 || cheeks < 0.4) continue;
+      if (nose < 0.3 || cheeks < 0.25) continue;
       // dark wood with letters is no cheek
-      if ([for (final e in [a, b]) rough(e.$2 - dx * 0.12, e.$3 + dx * 0.45, e.$2 + dx * 0.12, e.$3 + dx * 0.65)].every((q) => q)) continue;
-      pairs.add((a.$1 + b.$1 + nose + cheeks * 0.6 - (ratio - 1) * 1.2 - dy / dx * 1.5 - (dx / r - 6).abs() * 0.12 + math.min(1.2, r / 14), a, b));
+      final coarse = [for (final e in [a, b]) rough(e.$2 - dx * 0.12, e.$3 + dx * 0.45, e.$2 + dx * 0.12, e.$3 + dx * 0.65)].every((q) => q) ? 1.0 : 0.0;
+      // two eyes of one face are alike, and so are its two halves: the rim of a
+      // pair of glasses, hair or a lamp beside an eye is not
+      final twin = math.max(alike(a.$2, a.$3, b.$2, b.$3, dx * 0.3, dx * 0.22), alike(a.$2, a.$3, b.$2, b.$3, dx * 0.3, dx * 0.22, mirror: false));
+      if (twin < -0.1) continue;
+      final half = alike(mx - dx * 0.45, my, mx + dx * 0.45, my, dx * 0.45, dx, y0: -0.5, y1: 1.1);
+      double under(double x, double y) => dark.mean(x - dx * 0.16, y - dx * 0.08, x + dx * 0.16, y + dx * 0.08);
+      final brow = math.min(under(a.$2, a.$3 - dx * 0.42), under(b.$2, b.$3 - dx * 0.42)), bag = math.max(under(a.$2, a.$3 + dx * 0.35), under(b.$2, b.$3 + dx * 0.35)), fore = skin.mean(mx - dx * 0.5, my - dx * 0.95, mx + dx * 0.5, my - dx * 0.65);
+      double lid(double x, double y) => white.mean(x - dx * 0.3, y - dx * 0.16, x + dx * 0.3, y + dx * 0.16);
+      final w1 = lid(a.$2, a.$3), w2 = lid(b.$2, b.$3);
+      // how much each sign says was measured on pictures with known faces, with and
+      // without glasses, old and young, seen from the front and a little from the side
+      final wide = dx / r;
+      final v = 1.98 * (a.$1 + b.$1) + 4.22 * math.min(a.$1, b.$1) + 3.00 * nose + 1.42 * cheeks + 0.54 * twin + 4.03 * half + 2.96 * twin * half -
+          1.73 * ratio - 7.03 * dy / dx + 0.25 * wide + 0.04 * math.log(r) + 3.37 * brow - 4.72 * bag + 3.26 * fore +
+          1.25 * math.min(w1, w2) - 7.19 * math.max(w1, w2) - 0.45 * coarse;
+      // when unsure it says so, and the user points at the eyes: that is better than
+      // a mouth that opens on a cheek
+      if (v > 23.5) pairs.add((v, a, b));
     }
   }
   pairs.sort((a, b) => b.$1.compareTo(a.$1));
   final out = <PicFace>[];
   final taken = <(double, double, double)>[];
-  for (final (_, a, b) in pairs) {
+  for (final (v, a, b) in pairs) {
     if (out.length >= atMost) break;
+    if (v < pairs.first.$1 - 9) break; // far less sure than of the best one
     final mx = (a.$2 + b.$2) / 2, my = (a.$3 + b.$3) / 2, d = b.$2 - a.$2;
-    if (taken.any((t) => (t.$1 - mx).abs() < math.max(d, t.$3) * 1.3 && (t.$2 - my).abs() < math.max(d, t.$3) * 1.6)) continue;
-    final f = faceFrom(full, a.$2 * k, a.$3 * k, b.$2 * k, b.$3 * k), big = math.max(f.left.hw, f.right.hw), small = math.min(f.left.hw, f.right.hw);
-    // two eyes of about one size, apart from each other
-    if (f.size < d * k * 0.75 || big > small * 1.9 || f.left.hw + f.right.hw > f.size * 0.95) continue;
+    if (taken.any((t) => (t.$1 - mx).abs() < math.max(d, t.$3) * 1.3 && (t.$2 - my).abs() < math.max(d, t.$3) * 3)) continue; // a collar under a chin is no second face
+    var f = faceFrom(full, a.$2 * k, a.$3 * k, b.$2 * k, b.$3 * k);
+    if (f.size < d * k * 0.75 || f.size > d * k * 1.35 || math.max(f.left.hw, f.right.hw) > math.min(f.left.hw, f.right.hw) * 1.9) {
+      // the white of one eye was hidden (glasses, tears, a shadow): both eyes get
+      // the same size, where the pair was seen
+      PicEye eye((double, double, double, double) e) => PicEye(e.$2 * k, e.$3 * k, d * k * 0.19, d * k * 0.115, e.$2 * k, e.$3 * k, d * k * 0.1);
+      f = PicFace(eye(a), eye(b), f.x0, f.x1, f.lip, f.chin, f.lidLeft, f.lidRight);
+    }
+    if (f.left.hw + f.right.hw > f.size * 0.95) continue;
     taken.add((mx, my, d));
     out.add(f);
   }
