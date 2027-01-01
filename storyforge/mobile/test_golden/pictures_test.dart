@@ -69,6 +69,9 @@ int differ(Uint8List a, Uint8List b, ui.Rect r) {
   return n;
 }
 
+/// As if the user had shown where the face is.
+Future<void> mark(ChosenPicture c, Uint8List png) async => c.faces = await facesIn(await openPicture(png), speaker: 'Malli');
+
 void main() {
   test('sounds are read from English and Tamil lines', () {
     expect(soundsOf('Mama, open!'), isNotEmpty);
@@ -144,6 +147,10 @@ void main() {
     final slots = pictureSlots(plan), slot = slots.firstWhere((s) => s.speaker == 'Malli');
     final png = (await (await paintedFace()).toByteData(format: ui.ImageByteFormat.png))!.buffer.asUint8List();
     final c = await store.put(slot, png);
+    // without the network that is sure of faces, nothing is guessed: the user is asked
+    expect(c.faces, isEmpty);
+    await mark(c, png);
+    await store.save();
     expect(c.faces.single.who, 'Malli');
     expect((await PictureStore.read(tmp)).chosen.keys, [slot.key]); // still there next time
     final ep = withPictures(plan.episode, slots, store.chosen);
@@ -185,7 +192,9 @@ void main() {
       store = await PictureStore.read(tmp);
       plan = planEpisode(parseScript(script), CastBook.builtIn());
       slot = pictureSlots(plan).firstWhere((s) => s.speaker == 'Malli');
-      await store.put(slot, (await (await paintedFace()).toByteData(format: ui.ImageByteFormat.png))!.buffer.asUint8List());
+      final png = (await (await paintedFace()).toByteData(format: ui.ImageByteFormat.png))!.buffer.asUint8List();
+      await mark(await store.put(slot, png), png);
+      await store.save();
     });
     addTearDown(() => tmp.deleteSync(recursive: true));
     await tester.pumpWidget(MaterialApp(home: PicturesPage(plan: plan, store: store)));
