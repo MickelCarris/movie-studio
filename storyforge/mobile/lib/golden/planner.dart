@@ -16,6 +16,7 @@ import 'cast.dart';
 import 'episode.dart';
 import 'audio.dart' show soundNames;
 import 'gestures.dart' show gestureBook;
+import 'drama.dart';
 import 'stage.dart' show stageBook, stageThings;
 import 'stage_acts.dart';
 import 'props.dart' show propBook;
@@ -35,7 +36,8 @@ class ScriptItem {
 class ScriptScene {
   final String heading;
   final List<ScriptItem> items = [];
-  ScriptScene(this.heading);
+  final bool dark; // told with hard light and shadow (see drama.dart)
+  ScriptScene(this.heading, [this.dark = false]);
 }
 
 class ParsedScript {
@@ -50,12 +52,17 @@ ParsedScript parseScript(String text, {String title = 'New episode'}) {
   final scenes = <ScriptScene>[];
   final problems = <String>[];
   final characters = <String, String>{};
-  var inCharacters = false;
+  var inCharacters = false, dark = false;
   for (var raw in text.split('\n')) {
     final line = raw.trim().replaceAll(RegExp(r'^\*+|\*+$'), '').trim();
     if (line.isEmpty) continue;
     if (RegExp(r'^(TITLE|Title)\s*[:\-]').hasMatch(line)) {
       title = line.replaceFirst(RegExp(r'^(TITLE|Title)\s*[:\-]\s*'), '').trim();
+      continue;
+    }
+    final style = RegExp(r'^STYLE\s*[:\-]\s*(.+)$', caseSensitive: false).firstMatch(line);
+    if (style != null) {
+      dark = RegExp(r'dark|suspense|thriller|death note', caseSensitive: false).hasMatch(style.group(1)!);
       continue;
     }
     if (RegExp(r'^CHARACTERS', caseSensitive: false).hasMatch(line)) {
@@ -65,7 +72,9 @@ ParsedScript parseScript(String text, {String title = 'New episode'}) {
     final sm = RegExp(r'^(SCENE|Scene)\s*\d*\s*[-:.–—]?\s*(.*)$').firstMatch(line);
     if (sm != null) {
       inCharacters = false;
-      scenes.add(ScriptScene(sm.group(2)!.trim()));
+      // "Dark style" is how it is told, not where it is: a day stays a day
+      final own = darkStyle(sm.group(2)!);
+      scenes.add(ScriptScene(sm.group(2)!.replaceAll(RegExp(r'[,.;]?\s*\b(dark|suspense|thriller|death note) style\b\.?', caseSensitive: false), '').trim(), dark || own));
       continue;
     }
     if (inCharacters) {
@@ -242,7 +251,8 @@ PlanResult planEpisode(ParsedScript script, CastBook cast, {Set<String> props = 
     // Conversations: the first person to speak in a scene looks right, the next
     // one left, and so on, so they face each other across the cuts.
     final side = <String, double>{};
-    var talk = 0;
+    var talk = 0, beats = 0;
+    String? lastLook; // the last strong look in a dark scene
     final talkers = {
       for (final it in sc.items)
         if (cast.byName(it.speaker)?.kind == 'person') cast.byName(it.speaker)!.name
@@ -324,6 +334,13 @@ PlanResult planEpisode(ParsedScript script, CastBook cast, {Set<String> props = 
       } else if (outside.contains(cast.byName(it.speaker)?.name)) {
         place = night ? 'tree_door_night' : 'tree_door';
       }
+      // "[Close-up of Malli's eyes]"
+      if (it.speaker == null && dramaIn(it.text) == 'eyes' && peopleIn(it.text).length == 1) {
+        final who = peopleIn(it.text).first;
+        shots.add(Shot(id(), 'cu', dur: 1.6, ex: {'bg': cuBackground(place), 'who': who, 'expr': faceIn(it.text) ?? _exprFor(it.text, cast.byName(who)!), 'drama': 'eyes'}));
+        lastLook = 'eyes';
+        continue;
+      }
       if (it.speaker == null) {
         // every action in the line gets its moment, in the order it is written
         final cam = cameraIn(it.text);
@@ -401,6 +418,7 @@ PlanResult planEpisode(ParsedScript script, CastBook cast, {Set<String> props = 
       }
       final face = faceIn(it.how) ?? _exprFor(it.text, ch), camera = cameraIn(it.how);
       final note = <String, Object>{if (camera != null) 'cam': camera, if (it.how.isNotEmpty) 'how': it.how};
+      final asked = dramaIn(it.how);
       // people talk to each other, not to us: who is listening?
       final heard = _hearer(sc, it, ch, cast, present);
       // through the bark nobody sees the other
@@ -409,7 +427,7 @@ PlanResult planEpisode(ParsedScript script, CastBook cast, {Set<String> props = 
         final turnOf = ch.kind == 'person' ? side.putIfAbsent(ch.name, () => side[hearer.name] == null ? (side.length.isEven ? 1.0 : -1.0) : -side[hearer.name]!) : -(side[hearer.name] ?? -1.0);
         // both in the picture first, then closer over a shoulder, and back
         final both = talk++ % 3 == 0 || ch.kind == 'crow' && talk.isEven;
-        if (both && (place != 'shop' || (ch.look.creature?.size ?? 1) > 0.7)) {
+        if (both && asked == null && (place != 'shop' || (ch.look.creature?.size ?? 1) > 0.7)) {
           shots.add(Shot(id(), 'talk', speaker: ch.name, line: it.text, ex: {
             'place': place, 'who': turnOf > 0 ? [ch.name, hearer.name] : [hearer.name, ch.name], 'expr': face,
             if (it.text.contains('!')) 'hears': 'surprised', ...note,
@@ -433,12 +451,34 @@ PlanResult planEpisode(ParsedScript script, CastBook cast, {Set<String> props = 
       if (ch.kind == 'crow' && (place == 'square' || place == 'square_eve' || place == 'lane' || place == 'village_night')) {
         ex['wall'] = 1;
       }
+      if (asked != null || sc.dark) {
+        final look = asked ?? dramaFor(it.text, it.how, last: identical(it, sc.items.lastWhere((x) => x.speaker != null, orElse: () => it)), before: lastLook, n: shots.length);
+        ex['drama'] = lastLook = look;
+        ex['light'] = ((ex['turn'] as num?) ?? -1) >= 0 ? 1.0 : -1.0; // from the side the face looks to
+        if (look == 'mind' && faceIn(it.how) == null) ex['expr'] = 'blank';
+        ex.remove('cam'); // the look has its own slow push
+      }
       shots.add(Shot(id(), 'cu', speaker: ch.name, line: it.text, ex: ex));
+      // what was just said lands on the other face, without a word
+      final next = sc.items.indexWhere((x) => identical(x, it)) + 1;
+      final eyesNext = next > 0 && next < sc.items.length && dramaIn(sc.items[next].speaker == null ? sc.items[next].text : sc.items[next].how) != null;
+      if (sc.dark && beats < 2 && !eyesNext && asked != 'mind' && hearer != null && hearer.kind == 'person' && lastLook != 'eyes' && dramaFor(it.text, '', last: true, before: null, n: 0) == 'red') {
+        beats++;
+        shots.add(Shot(id(), 'cu', dur: 1.3, ex: {'bg': cuBackground(place), 'who': hearer.name, 'expr': 'surprised', 'drama': 'eyes'}));
+        lastLook = 'eyes';
+      }
     }
     if (flashback) {
       for (var i = first; i < shots.length; i++) {
         final o = shots[i];
         shots[i] = Shot(o.id, o.kind, dur: o.dur, speaker: o.speaker, line: o.line, ex: {...o.ex, 'old': 1});
+      }
+    }
+    if (sc.dark) {
+      // the rest of the scene stays in the same dark room
+      for (var i = first; i < shots.length; i++) {
+        final o = shots[i];
+        if (o.ex['drama'] == null) shots[i] = Shot(o.id, o.kind, dur: o.dur, speaker: o.speaker, line: o.line, ex: {...o.ex, 'drama': 'gloom'});
       }
     }
     if (shots.length == first) continue;
@@ -476,7 +516,22 @@ PlanResult planEpisode(ParsedScript script, CastBook cast, {Set<String> props = 
     }
     // Music under the scene follows its mood: eerie (the channel's sound),
     // funny, sad, happy or magical.
-    final mood = sceneMood(sc.heading, [for (final it in sc.items) it.text], night);
+    final mood = sc.dark ? 'eerie' : sceneMood(sc.heading, [for (final it in sc.items) it.text], night);
+    if (sc.dark) {
+      // silence is half of it: a heartbeat under a thought, one low blow for the eyes and the truth
+      for (var i = first; i < shots.length; i++) {
+        final s = shots[i];
+        switch (s.ex['drama']) {
+          case 'eyes':
+            sound.add({'type': 'hit', 'shot': s.id, 'dt': 0.04, 'g': 0.45});
+          case 'red':
+            sound.add({'type': 'riser', 'shot': s.id, 'dt': 0.1, 'd': 1.6, 'g': 0.5});
+            sound.add({'type': 'hit', 'shot': s.id, 'dt': 0.1, 'g': 0.8});
+          case 'mind':
+            sound.add({'type': 'cue', 'shot': s.id, 'to': s.id, 'layers': [{'fx': 'pulse', 'g': 0.55, 'args': <String, num>{'bpm': 62}}]});
+        }
+      }
+    }
     final layers = mood != 'eerie'
         ? <Map<String, Object>>[
             if (mood == 'funny') {'fx': 'pluck', 'g': 0.45, 'args': <String, num>{'bpm': 104}},

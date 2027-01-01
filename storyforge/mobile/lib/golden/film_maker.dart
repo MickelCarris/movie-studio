@@ -12,6 +12,7 @@ import 'audio.dart';
 import 'bgs.dart';
 import 'cast.dart';
 import 'encoder.dart';
+import 'drama.dart';
 import 'episode.dart';
 import 'scenes.dart';
 
@@ -88,7 +89,17 @@ ui.Picture _scenePicture(Timeline tl, double t, PlaceImages pl, CastBook? cast) 
     // Flashback: faded old-photo colours.
     cv.saveLayer(const ui.Rect.fromLTWH(0, 0, 1280, 720), ui.Paint()..colorFilter = const ui.ColorFilter.matrix(_sepia));
   }
-  paintScene(cv, s, lt, pl, cast);
+  final look = s.ex['drama'] as String?;
+  if (look == null) {
+    paintScene(cv, s, lt, pl, cast);
+  } else {
+    // drawn first as usual; then lit again, now that we know where the faces are
+    final inner = ui.PictureRecorder();
+    final quiet = look == 'mind' && s.env != null ? Planned(s.shot, s.t0, s.d, s.lead, List<double>.filled(s.env!.length, 0)) : s;
+    paintScene(ui.Canvas(inner, const ui.Rect.fromLTWH(0, 0, 1280, 720)), quiet, lt, pl, cast);
+    final pic = inner.endRecording();
+    paintDrama(cv, pic, look, lt, s.d, [...focusMarks], side: (s.ex['light'] as num?)?.toDouble() ?? -1);
+  }
   if (old) {
     cv.restore();
     cv.drawRect(
