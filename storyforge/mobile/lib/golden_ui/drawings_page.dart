@@ -156,7 +156,8 @@ class _DrawingsPageState extends State<DrawingsPage> {
   }
 
   Future<void> _draw() async {
-    final thing = _what.text.trim();
+    // "draw squirrel" is kept as "squirrel", the word a script uses
+    final thing = _what.text.trim().replaceFirst(RegExp(r'^(please\s+)?draw\s+(an?\s+|the\s+)?(?=\S)', caseSensitive: false), '');
     if (thing.isEmpty) return;
     if (_mode == 0 && asksForPerson(thing)) {
       final go = await showDialog<String>(

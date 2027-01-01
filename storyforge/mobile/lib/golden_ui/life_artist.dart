@@ -182,8 +182,15 @@ Future<PropDef> drawFromLife(String thing,
         why = 'Gemini took too long';
         light = true;
         continue;
-      } on Exception {
-        throw PropError('No internet. Connect and try again.');
+      } on Exception catch (e) {
+        // A line that breaks once (weak signal, the phone asleep, a change of
+        // network) is not "no internet": try again, and say what it was.
+        final e0 = '$e'.toLowerCase();
+        why = e0.contains('failed host lookup') || e0.contains('unreachable')
+            ? "The phone could not reach Gemini's server"
+            : 'The connection to Gemini broke off';
+        if (i < 3) await wait(Duration(seconds: 3 * (i + 1)));
+        continue;
       }
       if (r.statusCode == 500 || r.statusCode == 503) {
         why = 'Gemini is busy';

@@ -97,4 +97,19 @@ void main() {
     expect('$k', contains('(prop_move, auto), (prop_move, snake), (establish, [light-post]), (establish, {Bala: mango})'));
     propBook.clear();
   });
+
+  test('a broken connection is tried again, and a lasting one is named truthfully', () async {
+    var n = 0;
+    Future<http.Response> broken(http.Request r) async {
+      if (r.url.host.contains('generativelanguage')) {
+        n++;
+        throw http.ClientException('Connection reset by peer');
+      }
+      return http.Response('', 404);
+    }
+
+    await expectLater(drawFromLife('squirrel', client: MockClient(broken), key: 'k', model: 'm', wait: (_) async {}),
+        throwsA(predicate((e) => '$e'.contains('broke off') && !'$e'.contains('No internet'))));
+    expect(n, 4);
+  });
 }
