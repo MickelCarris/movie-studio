@@ -3,14 +3,19 @@
 // (it serves all their lines there), and one for each thing that happens.
 // For every picture there is a ready text for Gemini. Shots without a picture
 // are drawn by the app as before.
+import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'cast.dart';
+import 'picture_act.dart';
+import 'picture_deep.dart';
 import 'picture_face.dart';
 import 'picture_shot.dart';
+import 'picture_split.dart';
 import 'planner.dart';
 import 'episode.dart' show Episode, lipsOf;
 import 'scenes.dart' show Planned, Shot, blinkAt, indoors;
@@ -174,13 +179,17 @@ class ChosenPicture {
 /// [ep] with its shots told which picture they are; the camera stands
 /// somewhere else each time the same picture comes back.
 Episode withPictures(Episode ep, List<PictureSlot> slots, Map<String, ChosenPicture> chosen) {
-  final pic = <String, Map<String, Object>>{};
+  final pic = <String, Map<String, Object>>{}, sides = <String, Map<String, int>>{};
   for (final slot in slots) {
     final c = chosen[slot.key];
     if (c == null) continue;
     for (var n = 0; n < slot.shots.length; n++) {
       final move = slot.speaker != null ? const ['in', 'close', 'left', 'close', 'out', 'right'][n % 6] : const ['in', 'right', 'close', 'left'][n % 4];
-      pic[slot.shots[n]] = {...c.toJson(), 'move': move};
+      // in one scene the first looks to the right, the next one to the left: so
+      // they look at each other and not both past the camera
+      final scene = slot.key.split('|').skip(slot.speaker == null ? 1 : 2).join('|'), here = sides[scene] ??= {};
+      final side = slot.speaker == null ? 1 : (here[slot.speaker!] ??= here.length.isEven ? 1 : -1);
+      pic[slot.shots[n]] = {...c.toJson(), 'move': move, 'side': side, 'people': slot.speaker != null ? 1 : slot.people};
     }
   }
   return Episode(ep.title, [
@@ -189,25 +198,82 @@ Episode withPictures(Episode ep, List<PictureSlot> slots, Map<String, ChosenPict
   ], ep.sound, cast: ep.cast);
 }
 
+/// A number that stays the same for a shot, in every film and on every phone.
+int pictureSeed(String id) {
+  var v = 7;
+  for (final c in id.codeUnits) {
+    v = (v * 31 + c) % 9973;
+  }
+  return v % 97;
+}
+
+final _acting = Expando<(ShotPicture, int, List<Actor>)>();
+
+/// Who acts in a shot and how, worked out once for the whole shot.
+List<Actor> actorsOf(Planned s, ShotPicture p, PicFace? speaker, CastBook? cast) {
+  final had = _acting[s];
+  if (had != null && identical(had.$1, p) && had.$2 == p.faces.length) return had.$3;
+  final who = s.shot.speaker, pic = s.ex['pic'] is Map ? s.ex['pic'] as Map : const {}, side = (pic['side'] as num? ?? 1).toDouble(), expr = '${s.ex['expr'] ?? ''}';
+  ActStyle style(String? name) {
+    final c = cast?.byName(name);
+    return ActStyle.of(name, body: c == null ? '' : '${c.look.body}', kind: c?.kind ?? '');
+  }
+
+  final seed = pictureSeed(s.id), lips = s.env == null ? null : lipsOf(s.env!), out = <Actor>[];
+  if (p.faces.isEmpty) {
+    if (p.deep?.cut != null && who != null && cast?.byName(who)?.kind != 'voice') {
+      out.add(Actor(null, Act.make(s.d, seed, expr: expr, lips: lips, lead: s.lead, line: s.shot.line ?? '', side: side, style: style(who)), style(who)));
+    }
+  } else {
+    final mid = p.faces.fold(0.0, (a, f) => a + f.midX) / p.faces.length;
+    for (var i = 0; i < p.faces.length; i++) {
+      final f = p.faces[i], talks = identical(f, speaker), st = style(f.who.isEmpty ? (talks ? who : null) : f.who);
+      // two in one picture turn to each other
+      final to = p.faces.length > 1 ? (f.midX < mid ? 1.0 : -1.0) : side;
+      out.add(Actor(f, Act.make(s.d, seed + i * 13, expr: talks || speaker == null ? expr : '', lips: talks ? lips : null, lead: s.lead, line: talks ? s.shot.line ?? '' : '', side: to, style: st), st));
+    }
+  }
+  _acting[s] = (p, p.faces.length, out);
+  return out;
+}
+
 /// Films the picture of shot [s] at [t] seconds.
 void paintPictureShot(ui.Canvas cv, Planned s, double t, ShotPicture p, CastBook? cast) {
   final who = s.shot.speaker, voice = who == null || const {'voice', 'crow'}.contains(cast?.byName(who)?.kind);
   final speaker = voice ? null : p.faceOf(who);
   final lips = speaker == null || s.env == null ? null : lipsOf(s.env!);
-  final seed = s.id.hashCode % 97;
+  final seed = pictureSeed(s.id);
   final shake = const {'shake', 'crash'}.contains(s.ex['cam']) ? 7.0 * math.max(0.12, 1 - t / 1.4) : 0.0;
+  final pic = s.ex['pic'] is Map ? s.ex['pic'] as Map : const {}, place = '${s.ex['place'] ?? s.ex['bg'] ?? ''}', outside = !indoors.contains(place), now = s.t0 + t;
+  final night = s.ex['dread'] != null || place.contains('night') || const {'square_eve', 'tree_world'}.contains(place);
+  final expr = '${s.ex['expr'] ?? ''}';
+  final alive = [
+    for (var i = 0; i < p.faces.length; i++)
+      liveFace(t, s.d, seed + i * 7, lips: identical(p.faces[i], speaker) ? lips : null, lead: s.lead, expr: speaker == null ? '' : expr, blink: blinkAt(t, seed + i * 5)),
+  ];
+  if (p.deep != null) {
+    paintDeep(cv, p, t, s.d, alive, actorsOf(s, p, speaker, cast),
+        speaker: speaker,
+        move: '${pic['move'] ?? ''}',
+        shake: shake,
+        seed: seed.toDouble(),
+        night: night,
+        air: const {'tree_world', 'square', 'square_eve', 'forest', 'forest_night', 'tree_door', 'tree_door_night'}.contains(place)
+            ? Air.leaves
+            : night && outside
+                ? Air.seeds
+                : Air.dust);
+    if (s.ex['weather'] == 'fog' || outside && s.ex['dread'] != null) paintFog(cv, now, s.ex['weather'] == 'fog' ? 0.7 : 0.25);
+    if (s.ex['weather'] == 'rain' && outside) paintRain(cv, now, 0.7);
+    return;
+  }
   paintPicture(
-      cv, p, t, s.d,
-      [
-        for (var i = 0; i < p.faces.length; i++)
-          liveFace(t, s.d, seed + i * 7, lips: identical(p.faces[i], speaker) ? lips : null, lead: s.lead, blink: blinkAt(t, seed + i * 5)),
-      ],
+      cv, p, t, s.d, alive,
       speaker: speaker,
       flicker: p.faces.isEmpty && s.ex['dread'] != null,
-      move: s.ex['pic'] is Map ? '${(s.ex['pic'] as Map)['move'] ?? ''}' : '',
+      move: '${pic['move'] ?? ''}',
       shake: shake,
       seed: seed.toDouble());
-  final place = '${s.ex['place'] ?? s.ex['bg'] ?? ''}', outside = !indoors.contains(place), now = s.t0 + t;
   if (p.faces.isEmpty) _air(cv, now, const {'forest_night', 'village_night', 'square_eve', 'tree_door_night', 'tree_world', 'malli_night'}.contains(place));
   // mist drifts slowly through a night of fear, thicker when the script says so
   if (s.ex['weather'] == 'fog' || outside && s.ex['dread'] != null) paintFog(cv, now, s.ex['weather'] == 'fog' ? 0.8 : 0.4);
@@ -260,11 +326,72 @@ Future<List<PicFace>> facesIn(ui.Image im, {String? speaker, int people = 4}) as
   return [fs.reduce((a, b) => a.size >= b.size ? a : b)..who = speaker];
 }
 
+/// The files beside picture [file] that hold its layers.
+List<String> deepFiles(String file) => ['$file.deep.json', '$file.back.png', '$file.cut.png'];
+
+Future<ui.Image> _decode(Uint8List b) async {
+  final c = await ui.instantiateImageCodec(b), f = await c.getNextFrame();
+  c.dispose();
+  return f.image;
+}
+
+/// The layers of picture [file], or null when it was not taken apart.
+Future<DeepPicture?> openDeep(String file) async {
+  final [info, back, cut] = [for (final f in deepFiles(file)) File(f)];
+  if (!await info.exists() || !await back.exists()) return null;
+  try {
+    final j = jsonDecode(await info.readAsString()) as Map, d = base64Decode('${j['depth']}'), m = base64Decode('${j['mask']}');
+    if (d.length != deepNx * deepNy || m.length != maskNx * maskNy) return null;
+    return DeepPicture(j['cut'] == true ? await _decode(await cut.readAsBytes()) : null, await _decode(await back.readAsBytes()), Float32List.fromList([for (final v in d) v / 236]), m);
+  } catch (_) {
+    return null;
+  }
+}
+
+/// Keeps the layers of [s] beside picture [file].
+Future<void> saveDeep(String file, SplitPicture s) async {
+  Future<ui.Image> image(Uint8List px, int w, int h) {
+    final done = Completer<ui.Image>();
+    ui.decodeImageFromPixels(px, w, h, ui.PixelFormat.rgba8888, done.complete);
+    return done.future;
+  }
+
+  Future<void> png(ui.Image im, String to) async {
+    final b = await im.toByteData(format: ui.ImageByteFormat.png);
+    im.dispose();
+    await File(to).writeAsBytes(b!.buffer.asUint8List(), flush: true);
+  }
+
+  final [info, back, cut] = deepFiles(file);
+  if (s.cut != null) await png(await image(s.cut!, s.w, s.h), cut);
+  final raw = await image(s.back, s.w, s.h);
+  if (s.cut == null) {
+    await png(raw, back);
+  } else {
+    final far = Uint8List(deepNx * deepNy * 4);
+    for (var i = 0; i < s.depth.length; i++) {
+      far[i * 4 + 3] = ((1 - s.depth[i]).clamp(0.0, 1.0) * 255).round();
+    }
+    final f = await image(far, deepNx, deepNy), pic = softPlace(raw, f), soft = await pic.toImage(s.w, s.h);
+    await png(soft, back);
+    pic.dispose();
+    f.dispose();
+    raw.dispose();
+  }
+  await File(info).writeAsString(
+      jsonEncode({'cut': s.cut != null, 'depth': base64Encode([for (final v in s.depth) (v * 236).round().clamp(0, 255)]), 'mask': base64Encode(s.mask)}),
+      flush: true);
+}
+
 /// Keeps the few pictures needed right now open: a whole film of them does not
 /// fit into the memory of a phone.
 class PictureReel {
   final _open = <String, ShotPicture>{};
   final _broken = <String>{};
+
+  /// Takes a picture apart that was chosen before the app could do that. Set by
+  /// the app; false = it stays flat.
+  static Future<bool> Function(String file, {required bool people, required List<PicFace> faces})? split;
 
   Future<void> ready(Shot s) async {
     final p = s.ex['pic'];
@@ -278,7 +405,9 @@ class PictureReel {
     try {
       final c = ChosenPicture.fromJson(p);
       final im = await openPicture(await File(c.file).readAsBytes());
-      _open[key] = ShotPicture(im, c.faces);
+      var deep = await openDeep(c.file);
+      if (deep == null && split != null && await split!(c.file, people: (p['people'] as num? ?? 1) > 0, faces: c.faces)) deep = await openDeep(c.file);
+      _open[key] = ShotPicture(im, c.faces, deep: deep);
     } catch (_) {
       _broken.add(key); // the picture is gone: the shot is drawn
     }

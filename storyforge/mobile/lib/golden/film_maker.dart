@@ -126,7 +126,7 @@ Future<Uint8List> _bytes(ui.Picture pic, int w, int h) async {
 /// Draws frame [t] (seconds into the film) as RGBA bytes: 1280×720, or
 /// 1080×1920 for a vertical Short when [short] is given.
 Future<Uint8List> renderFrame(Timeline tl, double t, PlaceImages pl,
-    {bool subtitles = true, CastBook? cast, ShortFrame? short}) async {
+    {bool subtitles = true, CastBook? cast, ShortFrame? short, bool fullHd = false}) async {
   focusMarks.clear();
   await pl.reel.ready((t < tl.total ? tl.at(t) : tl.shots.last).shot);
   final scene = _scenePicture(tl, t, pl, cast);
@@ -138,11 +138,13 @@ Future<Uint8List> renderFrame(Timeline tl, double t, PlaceImages pl,
     return _bytes(pic, 1080, 1920);
   }
   final rec = ui.PictureRecorder();
-  final cv = ui.Canvas(rec, const ui.Rect.fromLTWH(0, 0, 1280, 720));
+  final cv = ui.Canvas(rec);
+  if (fullHd) cv.scale(1.5);
+  cv.clipRect(const ui.Rect.fromLTWH(0, 0, 1280, 720));
   cv.drawPicture(scene);
   scene.dispose();
   if (sub != null) drawSubtitle(cv, sub);
-  return _bytes(rec.endRecording(), 1280, 720);
+  return fullHd ? _bytes(rec.endRecording(), 1920, 1080) : _bytes(rec.endRecording(), 1280, 720);
 }
 
 /// Shot kinds that show two things far apart: a Short shows the whole
@@ -322,9 +324,13 @@ class FilmMaker {
 
     final videoPath = '${work.path}/video_only.mp4';
     final total = (tl.total * fps).round();
+    // pictures are rich in detail: their films are made in Full HD
+    final fullHd = !vertical && ep.shots.any((s) => s.ex['pic'] is Map);
     final writer = vertical
         ? VideoWriter(ff, videoPath, w: 1080, h: 1920, threads: threads)
-        : VideoWriter(ff, videoPath, threads: threads);
+        : fullHd
+            ? VideoWriter(ff, videoPath, w: 1920, h: 1080, threads: threads)
+            : VideoWriter(ff, videoPath, threads: threads);
     final short = vertical ? ShortFrame(ep.title) : null;
     _writer = writer;
     await writer.start();
@@ -344,7 +350,7 @@ class FilmMaker {
           }
           say('Drawing the film', 0.08 + 0.84 * done, 'Frame $fi of $total${eta == null ? '' : ' · $eta'}');
         }
-        final bytes = await renderFrame(tl, fi / fps, pl, subtitles: subtitles, cast: ep.cast, short: short);
+        final bytes = await renderFrame(tl, fi / fps, pl, subtitles: subtitles, cast: ep.cast, short: short, fullHd: fullHd);
         if (pending != null) await pending;
         pending = writer.add(bytes);
       }

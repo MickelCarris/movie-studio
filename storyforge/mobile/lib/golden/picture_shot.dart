@@ -8,6 +8,7 @@ import 'dart:ui' as ui;
 
 import 'art.dart' show focusMarks;
 import 'lips.dart';
+import 'picture_act.dart';
 import 'picture_face.dart';
 
 /// The picture of one shot, ready to be filmed.
@@ -17,7 +18,12 @@ class ShotPicture {
   _Net? _net;
   PicFace? _netFor;
   ui.ImageShader? _paper;
-  ShotPicture(this.image, this.faces);
+  /// The picture taken apart into people and place, when the app could do that.
+  final DeepPicture? deep;
+  ShotPicture(this.image, this.faces, {this.deep});
+
+  /// What the net of the faces is cut from.
+  ui.Image get people => deep?.cut ?? image;
   double get w => image.width.toDouble();
   double get h => image.height.toDouble();
 
@@ -33,13 +39,39 @@ class ShotPicture {
     return free.reduce((a, b) => a.size >= b.size ? a : b);
   }
 
-  void dispose() => image.dispose();
+  void dispose() {
+    image.dispose();
+    deep?.dispose();
+  }
+}
+
+/// The layers of a picture with depth.
+class DeepPicture {
+  final ui.Image? cut; // the people alone; null = nobody stands out
+  final ui.Image back; // the place, also where they hid it
+  final Float32List depth; // see [deepNx]
+  final Uint8List mask; // see [maskNx]
+  ui.ImageShader? _paper;
+  final _bodies = <PicFace?, PicBody>{};
+  DeepPicture(this.cut, this.back, this.depth, this.mask);
+
+  ui.ImageShader get paper => _paper ??= ui.ImageShader(back, ui.TileMode.mirror, ui.TileMode.mirror, Float64List.fromList([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]), filterQuality: ui.FilterQuality.medium);
+
+  PicBody bodyOf(PicFace? f) => _bodies[f] ??= PicBody.measure(mask, back.width, back.height, f);
+
+  void dispose() {
+    cut?.dispose();
+    back.dispose();
+  }
 }
 
 /// What a face does in one moment.
 class FaceNow {
   MouthNow mouth;
   double blink, brow, smile, lookX, lookY, yaw, nod, lean;
+
+  /// Where the whole body takes a point of the picture afterwards.
+  (double, double) Function(double, double)? then;
   FaceNow({this.mouth = mouthRest, this.blink = 0, this.brow = 0, this.smile = 0, this.lookX = 0, this.lookY = 0, this.yaw = 0, this.nod = 0, this.lean = 0});
 }
 
@@ -111,12 +143,13 @@ class _Net {
 }
 
 _Net _weave(ShotPicture p, PicFace? speaker) {
+  final wide = p.deep == null ? 22 : 56; // a body that moves needs a finer net
   List<double> lines(double end, List<(double, double, double)> fine) {
     // coarse everywhere, fine across the faces
     final out = <double>[0];
     while (out.last < end) {
       final at = out.last;
-      var step = end / 22;
+      var step = end / wide;
       for (final (a, b, s) in fine) {
         if (at >= a && at < b) {
           step = math.min(step, s);
@@ -201,6 +234,11 @@ class _Mouth {
 
 /// Turns, nods and leans the whole head around the neck.
 (double, double) _head(PicFace f, FaceNow n, double x, double y) {
+  final (a, b) = _turn(f, n, x, y);
+  return n.then == null ? (a, b) : n.then!(a, b);
+}
+
+(double, double) _turn(PicFace f, FaceNow n, double x, double y) {
   final s = f.size, dx = (x - f.midX) / s, dy = (y - (f.eyeY - 0.1 * s)) / s;
   final far = math.sqrt(dx * dx / 1.9 + dy * dy / 2.45);
   if (far > 1.45) return (x, y);
@@ -229,14 +267,53 @@ class _Mouth {
   return (x, yy);
 }
 
-/// Films [p] on a 1280x720 canvas at [t] of [d] seconds. [move] is how the
-/// camera goes: in, close, out, left, right, still; '' = chosen by itself.
-void paintPicture(ui.Canvas cv, ShotPicture p, double t, double d, List<FaceNow> faces, {PicFace? speaker, double shake = 0, double seed = 1, String move = '', bool flicker = false}) {
+/// Draws the picture (or the people cut out of it) on the net: lips, lids,
+/// heads, and with [body] everything else that moves.
+void paintPeople(ui.Canvas cv, ShotPicture p, List<FaceNow> faces, {PicFace? speaker, (double, double) Function(double, double)? body}) {
   if (p._net == null || !identical(p._netFor, speaker)) {
     p._net = _weave(p, speaker);
     p._netFor = speaker;
   }
   final net = p._net!;
+  // ---- the net, pulled
+  final n = net.rest.length ~/ 2, at = Float32List(n * 2);
+  final mouths = [for (var i = 0; i < p.faces.length; i++) identical(p.faces[i], speaker) ? _Mouth(p.faces[i], faces[i]) : null];
+  for (var i = 0; i < n; i++) {
+    var x = net.rest[i * 2].toDouble(), y = net.rest[i * 2 + 1].toDouble();
+    for (var q = 0; q < p.faces.length; q++) {
+      final f = p.faces[q];
+      if ((x - f.midX).abs() > 2.2 * f.size || (y - f.eyeY).abs() > 2.6 * f.size) continue;
+      final mo = mouths[q];
+      (x, y) = _brows(f, faces[q], x, y);
+      if (mo != null) (x, y) = mo.move(x, y, net.side[i]);
+      (x, y) = _turn(f, faces[q], x, y);
+    }
+    if (body != null) (x, y) = body(x, y);
+    at[i * 2] = x;
+    at[i * 2 + 1] = y;
+  }
+  final skin = ui.Vertices.raw(ui.VertexMode.triangles, at, textureCoordinates: net.rest, indices: net.tri);
+  p._paper ??= ui.ImageShader(p.people, ui.TileMode.clamp, ui.TileMode.clamp, Float64List.fromList([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]), filterQuality: ui.FilterQuality.medium);
+  if (speaker case final f?) {
+    // where the net parts at the corners of the mouth, skin shows and no hole
+    final r = ui.Rect.fromLTRB(f.x0 - 0.2 * f.size, f.mouthY - 0.3 * f.size, f.x1 + 0.2 * f.size, f.mouthY + 0.3 * f.size);
+    final (ax, ay) = _head(f, faces[p.faces.indexOf(f)], f.mouthX, f.mouthY);
+    cv.drawImageRect(p.people, r, r.shift(ui.Offset(ax - f.mouthX, ay - f.mouthY)), ui.Paint());
+  }
+  cv.drawVertices(skin, ui.BlendMode.srcOver, ui.Paint()
+    ..shader = p._paper
+    ..filterQuality = ui.FilterQuality.medium);
+  skin.dispose();
+  for (var q = 0; q < p.faces.length; q++) {
+    final f = p.faces[q];
+    if (mouths[q] case final mo?) _inside(cv, mo, (x, y) => _head(f, faces[q], x, y));
+    if (faces[q].blink > 0.02) _lids(cv, p, f, faces[q]);
+  }
+}
+
+/// Films [p] on a 1280x720 canvas at [t] of [d] seconds. [move] is how the
+/// camera goes: in, close, out, left, right, still; '' = chosen by itself.
+void paintPicture(ui.Canvas cv, ShotPicture p, double t, double d, List<FaceNow> faces, {PicFace? speaker, double shake = 0, double seed = 1, String move = '', bool flicker = false}) {
   // ---- the camera
   final u = (t / math.max(0.1, d)).clamp(0.0, 1.0), e = u * u * (3 - 2 * u) * 0.5 + u * 0.5;
   final fit = math.max(1280 / p.w, 720 / p.h);
@@ -274,39 +351,7 @@ void paintPicture(ui.Canvas cv, ShotPicture p, double t, double d, List<FaceNow>
   cv.translate(640 + sx, 360 + sy);
   cv.scale(z);
   cv.translate(-fx, -fy);
-  // ---- the net, pulled
-  final n = net.rest.length ~/ 2, at = Float32List(n * 2);
-  final mouths = [for (var i = 0; i < p.faces.length; i++) identical(p.faces[i], speaker) ? _Mouth(p.faces[i], faces[i]) : null];
-  for (var i = 0; i < n; i++) {
-    var x = net.rest[i * 2].toDouble(), y = net.rest[i * 2 + 1].toDouble();
-    for (var q = 0; q < p.faces.length; q++) {
-      final f = p.faces[q];
-      if ((x - f.midX).abs() > 2.2 * f.size || (y - f.eyeY).abs() > 2.6 * f.size) continue;
-      final mo = mouths[q];
-      (x, y) = _brows(f, faces[q], x, y);
-      if (mo != null) (x, y) = mo.move(x, y, net.side[i]);
-      (x, y) = _head(f, faces[q], x, y);
-    }
-    at[i * 2] = x;
-    at[i * 2 + 1] = y;
-  }
-  final skin = ui.Vertices.raw(ui.VertexMode.triangles, at, textureCoordinates: net.rest, indices: net.tri);
-  p._paper ??= ui.ImageShader(p.image, ui.TileMode.clamp, ui.TileMode.clamp, Float64List.fromList([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]), filterQuality: ui.FilterQuality.medium);
-  if (speaker case final f?) {
-    // where the net parts at the corners of the mouth, skin shows and no hole
-    final r = ui.Rect.fromLTRB(f.x0 - 0.2 * f.size, f.mouthY - 0.3 * f.size, f.x1 + 0.2 * f.size, f.mouthY + 0.3 * f.size);
-    final (ax, ay) = _head(f, faces[p.faces.indexOf(f)], f.mouthX, f.mouthY);
-    cv.drawImageRect(p.image, r, r.shift(ui.Offset(ax - f.mouthX, ay - f.mouthY)), ui.Paint());
-  }
-  cv.drawVertices(skin, ui.BlendMode.srcOver, ui.Paint()
-    ..shader = p._paper
-    ..filterQuality = ui.FilterQuality.medium);
-  skin.dispose();
-  for (var q = 0; q < p.faces.length; q++) {
-    final f = p.faces[q];
-    if (mouths[q] case final mo?) _inside(cv, mo, (x, y) => _head(f, faces[q], x, y));
-    if (faces[q].blink > 0.02) _lids(cv, p, f, faces[q]);
-  }
+  paintPeople(cv, p, faces, speaker: speaker);
   if (flicker) {
     // fire, lamps and glowing eyes: only what is bright and warm breathes
     final a = 0.16 + 0.13 * math.sin(t * 2.3 + seed) + 0.09 * _wave(t * 5, seed + 1);

@@ -875,3 +875,12 @@ On the phone (install over the old app; never uninstall it, that deletes films):
 3. An episode where Grandma nods and smiles: the film finishes.
 4. "Use Gemini pictures": Malli, Bala, Murugan and close-ups of Grandma are marked by themselves? Small full-body pictures of Grandma still need the marks dragged by hand.
 Checked in the cloud only: all app tests, 5 characters x 22 actions drawn, 20 measured pictures (13 found, none marked wrong).
+
+## Depth and acting in Gemini pictures (2027-01-01, golden-seed-app)
+Each chosen picture is taken apart once on the phone (people, place, depth; two small Apache 2.0 networks inside the APK, no internet). One camera moves through it, and everybody acts: turning, leaning, shoulders, breath, plaits, from the mood, words and pauses of the line. Films with pictures are made in 1920x1080. Pictures of earlier episodes can be used again.
+On the phone (install over the old app; never uninstall it, that deletes films):
+1. Choose one picture: seconds until it is ready? Does the app stay open (about 700 MB is needed for a moment)?
+2. "Try": does it play smoothly, are hair, arms and hands cut out cleanly?
+3. A film with 2-3 pictures: minutes of making per minute of film in Full HD, heat, no crash. 4. An old episode with pictures: gets depth by itself.
+Known limits: nobody walks or turns to the side in a picture; the bird's beak stays shut; the place behind a person is guessed (soft); drawn shots are not changed.
+Checked in the cloud only: 151 tests, 15 real pictures taken apart with the same code and networks on Linux, and a 53 s film of all six characters.

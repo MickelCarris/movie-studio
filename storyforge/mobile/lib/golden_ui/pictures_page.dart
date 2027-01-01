@@ -15,11 +15,14 @@ import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../golden/episode.dart' show lipsOf;
+import '../golden/picture_act.dart';
+import '../golden/picture_deep.dart';
 import '../golden/picture_face.dart';
 import '../golden/picture_shot.dart';
 import '../golden/pictures.dart';
 import '../golden/planner.dart';
 import '../golden/scenes.dart' show blinkAt;
+import 'deep_maker.dart';
 import 'watch_page.dart' show silentMouth;
 
 /// The chosen pictures of one episode, kept on the phone.
@@ -66,7 +69,53 @@ class PictureStore {
     await remove(slot.key, save: false);
     final c = chosen[slot.key] = ChosenPicture(f.path, faces);
     await save();
+    await deepen(slot);
     return c;
+  }
+
+  /// Gives the picture of [slot] its depth. False = it stays flat ([DeepMaker.problem] says why).
+  Future<bool> deepen(PictureSlot slot) async {
+    final c = chosen[slot.key];
+    if (c == null) return false;
+    await _forgetDeep(c.file);
+    return DeepMaker.split(c.file, people: slot.speaker != null || slot.people > 0, faces: c.faces);
+  }
+
+  static Future<void> _forgetDeep(String file) async {
+    for (final f in deepFiles(file)) {
+      try {
+        if (await File(f).exists()) await File(f).delete();
+      } catch (_) {}
+    }
+  }
+
+  /// The same person in the same place, chosen for an earlier episode: newest first.
+  Future<List<(ChosenPicture, String)>> before(PictureSlot slot) async {
+    String same(String key) => key.startsWith('say|') ? key.split('|').take(3).join('|') : key;
+    final out = <(ChosenPicture, String)>[];
+    try {
+      final others = [await for (final e in dir.parent.list()) if (e is Directory && e.path != dir.path) e]..sort((a, b) => b.path.compareTo(a.path));
+      for (final d in others) {
+        for (final e in (await read(d)).chosen.entries) {
+          if (same(e.key) == same(slot.key)) out.add((e.value, e.key));
+        }
+      }
+    } catch (_) {}
+    return out;
+  }
+
+  /// Takes a picture of an earlier episode over, with its marks and its depth.
+  Future<void> reuse(PictureSlot slot, ChosenPicture old) async {
+    await dir.create(recursive: true);
+    final to = '${dir.path}/${DateTime.now().microsecondsSinceEpoch}.pic';
+    await File(old.file).copy(to);
+    final a = deepFiles(old.file), b = deepFiles(to);
+    for (var i = a.length - 1; i >= 0; i--) {
+      if (await File(a[i]).exists()) await File(a[i]).copy(b[i]);
+    }
+    await remove(slot.key, save: false);
+    chosen[slot.key] = ChosenPicture(to, [for (final f in old.faces) PicFace.fromJson(f.toJson())]);
+    await save();
   }
 
   Future<void> remove(String key, {bool save = true}) async {
@@ -75,6 +124,7 @@ class PictureStore {
       try {
         await File(had.file).delete();
       } catch (_) {}
+      await _forgetDeep(had.file);
     }
     if (save) await this.save();
   }
@@ -117,12 +167,47 @@ class _PicturesPageState extends State<PicturesPage> {
       final c = await widget.store.put(s, await File(path).readAsBytes());
       if (!mounted) return;
       setState(() => _busy = null);
-      if (!s.bird && (s.speaker != null || c.faces.isNotEmpty)) await _look(s);
+      if (DeepMaker.problem != null) setState(() => _error = 'This picture stays flat in the film. ${DeepMaker.problem}');
+      if (s.speaker != null || c.faces.isNotEmpty) await _look(s);
     } catch (e) {
       if (mounted) setState(() => _error = 'This picture could not be opened: $e');
     } finally {
       if (mounted) setState(() => _busy = null);
     }
+  }
+
+  Map<String, List<(ChosenPicture, String)>> _before = const {};
+
+  @override
+  void initState() {
+    super.initState();
+    _findBefore();
+  }
+
+  Future<void> _findBefore() async {
+    final m = {for (final s in _slots) s.key: await widget.store.before(s)};
+    if (mounted) setState(() => _before = m);
+  }
+
+  Future<void> _again(PictureSlot s) async {
+    final had = _before[s.key]!;
+    final pick = had.length == 1
+        ? had.first.$1
+        : await showDialog<ChosenPicture>(
+            context: context,
+            builder: (_) => SimpleDialog(title: const Text('Which one?'), children: [
+                  for (final (c, _) in had.take(8))
+                    SimpleDialogOption(
+                        onPressed: () => Navigator.pop(context, c),
+                        child: ClipRRect(borderRadius: BorderRadius.circular(8), child: AspectRatio(aspectRatio: 16 / 9, child: Image.file(File(c.file), fit: BoxFit.cover, cacheWidth: 480)))),
+                ]));
+    if (pick == null || !mounted) return;
+    try {
+      await widget.store.reuse(s, pick);
+    } catch (e) {
+      _error = 'This picture could not be taken over: $e';
+    }
+    if (mounted) setState(() {});
   }
 
   Future<void> _look(PictureSlot s) async {
@@ -176,7 +261,7 @@ class _PicturesPageState extends State<PicturesPage> {
                     if (s.bird)
                       const Padding(
                         padding: EdgeInsets.only(top: 6),
-                        child: Text('The camera moves in this picture and the voice is heard. The app can\'t open a beak in a picture yet.'),
+                        child: Text('The bird turns, nods and breathes while it speaks. Its beak stays shut: the app can\'t open a beak in a picture yet.'),
                       )
                     else if (s.speaker != null && c.faces.isEmpty)
                       Padding(
@@ -185,13 +270,18 @@ class _PicturesPageState extends State<PicturesPage> {
                       ),
                   ],
                   const SizedBox(height: 8),
-                  if (_busy == s.key)
-                    const LinearProgressIndicator()
+                  if (_busy == s.key) ...[
+                    const LinearProgressIndicator(),
+                    const SizedBox(height: 4),
+                    const Text('Finding the face and taking the picture apart for depth…'),
+                  ]
                   else
                     Wrap(spacing: 8, runSpacing: 4, children: [
                       FilledButton.tonalIcon(onPressed: () => _copy(s.prompt, 'The text'), icon: const Icon(Icons.copy), label: const Text('Copy text')),
                       FilledButton.icon(
                           onPressed: _busy != null ? null : () => _choose(s), icon: const Icon(Icons.add_photo_alternate_outlined), label: Text(c == null ? 'Choose picture' : 'Change')),
+                      if (c == null && (_before[s.key]?.isNotEmpty ?? false))
+                        FilledButton.tonalIcon(onPressed: _busy != null ? null : () => _again(s), icon: const Icon(Icons.history), label: const Text('From an earlier episode')),
                       if (c != null) OutlinedButton.icon(onPressed: () => _look(s), icon: const Icon(Icons.play_arrow), label: const Text('Try')),
                     ]),
                 ]),
@@ -217,6 +307,8 @@ class _FacePageState extends State<FacePage> with SingleTickerProviderStateMixin
   ui.Image? _im;
   PicPixels? _px;
   ShotPicture? _pic;
+  DeepPicture? _deep;
+  bool _working = false;
   String? _error;
   bool _marking = false;
 
@@ -246,7 +338,9 @@ class _FacePageState extends State<FacePage> with SingleTickerProviderStateMixin
       if (!mounted) return im.dispose();
       _im = im;
       _px = PicPixels(bd!.buffer.asUint8List(), im.width, im.height);
-      if (_faces.isEmpty && widget.slot.speaker != null) {
+      _deep = await openDeep(widget.store.chosen[widget.slot.key]!.file);
+      if (!mounted) return;
+      if (_faces.isEmpty && widget.slot.speaker != null && !widget.slot.bird) {
         _mark(0);
       } else {
         _try();
@@ -261,6 +355,7 @@ class _FacePageState extends State<FacePage> with SingleTickerProviderStateMixin
     _ticker.dispose();
     _t.dispose();
     _im?.dispose();
+    _deep?.dispose();
     super.dispose();
   }
 
@@ -268,7 +363,7 @@ class _FacePageState extends State<FacePage> with SingleTickerProviderStateMixin
     if (!_ticker.isActive) _ticker.start();
     setState(() {
       _marking = false;
-      _pic = ShotPicture(_im!, _faces);
+      _pic = ShotPicture(_im!, _faces, deep: _deep);
     });
   }
 
@@ -304,6 +399,16 @@ class _FacePageState extends State<FacePage> with SingleTickerProviderStateMixin
     final f = faceFrom(_px!, m[0].dx, m[0].dy, m[1].dx, m[1].dy, mouthL: (m[2].dx, m[2].dy), mouthR: (m[3].dx, m[3].dy), chin: m[4].dy)..who = who;
     _face < _faces.length ? _faces[_face] = f : _faces.add(f);
     await widget.store.save();
+    if (_deep?.cut == null) {
+      // now that the face is known, the person can be found as well
+      setState(() => _working = true);
+      await widget.store.deepen(widget.slot);
+      final d = await openDeep(widget.store.chosen[widget.slot.key]!.file);
+      if (!mounted) return d?.dispose();
+      _deep?.dispose();
+      _deep = d;
+      _working = false;
+    }
     if (mounted) _try();
   }
 
@@ -361,17 +466,20 @@ class _FacePageState extends State<FacePage> with SingleTickerProviderStateMixin
           aspectRatio: 16 / 9,
           child: ClipRRect(
             borderRadius: BorderRadius.circular(12),
-            child: RepaintBoundary(child: CustomPaint(painter: _AlivePainter(_pic!, widget.slot.speaker, _t, _long, _mouth))),
+            child: RepaintBoundary(child: CustomPaint(painter: _AlivePainter(_pic!, widget.slot.speaker, _t, _long, _mouth, bird: widget.slot.bird))),
           ),
         ),
         const SizedBox(height: 10),
-        Text(_faces.isEmpty
+        Text(widget.slot.bird
+            ? 'The bird turns, nods and breathes. Its beak stays shut.'
+            : _faces.isEmpty
             ? 'No face here: the camera moves through the picture.'
             : widget.slot.speaker != null
                 ? 'This is only a trial. In the film the lips follow the real voice.'
                 : 'The faces blink and breathe, the camera moves.'),
+        if (_deep == null) Text('This picture is flat. ${DeepMaker.problem ?? 'Its depth is made when the film is made.'}', style: TextStyle(color: theme.colorScheme.error)),
         const SizedBox(height: 8),
-        Wrap(spacing: 8, runSpacing: 4, children: [
+        if (!widget.slot.bird) Wrap(spacing: 8, runSpacing: 4, children: [
           for (var i = 0; i < _faces.length; i++)
             OutlinedButton.icon(
                 onPressed: () => _mark(i), icon: const Icon(Icons.face), label: Text(_faces.length == 1 ? 'Put the face marks right' : 'Face ${i + 1}${_faces[i].who.isEmpty ? '' : ' (${_faces[i].who})'}')),
@@ -427,7 +535,7 @@ class _FacePageState extends State<FacePage> with SingleTickerProviderStateMixin
         Text(_held == null ? 'Drag each circle to its place: the middle of both eyes, both corners of the mouth, the chin. The round window shows it large.' : 'Now: ${_names[_held!]}',
             style: theme.textTheme.titleSmall, textAlign: TextAlign.center),
         const SizedBox(height: 8),
-        FilledButton(onPressed: _done, child: const Text('Ready, try it')),
+        if (_working) const LinearProgressIndicator() else FilledButton(onPressed: _done, child: const Text('Ready, try it')),
         if (_face < _faces.length) TextButton(onPressed: _removeFace, child: const Text('This is not a face')),
         if (_face >= _faces.length) TextButton(onPressed: _try, child: const Text('Leave it without a face')),
       ];
@@ -439,7 +547,18 @@ class _AlivePainter extends CustomPainter {
   final ValueNotifier<double> t;
   final double long;
   final List<double> mouth;
-  _AlivePainter(this.pic, this.speaker, this.t, this.long, this.mouth) : super(repaint: t);
+  final bool bird;
+  _AlivePainter(this.pic, this.speaker, this.t, this.long, this.mouth, {this.bird = false}) : super(repaint: t);
+
+  late final List<Actor> _actors = () {
+    final who = speaker == null ? null : pic.faceOf(speaker), lips = lipsOf(mouth);
+    ActStyle style(String? n) => bird ? ActStyle.of(n, kind: 'crow') : ActStyle.of(n, body: const {'malli': 'malli', 'bala': 'bala', 'grandma': 'grandma', 'murugan': 'murugan'}[n?.toLowerCase()] ?? '');
+    return [
+      if (bird) Actor(null, Act.make(long, 3, lips: lips, lead: 0.4, style: style(speaker)), style(speaker)),
+      for (var i = 0; i < pic.faces.length; i++)
+        Actor(pic.faces[i], Act.make(long, 3 + i * 13, lips: identical(pic.faces[i], who) ? lips : null, lead: 0.4, side: i.isEven ? 1 : -1, style: style(pic.faces[i].who)), style(pic.faces[i].who)),
+    ];
+  }();
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -447,9 +566,12 @@ class _AlivePainter extends CustomPainter {
     canvas.clipRect(Offset.zero & size);
     canvas.scale(size.width / 1280, size.height / 720);
     final who = speaker == null ? null : pic.faceOf(speaker), lips = lipsOf(mouth);
-    paintPicture(canvas, pic, t.value, long,
-        [for (var i = 0; i < pic.faces.length; i++) liveFace(t.value, long, 3 + i * 7, lips: identical(pic.faces[i], who) ? lips : null, lead: 0.4, blink: blinkAt(t.value, 3 + i * 5))],
-        speaker: who, move: who == null ? 'in' : 'close');
+    final alive = [for (var i = 0; i < pic.faces.length; i++) liveFace(t.value, long, 3 + i * 7, lips: identical(pic.faces[i], who) ? lips : null, lead: 0.4, blink: blinkAt(t.value, 3 + i * 5))];
+    if (pic.deep != null) {
+      paintDeep(canvas, pic, t.value, long, alive, _actors, speaker: who, move: 'in');
+    } else {
+      paintPicture(canvas, pic, t.value, long, alive, speaker: who, move: who == null ? 'in' : 'close');
+    }
     canvas.restore();
   }
 

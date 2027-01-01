@@ -27,6 +27,8 @@ dependencies:
   # their phone -- Google's, or a dedicated one like Hear2Read for Tamil --
   # from inside the app.
   flutter_tts: ^4.2.5
+  # Takes pictures apart on the phone (people, depth), without internet.
+  onnxruntime_v2: 1.23.2+2
 
 flutter:
   uses-material-design: true
@@ -47,6 +49,7 @@ flutter:
     - assets/golden/actions/
     - assets/golden/ep1/vo2/
     - assets/golden/golden_voices.ipynb
+    - assets/golden/models/
   fonts:
     # Golden Seed subtitles (English, and Tamil as the fallback).
     - family: GoldenSub

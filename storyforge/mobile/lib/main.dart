@@ -23,6 +23,7 @@ import 'core/project_store.dart';
 import 'core/screenplay.dart';
 import 'core/script_writer.dart';
 import 'core/voice.dart';
+import 'golden_ui/deep_maker.dart';
 import 'golden_ui/studio_page.dart';
 import 'recover_page.dart';
 import 'script_page.dart';
@@ -30,7 +31,10 @@ import 'settings_page.dart';
 
 const _ytAudioLibrary = 'https://studio.youtube.com/channel/UC/music';
 
-void main() => runApp(const StoryForgeApp());
+void main() {
+  DeepMaker.install(); // pictures get depth, also those chosen earlier
+  runApp(const StoryForgeApp());
+}
 
 class StoryForgeApp extends StatelessWidget {
   const StoryForgeApp({super.key});
