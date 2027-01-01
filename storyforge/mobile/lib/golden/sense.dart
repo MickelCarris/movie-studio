@@ -71,7 +71,7 @@ List<ScriptScene> withNames(List<ScriptScene> scenes, CastBook cast) {
   final doubles = [for (final c in cast.all) if (c.look.stare && c.kind != 'voice') c];
   final nameRe = RegExp("\\b(?:$seen)\\b", caseSensitive: false);
   for (final sc in scenes) {
-    final r = ScriptScene(sc.heading);
+    final r = ScriptScene(sc.heading, sc.dark);
     final last = <String, String>{}; // 'f'/'m' -> who was meant last
     final around = <String>[]; // the latest last
     void met(String? n) {

@@ -31,6 +31,7 @@ How to write it:
 $rules
 - 5 to 8 scenes, 35 to 50 spoken lines, about 4 minutes. Every line under 18 words, simple English.
 - At least one [what we see] line in every scene. Start with a hook, make people laugh, and end on a cliffhanger.
+- For a scene of suspense end its SCENE line with "Dark style." There: short lines with double meanings, one person hiding something, a thought as Name (thinks): line, and [Close-up of Name's eyes] just before the truth. Use it for one or two scenes, not for all.
 - Put only NEW characters in the CHARACTERS list, with sex, species, age and look.
 
 Answer with ONLY the script, starting with TITLE:, no comments, no markdown.''';

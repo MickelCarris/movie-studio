@@ -106,6 +106,9 @@ Malli: What deal, Grandma?
   line; it plays from there to the end of the scene.
 • Anything from your Drawings by its name: [A bullock cart stands by the well], [Bala holds the clay water pot].
 • Actions you taught the app (Drawings → Action): [Bala waves at Malli], [Murugan shrugs].
+• Suspense (like a dark anime): write STYLE: dark under the title, or "Dark style." in one SCENE line. Or for one
+  line: Malli (thinks): … = lips closed, slow push; Bala (coldly, half shadow): …; Bala (red light): …;
+  [Close-up of Malli's eyes].
 • Name: line = who speaks. Names must match Characters (Narrator and Tree included).''';
 
 /// What to make from an opened episode: the whole film, or a vertical Short of some shots.
