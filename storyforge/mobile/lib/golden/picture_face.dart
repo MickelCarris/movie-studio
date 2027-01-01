@@ -239,7 +239,7 @@ PicFace faceFrom(PicPixels p, double lx, double ly, double rx, double ry, {(doub
   final x0 = fromUser ? mouthL.$1 : mx - f * 0.62, x1 = fromUser ? mouthR.$1 : mx + f * 0.62;
   final n = 49, rows = 80;
   double base(double x) => fromUser ? mouthL.$2 + (mouthR.$2 - mouthL.$2) * (x - x0) / math.max(1, x1 - x0) : my + tilt * (x - mx) + f * 0.76;
-  final span = fromUser ? 0.16 : 0.22; // how far up and down it may lie
+  final span = fromUser ? 0.07 : 0.22; // how far up and down it may lie
   final g = f / 60; // how thick a lip line is
   double val(double x, double y) {
     var s = 0.0;

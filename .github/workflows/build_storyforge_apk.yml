@@ -172,6 +172,8 @@ jobs:
           M=assets/golden/models
           curl -fsSL --retry 4 -o $M/people.onnx https://huggingface.co/Ko033/isnet-general-use-onnx/resolve/5349b617911fd60c619b52f32e2b593517b78df3/onnx/model_quantized.onnx
           curl -fsSL --retry 4 -o $M/depth.onnx https://huggingface.co/onnx-community/depth-anything-v2-small/resolve/4472b7362082ad9968fee890ca0f1e5aca36b93d/onnx/model_quantized.onnx
+          curl -fsSL --retry 4 -o $M/face.onnx https://huggingface.co/t9749/mediapipe-face-landmarker-onnx/resolve/5c3cc92b90fee044d05504404ed52983b3fd8eab/face_landmarks_detector.onnx
+          echo "3cdfb2d9d9b3cfea1420e399e4a580b020083f91440ca68d3682bd0f2626a2e3  $M/face.onnx" | sha256sum -c -
           echo "5039225b9a4ac3df55f185d24b7a92d640c86cc4747002d7f23351e394de03a6  $M/people.onnx" | sha256sum -c -
           echo "fcf51f1b230362b28690bb9d1809bf0431f29cad20534e3f589bd7285547f20d  $M/depth.onnx" | sha256sum -c -
 

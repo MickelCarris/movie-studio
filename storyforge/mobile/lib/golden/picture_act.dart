@@ -77,7 +77,7 @@ class Act {
   static const _rate = 60;
 
   /// [lips] null = listens. [side] is where the other one stands: 1 right, -1 left.
-  factory Act.make(double d, int seed, {String expr = '', Lips? lips, double lead = 0, String line = '', double side = 1, ActStyle style = const ActStyle()}) {
+  factory Act.make(double d, int seed, {String expr = '', Lips? lips, double lead = 0, String line = '', double side = 1, ActStyle style = const ActStyle(), List? by}) {
     double rnd(int k) {
       final v = math.sin(seed * 12.9898 + k * 78.233) * 43758.5453;
       return v - v.floorToDouble();
@@ -85,7 +85,13 @@ class Act {
 
     final mood = _mood(expr), p = _poses[mood]!, keys = <(double, _Pose)>[];
     _Pose how(_Pose q, [double k = 1]) => _Pose(q.turn * side * k, q.tilt * side * k, q.lean * side * k, q.toward * k, q.shrug * k, q.chin * k);
-    if (lips == null || lips.frames.isEmpty) {
+    if (by != null && by.isNotEmpty) {
+      // directed by hand: [second, turn, tilt, lean, toward, shoulders, chin], as seen by the viewer
+      for (final k in by) {
+        final v = [for (final x in k as List) (x as num).toDouble()];
+        keys.add((v[0], _Pose(v[1], v[2], v[3], v[4], v[5], v[6])));
+      }
+    } else if (lips == null || lips.frames.isEmpty) {
       // listening: small shifts now and then, each one rests
       var t = 0.0, k = 1 + (rnd(1) * 3).floor();
       keys.add((0, how(p[k], 0.5)));
@@ -148,7 +154,7 @@ class Act {
     }
 
     // springs carry the body from pose to pose
-    const om = [8.0, 6.2, 4.8, 4.0, 8.0, 7.0], ze = [.82, .76, .88, 1.0, .85, .85];
+    const om = [6.4, 5.4, 4.2, 4.0, 7.0, 6.2], ze = [.82, .76, .88, 1.0, .85, .85];
     final n = (d * _rate).ceil() + 3, at = List.of(keys.first.$2.all), soft = List.of(at), v = List.filled(6, 0.0), track = <Float32List>[];
     var next = 1, want = at.toList(), sw = 0.0, sv = 0.0, lx = 0.0, lv = 0.0, caw = 0.0;
     const sub = 4, h = 1 / (_rate * sub);
@@ -260,9 +266,10 @@ class PicBody {
     final m = act._at(t), k = style.size * calm, kx = half / 202, ky = (chinY - eyeY) / 139;
     final u = (x - cx) / kx, v = 282 + (y - eyeY) / ky; // on the drawing
     final ax = u.abs(), head = 1 - _s(425, 530, v), br = act.breath(t) * (0.5 + 0.5 * calm);
-    // the head: the middle of a round thing goes further than its rim
+    // the head goes as one piece; only a trace more in its middle, so that no
+    // face is stretched like in a curved mirror
     final q = (u / 200).clamp(-1.0, 1.0), round = (1 - q * q) * (1 - _s(330, 455, v) * 0.6);
-    var px = u + head * m[0] * k * (7 + (style.bird ? 24 : 15) * round), py = v + head * m[5] * k * (3 + 8 * round) * (v > 120 ? 1 : math.max(0, v / 120));
+    var px = u + head * m[0] * k * (12 + (style.bird ? 5 : 3.5) * round), py = v + head * m[5] * k * (6 + 2 * round) * (v > 120 ? 1 : math.max(0, v / 120));
     final a = m[1] * k * math.pi / 180 * head, ry = py - 475;
     (px, py) = (px * math.cos(a) - ry * math.sin(a), 475 + px * math.sin(a) + ry * math.cos(a));
     if (style.plaits) {
@@ -280,9 +287,6 @@ class PicBody {
     final root = math.min(800.0, 282 + (foot - eyeY) / ky), up = ((root - v) / math.max(120, root - 470)).clamp(0.0, 1.3);
     px += m[2] * k * 1.25 * up;
     py += m[2] * k * 0.016 * u * (1 - head * 0.6) * _s(740, 520, v);
-    final z = 1 + 0.045 * m[3] * k * (0.4 * _s(0, 0.25, up) + 0.45 * up);
-    px *= z;
-    py = root + (py - root) * z;
     return (cx + px * kx, eyeY + (py - 282) * ky);
   }
 }

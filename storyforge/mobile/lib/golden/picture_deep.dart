@@ -43,7 +43,7 @@ class Actor {
 }
 
 void paintDeep(ui.Canvas cv, ShotPicture p, double t, double d, List<FaceNow> faces, List<Actor> actors,
-    {PicFace? speaker, String move = '', double shake = 0, double seed = 1, Air air = Air.dust, bool night = false}) {
+    {PicFace? speaker, String move = '', double shake = 0, double seed = 1, double side = 0, Air air = Air.dust, bool night = false}) {
   final deep = p.deep!, w = p.w, h = p.h, people = deep.cut != null;
   // ---- the camera
   final u = (t / math.max(0.1, d)).clamp(0.0, 1.0), e = 0.5 - 0.5 * math.cos(math.pi * (0.08 + 0.84 * u)), q = (e - 0.016) / 0.968;
@@ -52,32 +52,34 @@ void paintDeep(ui.Canvas cv, ShotPicture p, double t, double d, List<FaceNow> fa
   final body = people ? deep.bodyOf(main) : null;
   if (move.isEmpty) move = const ['in', 'left', 'right', 'out'][(_rnd(seed) * 4).floor()];
   double go(double a, double b) => a + (b - a) * q;
-  var z0 = 1.1, dx = 0.0, dz = 0.0, to = 0.3;
+  // Near and far grow together, as through one lens: no rushing, no bending.
+  var z0 = 1.08, dx = 0.0, to = 0.3;
+  const dz = 0.0;
   switch (move) {
     case 'close':
       z0 = body == null ? 1.3 : (720 * 0.40 / ((body.chinY - body.eyeY) * 1.95 * fit)).clamp(1.1, 2.3);
-      dx = way * go(-50, 50);
-      dz = go(0.0, 0.08);
+      dx = way * go(-9, 9);
+      z0 *= go(1, 1.03);
       to = 1;
     case 'out':
-      dx = way * go(70, -20);
-      dz = go(people ? 0.16 : 0.26, 0.02);
+      dx = way * go(9, -9);
+      z0 *= go(1.05, 1);
     case 'left' || 'right':
-      dx = (move == 'left' ? 1 : -1) * go(105, -105);
-      dz = go(0.03, 0.07);
+      dx = (move == 'left' ? 1 : -1) * go(26, -26);
     default:
-      dx = way * go(people ? -85 : -40, people ? 85 : 40);
-      dz = go(0.01, people ? 0.14 : 0.30);
+      dx = way * go(-14, 14);
+      z0 *= go(1, people ? 1.05 : 1.10);
   }
   // a camera held by a person, not by a machine
-  dx += 3.5 * _wave(t * 0.8, seed);
-  final dy = 8 * _wave(t * 0.55, seed + 4);
+  dx += 1.2 * _wave(t * 0.8, seed);
+  final dy = 2 * _wave(t * 0.55, seed + 4);
   final sx = shake * (math.sin(t * 17.3) + 0.6 * math.sin(t * 29.1 + 1)), sy = shake * (math.sin(t * 21.7 + 2) + 0.6 * math.sin(t * 33.9));
   const keep = 0.93; // what stands this near stays where it is when the camera glides
   final s0 = fit * z0, halfW = 640 / s0, halfH = 360 / s0, rim = (16 + shake * 2) / s0;
   var px = w / 2, py = h / 2;
   if (body != null) {
-    px += (body.cx - px) * to;
+    // room in front of the face, on the side to which it speaks
+    px += (body.cx - px) * to + side * 0.075 * 1280 / s0;
     // the face a little above the middle
     final fy = body.eyeY + (body.chinY - body.eyeY) * (to == 1 ? 0.95 : 0.6);
     py += (fy - py) * to;
@@ -189,10 +191,11 @@ void paintDeep(ui.Canvas cv, ShotPicture p, double t, double d, List<FaceNow> fa
   }
 
   // ---- before the people, out of focus
-  for (var i = 30; i < (night ? 37 : 34); i++) {
+  // (never across people: a speck on a face looks like a fault)
+  for (var i = 30; !people && i < (night ? 37 : 34); i++) {
     mote(i, 1.35 + 0.12 * (i % 4), 3.2, 0.45);
   }
-  if (air == Air.leaves) {
+  if (air == Air.leaves && !people) {
     for (var i = 0; i < 3; i++) {
       final near = 1.5 + 0.25 * i, c = (t / (6.5 + i) + i * 0.37 + _rnd(seed + i)) % 1;
       cv.save();

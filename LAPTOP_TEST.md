@@ -884,3 +884,8 @@ On the phone (install over the old app; never uninstall it, that deletes films):
 3. A film with 2-3 pictures: minutes of making per minute of film in Full HD, heat, no crash. 4. An old episode with pictures: gets depth by itself.
 Known limits: nobody walks or turns to the side in a picture; the bird's beak stays shut; the place behind a person is guessed (soft); drawn shots are not changed.
 Checked in the cloud only: 151 tests, 15 real pictures taken apart with the same code and networks on Linux, and a 53 s film of all six characters.
+
+## Mouths in the right place, calm camera (2027-01-01, golden-seed-app)
+Found by the user in the 53 s sample: the mouth opened at the nose (Grandma, Murugan, Bala at the wall) and the picture bent like in a lens. Now a trained face network places eyes and mouth; a face it is not sure of is shown to the user instead of guessed. One slow camera move, near and far grow together, heads keep their shape, nothing floats across faces. Pictures chosen with the build before this one: choose them again.
+On the phone: choose Grandma's, Murugan's and Bala's pictures, tap Try, look at the mouth first.
+Checked in the cloud only: 10 of 10 mouths right by eye (before: 6 of 10), a 15 s scene checked frame by frame.

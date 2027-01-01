@@ -4,6 +4,7 @@
 import 'dart:async';
 import 'dart:io';
 import 'dart:isolate';
+import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
@@ -61,6 +62,86 @@ class DeepMaker {
       }
     });
     return done.future;
+  }
+
+  /// Puts the mouth of every found face where a trained network sees it
+  /// (MediaPipe Face Landmarker, Apache 2.0). A face it does not recognise is
+  /// left out: then the user shows the app where it is. A wrong guess would open
+  /// a mouth in the nose.
+  static Future<List<PicFace>> sureFaces(ui.Image im, List<PicFace> faces) async {
+    if (faces.isEmpty) return faces;
+    final model = await _model('face.onnx'), w = im.width, h = im.height;
+    final px = (await im.toByteData(format: ui.ImageByteFormat.rawRgba))!.buffer.asUint8List();
+    final eyes = [for (final f in faces) (f.left.x, f.left.y, f.right.x, f.right.y)];
+    final found = await Isolate.run(() async {
+      OrtEnv.instance.init();
+      final opt = OrtSessionOptions(), s = OrtSession.fromFile(File(model), opt), ro = OrtRunOptions(), out = <List<double>?>[];
+      for (final (lx, ly, rx, ry) in eyes) {
+        final f = math.sqrt(math.pow(rx - lx, 2) + math.pow(ry - ly, 2));
+        List<double>? best;
+        var top = 5.0; // below this it is guessing
+        for (final k in const [2.7, 3.0, 3.4]) {
+          final side = f * k, x0 = (lx + rx) / 2 - side / 2, y0 = (ly + ry) / 2 + f * 0.35 - side / 2, n = math.max(1, (side / 256).round());
+          final x = Float32List(256 * 256 * 3);
+          for (var j = 0; j < 256; j++) {
+            for (var i = 0; i < 256; i++) {
+              for (var c = 0; c < 3; c++) {
+                var sum = 0;
+                for (var q = 0; q < n * n; q++) {
+                  final u = (x0 + (i + (q % n + 0.5) / n) * side / 256).floor().clamp(0, w - 1), v = (y0 + (j + (q ~/ n + 0.5) / n) * side / 256).floor().clamp(0, h - 1);
+                  sum += px[(v * w + u) * 4 + c];
+                }
+                x[(j * 256 + i) * 3 + c] = sum / (n * n) / 255;
+              }
+            }
+          }
+          final t = OrtValueTensor.createTensorWithDataList(x, [1, 256, 256, 3]), r = s.run(ro, {s.inputNames.first: t});
+          List<double> flat(Object? q) => q is List ? [for (final e in q) ...flat(e)] : [(q as num).toDouble()];
+          final p = flat(r[0]!.value), score = flat(r[1]!.value).first;
+          t.release();
+          for (final q in r) {
+            q?.release();
+          }
+          double px_(int i) => x0 + p[i * 3] * side / 256;
+          double py_(int i) => y0 + p[i * 3 + 1] * side / 256;
+          // it must look at the same eyes, and the mouth must be under the nose
+          final off = (math.sqrt(math.pow(px_(468) - lx, 2) + math.pow(py_(468) - ly, 2)) + math.sqrt(math.pow(px_(473) - rx, 2) + math.pow(py_(473) - ry, 2))) / f;
+          if (score <= top || off > 0.6 || py_(13) < py_(2)) continue;
+          top = score;
+          best = [
+            px_(78), py_(78), px_(308), py_(308), py_(152), //
+            for (final (iris, a, b, top, low) in const [(468, 33, 133, 159, 145), (473, 362, 263, 386, 374)]) ...[
+              px_(iris), py_(iris), (px_(a) + px_(b)) / 2, (py_(top) + py_(low)) / 2, (px_(a) - px_(b)).abs() / 2, (py_(top) - py_(low)).abs() / 2, //
+            ],
+          ];
+        }
+        out.add(best);
+      }
+      ro.release();
+      await s.release();
+      opt.release();
+      return out;
+    });
+    final pic = PicPixels(px, w, h), out = <PicFace>[];
+    for (var i = 0; i < faces.length; i++) {
+      final p = found[i];
+      if (p == null) continue;
+      final f = math.sqrt(math.pow(p[11] - p[5], 2) + math.pow(p[12] - p[6], 2));
+      final a = faceFrom(pic, p[5], p[6], p[11], p[12], mouthL: (p[0], p[1]), mouthR: (p[2], p[3]), chin: math.min(p[4], math.max(p[1], p[3]) + f * 0.62));
+      // an eye measured in the picture counts only where the network sees it too,
+      // and both must have about one size
+      final uneven = math.max(a.left.hw, a.right.hw) > 1.3 * math.min(a.left.hw, a.right.hw);
+      PicEye eye(PicEye e, int o) {
+        final off = math.sqrt(math.pow(e.x - p[o + 2], 2) + math.pow(e.y - p[o + 3], 2));
+        if (uneven) return PicEye(p[o + 2], p[o + 1], f * 0.215, f * 0.118, p[o], p[o + 1], f * 0.095);
+        if (off < f * 0.13 && e.hw > p[o + 4] * 0.7 && e.hw < p[o + 4] * 1.45) return PicEye(e.x, e.y, e.hw, math.max(e.hh, e.hw * 0.6), e.ix, e.iy, e.ir);
+        final hh = math.max(p[o + 5], p[o + 4] * 0.6);
+        return PicEye(p[o + 2], p[o + 3], p[o + 4], hh, p[o], p[o + 1], math.min(hh * 0.9, p[o + 4] * 0.5));
+      }
+
+      out.add(PicFace(eye(a.left, 5), eye(a.right, 11), a.x0, a.x1, a.lip, a.chin, a.lidLeft, a.lidRight, who: faces[i].who));
+    }
+    return out;
   }
 
   static Future<Uint8List> _small(ui.Image im, int w, int h) async {

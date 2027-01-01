@@ -230,7 +230,7 @@ List<Actor> actorsOf(Planned s, ShotPicture p, PicFace? speaker, CastBook? cast)
       final f = p.faces[i], talks = identical(f, speaker), st = style(f.who.isEmpty ? (talks ? who : null) : f.who);
       // two in one picture turn to each other
       final to = p.faces.length > 1 ? (f.midX < mid ? 1.0 : -1.0) : side;
-      out.add(Actor(f, Act.make(s.d, seed + i * 13, expr: talks || speaker == null ? expr : '', lips: talks ? lips : null, lead: s.lead, line: talks ? s.shot.line ?? '' : '', side: to, style: st), st));
+      out.add(Actor(f, Act.make(s.d, seed + i * 13, expr: talks || speaker == null ? expr : '', lips: talks ? lips : null, lead: s.lead, line: talks ? s.shot.line ?? '' : '', side: to, style: st, by: pic['act'] as List?), st));
     }
   }
   _acting[s] = (p, p.faces.length, out);
@@ -257,6 +257,7 @@ void paintPictureShot(ui.Canvas cv, Planned s, double t, ShotPicture p, CastBook
         move: '${pic['move'] ?? ''}',
         shake: shake,
         seed: seed.toDouble(),
+        side: p.faces.length == 1 ? (pic['side'] as num? ?? 0).toDouble() : 0,
         night: night,
         air: const {'tree_world', 'square', 'square_eve', 'forest', 'forest_night', 'tree_door', 'tree_door_night'}.contains(place)
             ? Air.leaves

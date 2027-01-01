@@ -61,7 +61,12 @@ class PictureStore {
   /// Takes the picture in [bytes] for [slot] and looks for the faces.
   Future<ChosenPicture> put(PictureSlot slot, Uint8List bytes) async {
     final im = await openPicture(bytes);
-    final faces = slot.bird ? <PicFace>[] : await facesIn(im, speaker: slot.speaker, people: slot.people);
+    var faces = slot.bird ? <PicFace>[] : await facesIn(im, speaker: slot.speaker, people: slot.people);
+    try {
+      faces = await DeepMaker.sureFaces(im, faces);
+    } catch (_) {
+      faces = []; // better no mouth than one in the wrong place: the user shows it
+    }
     im.dispose();
     await dir.create(recursive: true);
     final f = File('${dir.path}/${DateTime.now().microsecondsSinceEpoch}.pic');
